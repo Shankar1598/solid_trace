@@ -210,8 +210,6 @@ export type DataDiskView =
   | { kind: 'none' }
   | { kind: 'disk'; disk: RunDataDisk; holdsData: boolean }
 
-// holdsData: the disk is not deleted, so the checkout, the home and the
-// Docker data are on it.
 export function dataDiskView(answer: { disk: RunDataDisk | null; error: string | null }): DataDiskView {
   if (answer.error) return { kind: 'error', error: answer.error }
   if (!answer.disk) return { kind: 'none' }

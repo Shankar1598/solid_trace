@@ -16,26 +16,16 @@ const vmWaitWarning = 10 * time.Minute
 
 const reasonWaitingForVM = "waiting for a VM: the Runner has not placed the Execution on a machine yet"
 
-// vmWaitPrefix starts the reason of each Run that waits for its VM.
 const vmWaitPrefix = "waiting for a VM:"
 
 const vmCreateFailed = vmWaitPrefix + " its create command failed, and the Dispatcher tries it again each minute: "
 
-// The wait rule: a create error that starts with createWaitPrefix is a wait,
-// not a failure. The Run's reason is then the error after vmWaitPrefix, and
-// the wait writes no warning Log: the warning after vmWaitWarning and the
-// end at the start wait tell the operator of a long wait. The Dispatcher's
-// own waits are createWait errors. The create command's waits, such as
-// "waiting for Spot capacity in <zone>", are known only by this text.
 const createWaitPrefix = "waiting for "
 
 func createWait(what string) error { return errors.New(createWaitPrefix + what) }
 
 func isCreateWait(createError string) bool { return strings.HasPrefix(createError, createWaitPrefix) }
 
-// vmWaitReason gives the SQL of the reason of a Run whose VM is not made,
-// and its arguments: the create error of the VM after vmWaitPrefix when it
-// is a wait (the wait rule), else after vmCreateFailed.
 func vmWaitReason() (string, []any) {
 	return `COALESCE((SELECT CASE WHEN substr(v.create_error, 1, ?) = ? THEN ? ELSE ? END || v.create_error
 		FROM vms v WHERE v.name = runs.vm AND v.create_error != ''), ?)`,

@@ -24,9 +24,6 @@ func dataDiskEnv(t *testing.T, factoryFile string, options ...factorytest.Option
 	return env, ana
 }
 
-// stopAndFreeDisk stops a dev environment and waits until the delete of its
-// VM frees its data disk, so that the next dev environment of the key gets
-// the disk.
 func stopAndFreeDisk(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string) dispatcherapi.DataDisk {
 	t.Helper()
 	stopEnvironment(t, env, p, id)
@@ -159,7 +156,6 @@ func TestAPreemptionSavesAKeptCheckoutOfAnEarlierRunWithNoPushOfTheRunsBranch(t 
 	}
 }
 
-// shellNote is the whole note that the shell prints before the login shell.
 func shellNote(t *testing.T, env *factorytest.Env, terminal string) string {
 	t.Helper()
 	var argv []string

@@ -23,15 +23,6 @@
 # delete of the VM deletes its boot disk. The Dispatcher deletes a data disk after its keep
 # time with delete-disk, which deletes the disk of that name in the region.
 #
-# When Google does not make the VM in the disk's zone in about 2 minutes, or its last try has
-# only errors that say the zone has no capacity (see capacity), the group keeps the VM and
-# tries again. A disk that a VM used holds the person's files, so it stays in its zone: the
-# create fails with "waiting for Spot capacity in <zone>", and the Dispatcher runs it again
-# each minute until Google made the VM. A disk that no VM used is empty: the create removes the
-# VM from the group, deletes the disk, and makes the disk and the VM again in the next zone of
-# the group. Each other error of the last try fails the create with its codes, and the disk
-# stays.
-#
 # It calls the Compute Engine API with curl. The token is the token of the server VM's service
 # account, from the metadata server. The Dispatcher's image has curl, and it has no gcloud. The
 # service account needs compute.instanceGroupManagers.get (the group's zones and
@@ -68,9 +59,6 @@ deadline=$(($(date +%s) + 570))
 late=""
 seen=""
 
-# left SECONDS: SECONDS, or the seconds to the deadline when they are fewer. After the deadline,
-# it fails with $late, or with "not done" when $late is empty, and the codes of Google's errors
-# that the script saw ($seen).
 left() {
   rest=$((deadline - $(date +%s)))
   if [ "$rest" -le 0 ]; then
@@ -118,12 +106,6 @@ zone() {
   echo "${rest%%/*}"
 }
 
-# look: reads the group's instance {vm}. It sets url to the instance's URL ("" when the group
-# does not have it; the URL is there also before Google made the instance), made to yes when
-# Google made the instance, and codes to the codes of Google's last error to make it. The
-# script reads each instance's own object in the answer, and only the object whose instance
-# is the URL of {vm} counts: the script does not trust the server's filter. A list that fails
-# is a failure, not an absent VM.
 look() {
   if ! answer="$(post "$group/listManagedInstances?filter=name%3D%22$vm%22" '')"; then
     echo "environment-vm: could not list the instances of the group $kind: $answer" >&2
@@ -188,10 +170,6 @@ used() {
   printf '%s\n' "$answer" | grep -q '"lastAttachTimestamp"'
 }
 
-# newZone: the zone of the region for a new data disk. The disk's name gives its first zone,
-# so that new disks go to each zone of the group: the zone at the name's cksum modulo the count
-# of zones. After a move, it is the zone of the group after the zone that had no capacity
-# ($moved), and the first zone after the last.
 newZone() {
   answer="$(call GET "$group" 30)" || { echo "environment-vm: could not read the group $kind: $answer" >&2; exit 1; }
   zones="$(printf '%s\n' "$answer" | sed -n 's/.*"zone" *: *"[^"]*\/zones\/\([^"\/]*\)".*/\1/p' |
@@ -223,8 +201,6 @@ finish() {
   done
 }
 
-# remove: removes the instance {vm} from the group, and waits until the group does not have it.
-# Then the VM no longer has its data disk, and its boot disk is deleted.
 remove() {
   [ -n "$url" ] || return 0
   finish "$(post "$group/deleteInstances" \
@@ -245,7 +221,6 @@ create)
     # An assignment, so that set -e stops at a failed lookup.
     source="$(disk "$data")"
     if [ -z "$source" ]; then
-      # A VM of the group whose data disk is not in the region cannot start: remove it.
       if [ -n "$url" ]; then
         remove
         continue
@@ -278,7 +253,6 @@ create)
       echo "$late${codes:+ ($codes)}" >&2
       exit 1
     fi
-    # No VM used the disk, so it is empty: move it to the next zone.
     remove
     finish "$(call DELETE "$source" 60)"
     moved="$at"

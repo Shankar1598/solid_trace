@@ -67,10 +67,6 @@ func (e *execution) markCheckout(ctx context.Context, environ []string) error {
 	return nil
 }
 
-// keepCheckout keeps the checkout and the home on the disk when the checkout
-// has the mark of a Run. It never deletes a checkout that it cannot use well:
-// the person gets the shell, with a note. runSetup is false when the checkout
-// has no Project's folder, the folder of the setup command.
 func (e *execution) keepCheckout(ctx context.Context, environ []string) (kept, runSetup bool, err error) {
 	repository, err := checkRepository(e.task.Repository)
 	if err != nil {
@@ -133,9 +129,6 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (kept, r
 	return true, runSetup, nil
 }
 
-// checkoutMark is the Run that made the checkout on the disk, from the mark
-// that the setup writes when the checkout is complete. It is empty when the
-// disk has no checkout with a mark.
 func (e *execution) checkoutMark(ctx context.Context, environ []string, checkout string) string {
 	if info, err := os.Lstat(filepath.Join(checkout, ".git")); err != nil || !info.IsDir() {
 		return ""
@@ -147,9 +140,6 @@ func (e *execution) checkoutMark(ctx context.Context, environ []string, checkout
 	return run
 }
 
-// cameBackNote tells the person that the Run's VM was lost, and that its
-// disk is back: on the same VM, or on a new VM when the lost VM did not come
-// back.
 func cameBackNote(l *dispatcherapi.LostMachine, setupRan bool) string {
 	why := ""
 	if l != nil && l.Reason != "" {
@@ -181,10 +171,6 @@ func noFolderNote(folder string, setup bool) string {
 	return note + "."
 }
 
-// setupFailedNote gives the person the shell when the setup command failed,
-// with the failure as its first line: the data disk keeps the data that made
-// the setup fail, so the setup of the next dev environment can fail the same
-// way, and the person fixes it in the shell.
 func (e *execution) setupFailedNote(err error) {
 	fmt.Fprintf(e.log, "wrapper: %v: the shell starts, with a note\n", err)
 	note := "SolidTrace: the setup command failed: " + err.Error() + "."

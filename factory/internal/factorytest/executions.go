@@ -476,9 +476,6 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 }
 
 func (r *Runner) startWrapper(ctx context.Context, x fakerunner.Execution) error {
-	// As on Nomad, an Execution gets the machine of its node when it starts,
-	// and it starts only when its node has joined: a new VM's create gives
-	// the node its data disk after the dispatch.
 	if err := r.awaitNode(x.ID); err != nil {
 		return err
 	}
@@ -606,7 +603,6 @@ func (r *Runner) Workload(_ context.Context, identity dispatcher.Identity) (disp
 	if _, known := r.Fake.State(execution); !known {
 		return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 	}
-	// As on Nomad, the VM is the node of the Execution, when it has one.
 	r.mu.Lock()
 	vm := cmp.Or(r.nodes[execution], VM(execution))
 	r.mu.Unlock()
@@ -645,15 +641,11 @@ func (r *Runner) machine(execution string) string {
 	return node
 }
 
-// nodeDisk is the data disk that DataDiskCreate gave the VM node, or empty
-// before the create wrote it.
 func (r *Runner) nodeDisk(node string) string {
 	disk, _ := os.ReadFile(filepath.Join(r.dataDisks(), node))
 	return strings.TrimSpace(string(disk))
 }
 
-// awaitNode waits until the VM of a dev environment's Execution has its
-// data disk, when the VMs get their data disks from DataDiskCreate.
 func (r *Runner) awaitNode(execution string) error {
 	r.mu.Lock()
 	node := r.nodes[execution]
@@ -671,11 +663,6 @@ func (r *Runner) awaitNode(execution string) error {
 
 func (r *Runner) dataDisks() string { return filepath.Join(r.dir, "data-disks") }
 
-// DataDiskCreate is a create command of a dev environment's VM that gives
-// the VM its data disk: the workspace and the home of each Execution on the
-// VM are the disk's, as the local environment-vm script does with its
-// volumes. With the command "true {data_disk}", each VM has its own
-// workspace and home, as with a new disk.
 func (r *Runner) DataDiskCreate() string {
 	dir := "'" + r.dataDisks() + "'"
 	return "mkdir -p " + dir + " && echo {data_disk} > " + dir + "/{vm}"

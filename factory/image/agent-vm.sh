@@ -229,11 +229,7 @@ nomad_settings() {
   chmod 644 /etc/nomad.d/factory.hcl
 }
 
-# The data disk of a dev environment's VM: a boot unit mounts it before containerd, Docker and
-# Nomad. The unit starts at boot by itself (multi-user.target wants it), and containerd and
-# Docker want it and start after it, also when Nomad starts later. Nomad requires the unit, so
-# a data disk that does not mount stops Nomad. On a VM with no data disk, the unit mounts
-# nothing. The link in multi-user.target.wants is what "systemctl enable" makes; the recipe
+# The link in multi-user.target.wants is what "systemctl enable" makes; the recipe
 # makes it itself, because a container of the image test has no systemd.
 data_disk() {
   put "$here/files/factory-data-disk" /usr/local/sbin/factory-data-disk 755

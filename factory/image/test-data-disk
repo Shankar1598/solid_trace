@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Runs the data disk's boot script (files/factory-data-disk) as root in a privileged container
-# of the recipe's base image, on loop devices, with a fake metadata server: no disk, an agent
-# VM, a data disk whose link comes late or does not come, an empty disk, the same disk at the
-# next boot, a disk with a partition table, a disk with two file systems, a disk with data and
-# no file system, and an ext4 disk with another label. The container sees the host's /dev, so
-# it can make loop devices; the test detaches them at its end.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,8 +37,6 @@ docker run -d --name "$container" --privileged -v /dev:/dev -v "$here/files:/fil
 as_root sh -c 'useradd --create-home --shell /bin/bash agent && echo from-the-image >/home/agent/image-file &&
   chown agent:agent /home/agent/image-file && install -m 755 /files/factory-data-disk /usr/local/sbin/factory-data-disk' ||
   { echo "FAIL  no run user and script in the container"; exit 1; }
-# A fake curl for the metadata server: it writes its arguments to /curl-calls, and answers
-# with the file /metadata-disks. With no such file, it does not answer, as off Google Cloud.
 as_root sh -c 'cat >/usr/local/bin/curl && chmod 755 /usr/local/bin/curl' <<'CURL' ||
 #!/bin/sh
 echo "$*" >>/curl-calls
@@ -53,7 +45,6 @@ cat /metadata-disks
 CURL
   { echo "FAIL  no fake curl in the container"; exit 1; }
 
-# loop NAME: a new loop device on a 64 MB file NAME, whose path it prints.
 loop() {
   as_root sh -c 'truncate -s 64M "/$1" && l="$(losetup --find --show "/$1")" && echo "$l" >>/loops && echo "$l"' sh "$1"
 }
@@ -68,7 +59,6 @@ nothing_mounted() {
   done
 }
 
-# answer JSON: the metadata server's list of the VM's disks; "" for no answer.
 answer() {
   if [ -n "$1" ]; then
     printf '%s\n' "$1" | as_root sh -c 'cat >/metadata-disks'
@@ -176,12 +166,10 @@ partitioned_disk_is_refused() {
   refused "$other" "(file system 'ext4', label 'factory-data', partition table 'dos')"
 }
 
-# mark DEVICE: mounts the ext4 DEVICE, and writes a file on it.
 mark() {
   as_root sh -c 'mkdir -p /mark && mount -t ext4 "$1" /mark && echo kept >/mark/file && umount /mark' sh "$1"
 }
 
-# marked DEVICE: whether the ext4 DEVICE has the file of mark.
 marked() {
   as_root sh -c 'mount -t ext4 -o ro "$1" /mark && trap "umount /mark" EXIT && [ "$(cat /mark/file)" = kept ]' sh "$1"
 }

@@ -1,25 +1,4 @@
 #!/bin/sh
-# Mounts the data disk of a dev environment's VM at boot, before containerd, Docker and Nomad
-# (the unit factory-data-disk.service of factory/image/agent-vm.sh).
-#
-# The data disk is the disk with the device name "data", at /dev/disk/by-id/google-data
-# (FACTORY_DATA_DISK gives another path, for the tests). The metadata server of Google Cloud
-# tells whether the VM has a disk with that device name. When it lists one, the script waits
-# for the disk's link, at most FACTORY_DATA_DISK_WAIT seconds (60 when not set), and fails when
-# the link does not come. When it lists none, the VM is an agent VM and mounts nothing. When it
-# does not answer (not on Google Cloud), a VM with no disk at the path mounts nothing.
-#
-# An empty disk (blkid finds nothing on it, and its first MiB is zeros) gets an ext4 file
-# system on the whole device, with the label factory-data and no partition table: a data disk
-# never has a root partition that the kernel could take as the root. The disk is mounted at
-# /var/lib/factory-data, and its folders workspace, home, docker and containerd at /workspace,
-# the run user's home, /var/lib/docker and /var/lib/containerd. At the first use, home gets a
-# copy of the image's home of the run user.
-#
-# A data disk that does not come, or that the script cannot use (another file system or label,
-# a partition table, a disk that blkid cannot identify, a format or a mount that fails), is a
-# failure. Then Nomad does not start, so no Execution writes to the boot disk by mistake. The
-# error goes to the serial console.
 set -eu
 
 disk="${FACTORY_DATA_DISK:-/dev/disk/by-id/google-data}"
@@ -95,7 +74,6 @@ fi
 install -d -o root -g root -m 710 "$data/docker"
 install -d -o root -g root -m 711 "$data/containerd"
 
-# bind FOLDER TARGET: mounts the data disk's FOLDER at TARGET.
 bind() {
   mkdir -p "$2"
   if ! mountpoint -q "$2"; then

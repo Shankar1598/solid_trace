@@ -19,9 +19,7 @@ type runVM struct {
 	replaced                 bool
 	created                  bool
 	createError, deleteError string
-	// diskOnOtherVM: the VM replaces a VM that has its data disk and
-	// is not deleted yet.
-	diskOnOtherVM bool
+	diskOnOtherVM            bool
 }
 
 type vmOp string
@@ -35,13 +33,9 @@ const (
 type vmCommand struct {
 	op                   vmOp
 	run, vm, machineKind string
-	// disk is the disk of a disk delete, and dataDisk the data disk of a
-	// create.
-	disk, dataDisk string
-	// failed: the last try did not succeed, so the command runs again only
-	// each minute. waited: the last try was a wait (the wait rule).
-	failed, waited bool
-	replaced       bool
+	disk, dataDisk       string
+	failed, waited       bool
+	replaced             bool
 }
 
 type vmOpSpec struct {
@@ -181,9 +175,6 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	}
 }
 
-// prepareCreate gives the create its data disk. The disk's key has the
-// Run's base branch, so a Run that names none first reads the default
-// branch of its repository.
 func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (string, error) {
 	run, err := d.store.runCheckout(c.run)
 	if err != nil {

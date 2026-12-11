@@ -17,8 +17,6 @@ class Dispatcher
     end
   end
 
-  # The answer of a read from the Dispatcher, or the error to show when the
-  # Dispatcher refused it or did not answer.
   Result = Data.define(:answer, :error, :status) do
     def self.of
       new(answer: yield, error: nil, status: nil)
@@ -52,8 +50,6 @@ class Dispatcher
     parsed
   end
 
-  # The Run id of the Organization as the Dispatcher's Run API gives it,
-  # or nil when the Dispatcher does not have it.
   def run(id)
     request(:get, "/api/v1/runs/#{ERB::Util.url_encode(id)}")
   rescue Refused => e

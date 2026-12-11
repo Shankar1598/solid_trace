@@ -211,8 +211,6 @@ func (c config) checkout(repository string) string { return filepath.Join(c.work
 
 func (c config) gitConfig() string { return filepath.Join(c.home, ".gitconfig") }
 
-// factoryGitConfig is the wrapper's own git settings, which ~/.gitconfig
-// includes: the person's settings stay in ~/.gitconfig.
 func (c config) factoryGitConfig() string { return filepath.Join(c.home, ".gitconfig.factory") }
 
 func (c config) secrets() string { return filepath.Join(c.dir, "secrets") }

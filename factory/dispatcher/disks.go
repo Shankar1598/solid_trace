@@ -36,12 +36,6 @@ func dataDiskName(runID string, n int) string {
 	return name
 }
 
-// chooseDataDisk gives the VM vm its data disk: the disk that it has (a
-// create that runs again, or a replacement VM, which has its Run's disk),
-// else the free disk of its key that was used last (not for a fresh Run),
-// else a new disk. A free disk at the end of its keep time is not chosen:
-// the VM loop can be deleting it. While the Run's base branch is not
-// known, no disk has its key: the VM gets no disk.
 func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -92,8 +86,6 @@ func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 	return disk, s.commit(tx)
 }
 
-// moveDataDisk gives the data disk of the VM from to the VM to, which
-// replaces it. The create of to waits for the delete of from.
 func moveDataDisk(tx *sql.Tx, from, to string) error {
 	if _, err := tx.Exec(`UPDATE disks SET vm = ? WHERE vm = ?`, to, from); err != nil {
 		return err
@@ -105,9 +97,6 @@ func moveDataDisk(tx *sql.Tx, from, to string) error {
 	return recordDiskWait(tx, from)
 }
 
-// recordDiskWait keeps in the create error of the VM that waits for the
-// delete of the VM old, which has its data disk, why its create does not
-// run. When old is deleted, it clears it, so that the create runs at once.
 func recordDiskWait(tx *sql.Tx, old string) error {
 	var disk, deleteError string
 	var deleted bool

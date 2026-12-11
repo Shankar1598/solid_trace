@@ -109,8 +109,6 @@ func (e *execution) trigger(reason string, at time.Time) {
 
 func (e *execution) save(ctx context.Context, reason string) (savedWork, error) {
 	saved, err := e.saver.save(ctx, reason)
-	// A dev environment's checkout can be of an earlier Run, with no branch
-	// of this Run to push: the WIP save keeps its work.
 	if e.environment() {
 		return saved, err
 	}

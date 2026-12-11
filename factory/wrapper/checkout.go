@@ -65,8 +65,7 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	}
 	// A wrapper that did not get to its clean-up (it was killed, or the
 	// machine lost its power) left its checkout and home at the fixed
-	// paths: git cannot clone into a folder that is not empty. A dev
-	// environment keeps the person's home and work.
+	// paths: git cannot clone into a folder that is not empty.
 	if !e.environment() {
 		for _, dir := range []string{e.cfg.workspace, e.cfg.home} {
 			if err := removeAll(dir); err != nil {
@@ -161,11 +160,6 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	return nil
 }
 
-// moveAsideCheckout moves a checkout with no mark of a Run (for example, one
-// that the person cloned again by hand) to a folder next to it, so that the
-// clone gets an empty folder and the person's work stays. The run user moves
-// it, so the move goes through no link that the person made to a place that
-// the run user cannot change.
 func (e *execution) moveAsideCheckout(ctx context.Context, environ []string, checkout string) error {
 	if _, err := os.Lstat(checkout); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -185,7 +179,6 @@ func movedAsideNote(aside string) string {
 		"in " + aside + ", and this checkout is a new clone."
 }
 
-// runAsRunUser runs a program as the run user, in the run user's home.
 func (e *execution) runAsRunUser(ctx context.Context, environ []string, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = e.cfg.home
@@ -206,10 +199,6 @@ func (e *execution) runAsRunUser(ctx context.Context, environ []string, name str
 	return nil
 }
 
-// makeRunUserDirs makes the workspace, the home and the cache of the run
-// user, or gives them to the run user when they are there. A mount point,
-// such as the folder of a data disk, stays after a delete, with the owner
-// that the mount gave it.
 func (e *execution) makeRunUserDirs() error {
 	for _, dir := range []string{e.cfg.workspace, e.cfg.home, e.cfg.cache} {
 		if err := e.runUser.mkdirAll(dir); err != nil {
@@ -222,8 +211,6 @@ func (e *execution) makeRunUserDirs() error {
 	return nil
 }
 
-// writeGitConfig writes the wrapper's git settings to their own file, and
-// makes ~/.gitconfig include it.
 func (e *execution) writeGitConfig(ctx context.Context, environ []string, secrets string) error {
 	var b strings.Builder
 	gitURL := strings.TrimRight(e.task.GitURL, "/")
@@ -298,10 +285,6 @@ func (e *execution) writeGitConfig(ctx context.Context, environ []string, secret
 	return nil
 }
 
-// includeScript puts an include of the factory's git settings ($2) at the
-// start of ~/.gitconfig ($1), once, and keeps the rest of the file. The
-// person's settings come after it, so they win. It writes through a link,
-// such as a link to a dotfiles repository.
 const includeScript = `f=$1 path=$2 quoted=$3
 if [ -f "$f" ] && git config --file "$f" --no-includes --get-all include.path | grep -qxF -- "$path"; then
 	exit 0
@@ -648,8 +631,6 @@ func (e *execution) git(ctx context.Context, environ []string, dir string, args 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = gitWait
-	// Only the factory's settings, not the person's ~/.gitconfig: the last
-	// value of a name wins.
 	cmd.Env = append(e.gitEnv(environ, ""), "GIT_CONFIG_GLOBAL="+e.cfg.factoryGitConfig(), "GIT_TERMINAL_PROMPT=0")
 	e.runUser.start(cmd)
 	var out bytes.Buffer

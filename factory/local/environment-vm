@@ -1,16 +1,4 @@
 #!/bin/sh
-# The local stack's commands that make and delete the VM of a dev environment, and delete a
-# data disk (README.md, "Dev environments on the local stack"):
-#
-#   environment-vm create {vm} {kind} {data_disk}
-#   environment-vm delete {vm}
-#   environment-vm delete-disk {disk}
-#
-# The VM is an agent machine container. Its data disk is two Docker volumes named after the
-# disk, <project>-<disk>-workspace at /workspace and <project>-<disk>-home at the run user's
-# home. Docker fills a new volume from the image, as the image's boot unit copies the home to a
-# new data disk on a VM. The local machine has no Docker of its own, so the disk has no Docker
-# data. The delete keeps the data disk, and delete-disk removes it.
 set -eu
 
 docker=/opt/docker/bin/docker

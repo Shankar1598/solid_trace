@@ -432,10 +432,6 @@ var migrations = []string{
 	ALTER TABLE vms DROP COLUMN previous_error;
 	ALTER TABLE vms DROP COLUMN previous_skipped;`,
 
-	// A data disk has a key, the VM that has it now ('' when it is free),
-	// and the time that a VM first started with it (NULL: no VM used it
-	// yet). The step makes the table again: an earlier row has no key, so
-	// no VM can get its disk.
 	`DROP TABLE disks;
 	CREATE TABLE disks (
 		name TEXT PRIMARY KEY,

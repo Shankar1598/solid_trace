@@ -317,7 +317,6 @@ nomad_client_settings_are_in_place() {
   [[ $got == *'plugin "raw_exec" { config { enabled = true } }'* ]] || want "raw_exec on, got: $got"
 }
 
-# The boot unit's script has its own test on loop devices (test-data-disk).
 data_disk_unit_starts_at_boot_before_containerd_docker_and_nomad() {
   local got unit
   got="$(as root grep -v -e '^#' -e '^Description=' -e '^$' /etc/systemd/system/factory-data-disk.service)"

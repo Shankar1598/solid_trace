@@ -63,8 +63,6 @@ module McpTools
 
     private
 
-    # The Dispatcher's Run as { run: } (one read for the memory and the
-    # data disk), or { error: } when the Dispatcher does not answer.
     def factory_run(id)
       { run: RunView.dispatcher_run(user: user, organization: organization, id: id) }
     rescue Dispatcher::Refused, Dispatcher::Unavailable => e

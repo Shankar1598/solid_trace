@@ -59,8 +59,6 @@ func waitForVMReturn(tx *sql.Tx, runID, id, lost string, started bool, at time.T
 	return r, markRestarted(tx, id)
 }
 
-// lastLostMachine is the last lost machine of a dev environment's Run, for
-// the Execution id. Its VM is new when the two Executions have other VMs.
 func lastLostMachine(tx *sql.Tx, runID, id string) (*dispatcherapi.LostMachine, error) {
 	var l dispatcherapi.LostMachine
 	var at int64

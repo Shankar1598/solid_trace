@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// fakeCurl is the Compute Engine API of one group, with its state in files: the group's list
-// (list), what the list is after the nth create (after-create-n), the disks of each name
-// (disks-NAME, an aggregated list), and the disks that a VM used (used-NAME).
 const fakeCurl = `#!/bin/sh
 data="" url="" limit="" method=GET
 while [ $# -gt 0 ]; do
@@ -152,8 +149,6 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 		return "environment-vm: Google cannot make the VM env-r1 in " + zone +
 			", and a wait for Spot capacity does not fix it: " + codes + "\n"
 	}
-	// The poll of the list each 11 seconds (a pause of 10, a call of 1) for the 2 minutes of
-	// Google's first try.
 	polls := func(n int) []string {
 		calls := make([]string, n)
 		for i := range calls {
@@ -179,7 +174,6 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 		callsPrefix                             bool
 		wantOut                                 string
 	}{
-		// cksum gives 1432621295 for data-r1: 2 modulo 3 zones, so the third zone.
 		{name: "a create with a new data disk makes the disk in the zone of the group that its name gives", op: "create",
 			list: "{}\n", afterCreate: []string{madeOf(instance)}, operation: done,
 			wantCalls: []string{list, disksD, getGroup, makeDisk("us-east1-d", "pd-balanced", "100"), disksD,

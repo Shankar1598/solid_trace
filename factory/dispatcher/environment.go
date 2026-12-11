@@ -459,11 +459,8 @@ func reasonWaitingForSave(run string) string {
 		"its end (at most %d minutes)", run, int(endSaveWait.Minutes()))
 }
 
-// environmentKey is the columns of the key of a person's dev environments
-// and data disks: the person, the Project and the base branch.
 var environmentKey = []string{"organization_id", "project_id", "started_by_kind", "started_by_id", "base_branch"}
 
-// sameEnvironmentKey is the SQL that matches the key of the rows a and b.
 func sameEnvironmentKey(a, b string) string {
 	match := make([]string, len(environmentKey))
 	for i, c := range environmentKey {

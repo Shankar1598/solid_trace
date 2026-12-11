@@ -41,16 +41,10 @@ class RunView
     { attach: live&.dig(:attach), ready: !!live && shell_ready?(events, live[:id]), start_steps: start_steps(events) }
   end
 
-  # The Dispatcher's Run, which has what the run events cannot say: when a
-  # free data disk is deleted, and whether another Run took it. {} when the
-  # Dispatcher does not have the Run.
   def self.dispatcher_run(user:, organization:, id:)
     Dispatcher.new(user: user, organization: organization, limits: Dispatcher::SHORT).run(id) || {}
   end
 
-  # The data disk of a dev environment's last VM (nil before the create of
-  # its first VM): its name, the Run that made it, new (this Run made it),
-  # and deletes_at while it is free or deleted_at after its delete.
   def self.data_disk(dispatcher_run)
     disk = dispatcher_run["data_disk"]
     return nil unless disk.is_a?(Hash)
