@@ -26,7 +26,7 @@ func (s *store) keep() time.Duration {
 	return DefaultEnvironmentDiskKeep
 }
 
-var errNoBaseBranch = errors.New("the default branch of the Project is not known yet")
+var errNoBaseBranch = errors.New(createWait + "the default branch of the Project's repository")
 
 func dataDiskName(runID string, n int) string {
 	name := instanceName("data-", runID)

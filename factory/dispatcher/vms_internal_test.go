@@ -317,20 +317,36 @@ func TestAFailedCreateShowsNoCommandLine(t *testing.T) {
 	if err := w.s.db.QueryRow(`SELECT reason FROM runs WHERE id = 'r1'`).Scan(&reason); err != nil {
 		t.Fatal(err)
 	}
-	if v.createError != "exit status 3: no capacity in the zone" {
-		t.Errorf("the VM's create error is %q, want the exit status and the output", v.createError)
+	if v.createError != "no capacity in the zone" {
+		t.Errorf("the VM's create error is %q, want the output with no exit status", v.createError)
 	}
-	if want := vmCreateFailed + "exit status 3: no capacity in the zone"; reason != want {
+	if want := vmCreateFailed + "no capacity in the zone"; reason != want {
 		t.Errorf("the Run's reason is %q, want %q", reason, want)
 	}
-	if len(warnings) != 1 || warnings[0]["error"] != "exit status 3: no capacity in the zone" {
-		t.Errorf("the warning Logs are %v, want one with the exit status and the output", warnings)
+	if len(warnings) != 1 || warnings[0]["error"] != "no capacity in the zone" {
+		t.Errorf("the warning Logs are %v, want one with the output", warnings)
 	}
 	for _, text := range []string{v.createError, reason, fmt.Sprint(warnings),
 		reasonNoVMJoined(time.Minute, v.createError)} {
 		if strings.Contains(text, secret) || strings.Contains(text, "TOKEN=") {
 			t.Errorf("%q has the command line", text)
 		}
+	}
+}
+
+func TestACreateThatWaitsForSpotCapacityDoesNotSayThatItFailed(t *testing.T) {
+	const wait = "waiting for Spot capacity in us-east1-b: the data disk data-r1 is in that zone"
+	w := newVMWorld(t, ": {data_disk}; echo '"+wait+"' >&2; exit 1", "true", nil)
+	w.vmWarnings(t, 1)
+	var reason string
+	if err := w.s.db.QueryRow(`SELECT reason FROM runs WHERE id = 'r1'`).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if want := "waiting for a VM: " + wait; reason != want {
+		t.Errorf("the Run's reason is %q, want %q", reason, want)
+	}
+	if got, want := reasonNoVMJoined(time.Minute, vmOf(t, w.s).createError), "; the create of its VM was "+wait; !strings.HasSuffix(got, want) {
+		t.Errorf("the reason of the end with no VM is %q, want it to end with %q", got, want)
 	}
 }
 

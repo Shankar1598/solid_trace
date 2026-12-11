@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -217,10 +218,17 @@ func runShell(ctx context.Context, line string) error {
 	cmd := exec.CommandContext(ctx, "sh", "-c", line)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+	if err == nil {
+		return nil
 	}
-	return nil
+	text := strings.TrimSpace(string(out))
+	// The output of a command that exits with a code says why; a command
+	// that a signal stopped keeps the signal.
+	var exit *exec.ExitError
+	if text != "" && errors.As(err, &exit) && exit.ExitCode() > 0 {
+		return errors.New(text)
+	}
+	return fmt.Errorf("%v: %s", err, text)
 }
 
 func (s *store) runVMs() ([]runVM, error) {

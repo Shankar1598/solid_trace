@@ -19,14 +19,28 @@ const waitingForVM = "waiting for a VM:"
 
 const vmCreateFailed = "waiting for a VM: its create command failed, and the Dispatcher tries it again each minute: "
 
-const vmWaitReason = `COALESCE((SELECT ? || v.create_error FROM vms v WHERE v.name = runs.vm
-	AND v.create_error != ''), ?)`
+// createWait starts the create error of a VM whose create waits and did
+// not fail: the delete of the VM that has its data disk, the default
+// branch, or Spot capacity in the zone of its data disk (the create
+// command's own error).
+const createWait = "waiting for "
+
+func isCreateWait(createError string) bool { return strings.HasPrefix(createError, createWait) }
+
+// vmWaitReason is the SQL of the reason of a Run whose VM is not made: the
+// create error of the VM after waitingForVM when it is a wait, else after
+// vmCreateFailed. Its arguments are vmWaitArgs.
+const vmWaitReason = `COALESCE((SELECT CASE WHEN substr(v.create_error, 1, ?) = ? THEN ? ELSE ? END || v.create_error
+	FROM vms v WHERE v.name = runs.vm AND v.create_error != ''), ?)`
+
+var vmWaitArgs = []any{len(createWait), createWait, waitingForVM + " ", vmCreateFailed, reasonWaitingForVM}
 
 func setVMWaitReason(tx *sql.Tx, vm string, at time.Time) error {
 	var runID string
+	args := append(append(append([]any{}, vmWaitArgs...), vm, dispatcherapi.StateQueued, len(waitingForVM),
+		waitingForVM), vmWaitArgs...)
 	err := tx.QueryRow(`UPDATE runs SET reason = `+vmWaitReason+` WHERE vm = ? AND state = ?
-		AND substr(reason, 1, ?) = ? AND reason != `+vmWaitReason+` RETURNING id`, vmCreateFailed, reasonWaitingForVM,
-		vm, dispatcherapi.StateQueued, len(waitingForVM), waitingForVM, vmCreateFailed, reasonWaitingForVM).Scan(&runID)
+		AND substr(reason, 1, ?) = ? AND reason != `+vmWaitReason+` RETURNING id`, args...).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -41,7 +55,10 @@ const DefaultEnvironmentStartWait = 30 * time.Minute
 func reasonNoVMJoined(wait time.Duration, createError string) string {
 	reason := fmt.Sprintf("no VM joined in %s (%s): the dev environment ended", strings.TrimSuffix(wait.String(), "0s"),
 		EnvEnvironmentStartWait)
-	if createError != "" {
+	switch {
+	case isCreateWait(createError):
+		reason += "; the create of its VM was " + createError
+	case createError != "":
 		reason += "; the create command of its VM failed: " + createError
 	}
 	return reason
