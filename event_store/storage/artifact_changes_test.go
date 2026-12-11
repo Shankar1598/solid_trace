@@ -106,6 +106,64 @@ func TestAChangeOfTheCaptionAndTheFileChangesBoth(t *testing.T) {
 	}
 }
 
+func TestAChangeToTheSameBytesStoresNothingAndChangesOnlyTheCaptionAndChangedAt(t *testing.T) {
+	store := newMemoryStore()
+	e := newTestArtifacts(t, store, t.TempDir())
+	shot := addTestArtifact(t, e, artifactPNG(500), "Before")
+
+	if _, err := e.Change(context.Background(), shot.ID, ArtifactChange{Caption: caption("After"), File: artifactFileOf(artifactPNG(500)), At: changeAt}); err != nil {
+		t.Fatal(err)
+	}
+	row, _, _ := e.Artifact(context.Background(), shot.ID)
+	if row.Caption != "After" || !row.ChangedAt.Equal(changeAt) || row.StorageKey != shot.StorageKey ||
+		row.SHA256 != shot.SHA256 || row.ContentType != shot.ContentType || row.ByteSize != shot.ByteSize {
+		t.Errorf("Expected only the caption After and changed_at %v, got %+v", changeAt, row)
+	}
+	if keys := storedKeys(store); store.puts != 1 || !slices.Equal(keys, []string{shot.StorageKey}) {
+		t.Errorf("Expected no new put and the first bytes only, got %d puts and %v", store.puts, keys)
+	}
+}
+
+func TestAChangeOfTheFileGivesTheRowTheChaptersOfTheNewFile(t *testing.T) {
+	e := newTestArtifacts(t, newMemoryStore(), t.TempDir())
+	video := addTestArtifact(t, e, chapteredMP4(), "")
+
+	if _, err := e.Change(context.Background(), video.ID, ArtifactChange{File: artifactFileOf(artifactPNG(500)), At: changeAt}); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedChapters(t, e, video); got.Valid {
+		t.Errorf("Expected no chapters for a PNG, got %s", got.String)
+	}
+	if _, err := e.Change(context.Background(), video.ID, ArtifactChange{File: artifactFileOf(chapteredMP4()), At: changeAt}); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedChapters(t, e, video); got.String != chapteredMP4Chapters {
+		t.Errorf("Expected the chapters %s of the new MP4, got %v", chapteredMP4Chapters, got)
+	}
+}
+
+func TestAChangeOfTheFileOnlyKeepsACaptionThatAnotherChangeSetsMeanwhile(t *testing.T) {
+	store := newMemoryStore()
+	e := newTestArtifacts(t, store, t.TempDir())
+	shot := addTestArtifact(t, e, artifactPNG(500), "Before")
+	store.onPut = func() {
+		if _, err := e.db.Exec("UPDATE artifacts SET caption = 'Meanwhile' WHERE id = ?", shot.ID.String()); err != nil {
+			t.Error(err)
+		}
+	}
+
+	changed, err := e.Change(context.Background(), shot.ID, ArtifactChange{File: artifactFileOf([]byte("# Report\n")), At: changeAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, _, _ := e.Artifact(context.Background(), shot.ID); row.Caption != "Meanwhile" || row.ContentType != "text/markdown" {
+		t.Errorf("Expected the caption Meanwhile with the new file, got %q and %s", row.Caption, row.ContentType)
+	}
+	if changed.Caption != "Meanwhile" {
+		t.Errorf("Expected the answer to have the caption of the row, got %q", changed.Caption)
+	}
+}
+
 func TestAChangeToTheFileOfAnotherArtifactOfTheSessionIsRefusedAndStoresNothing(t *testing.T) {
 	store := newMemoryStore()
 	e := newTestArtifacts(t, store, t.TempDir())
@@ -225,5 +283,28 @@ func TestADeleteWhoseBytesStayIsMarkedAndTheSweepDeletesTheBytes(t *testing.T) {
 
 	if result, err := e.DeletePastRetention(context.Background(), time.Now(), nil); err != nil || result != (ArtifactSweep{Unreferenced: 1}) {
 		t.Errorf("Expected the sweep to delete the bytes, got %+v (%v)", result, err)
+	}
+}
+
+func TestADeleteAfterAChangeOfTheFileDeletesTheBytesOfTheKeyThatTheRowHasThen(t *testing.T) {
+	store := newMemoryStore()
+	e := newTestArtifacts(t, store, t.TempDir())
+	shot := addTestArtifact(t, e, artifactPNG(500), "")
+	store.failDelete = func(key string) error {
+		if key == shot.StorageKey {
+			return errors.New("the bucket is down")
+		}
+		return nil
+	}
+	changed, err := e.Change(context.Background(), shot.ID, ArtifactChange{File: artifactFileOf([]byte("# Report\n")), At: changeAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := e.Delete(context.Background(), shot.ID, 9, changeAt); err != nil {
+		t.Fatal(err)
+	}
+	if keys := storedKeys(store); !slices.Equal(keys, []string{shot.StorageKey}) {
+		t.Errorf("Expected the bytes of %s deleted and only the first bytes left for the sweep, got %v", changed.StorageKey, keys)
 	}
 }

@@ -173,6 +173,12 @@ func TestArtifactChangesOverTheInternalAPI(t *testing.T) {
 	if changed.body["caption"] != "After" || changed.body["content_type"] != "text/html" || changed.body["changed_at"] == nil {
 		t.Errorf("Expected the changed row, got %s", changed.raw)
 	}
+	page := append([]byte("<!doctype html><title>Big flow report</title>"), bytes.Repeat([]byte("<p>step</p>\n"), 5<<20/12)...)
+	big := callArtifact(t, env.QueryApp, "PATCH", "/artifacts/"+id, "", page)
+	expectStatus(t, big, 200)
+	if big.body["byte_size"] != float64(len(page)) {
+		t.Errorf("Expected an HTML page of %d bytes, over Fiber's default limit of 4 MiB, got %s", len(page), big.raw)
+	}
 	expectStatus(t, callArtifact(t, env.QueryApp, "DELETE", "/artifacts/"+id, "", nil), 400)
 	deleted := callArtifact(t, env.QueryApp, "DELETE", fmt.Sprintf("/artifacts/%s?user_id=%d", id, o.otherUser), "", nil)
 	expectStatus(t, deleted, 200)

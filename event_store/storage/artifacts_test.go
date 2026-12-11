@@ -184,7 +184,7 @@ func artifactUpload(data []byte) ArtifactUpload {
 	contentType, _ := ArtifactContentType(data)
 	return ArtifactUpload{
 		OrganizationID: 1, AgentSessionID: uuid.MustParse("6b1f6c4e-2a3d-4e5f-8a9b-0c1d2e3f4a5b"), UserID: 7,
-		ContentType: contentType, Bytes: data, At: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC),
+		ArtifactFile: ArtifactFile{ContentType: contentType, Bytes: data}, At: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC),
 	}
 }
 

@@ -62,8 +62,7 @@ func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 		AgentSessionID: sessionID,
 		UserID:         token.UserID,
 		Caption:        caption,
-		ContentType:    upload.ContentType,
-		Bytes:          upload.Bytes,
+		ArtifactFile:   upload,
 		At:             h.clock.Now(),
 	})
 	if err != nil {

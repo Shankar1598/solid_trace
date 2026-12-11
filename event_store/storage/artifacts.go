@@ -22,7 +22,10 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-const MaxArtifactBytes = 32 << 20
+const (
+	MaxArtifactBytes     = 32 << 20
+	MaxHTMLArtifactBytes = 8 << 20
+)
 
 type Artifact struct {
 	ID               uuid.UUID
@@ -62,12 +65,11 @@ var (
 )
 
 type ArtifactUpload struct {
+	ArtifactFile
 	OrganizationID int64
 	AgentSessionID uuid.UUID
 	UserID         int64
 	Caption        string
-	ContentType    ArtifactType
-	Bytes          []byte
 	At             time.Time
 }
 
@@ -84,7 +86,7 @@ var artifactTypes = []artifactType{
 	{contentType: "image/webp", extension: "webp", name: "WebP", maxBytes: MaxArtifactBytes, matches: func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
 	{contentType: "video/mp4", extension: "mp4", name: "MP4", maxBytes: MaxArtifactBytes, matches: isMP4},
 	{contentType: "video/webm", extension: "webm", name: "WebM", maxBytes: MaxArtifactBytes, matches: isWebM},
-	{contentType: "text/html", extension: "html", name: "HTML", maxBytes: 8 << 20, matches: isHTML},
+	{contentType: "text/html", extension: "html", name: "HTML", maxBytes: MaxHTMLArtifactBytes, matches: isHTML},
 }
 
 var markdownType = artifactType{contentType: "text/markdown", extension: "md", name: "Markdown", maxBytes: 1 << 20, matches: isText}
@@ -331,9 +333,6 @@ func (e *Artifacts) Change(ctx context.Context, id uuid.UUID, change ArtifactCha
 		return Artifact{}, ErrArtifactDeleted
 	}
 	file := old
-	if change.Caption != nil {
-		file.Caption = *change.Caption
-	}
 	at := change.At.UTC()
 	file.ChangedAt = &at
 	newBytes := false
@@ -354,7 +353,7 @@ func (e *Artifacts) Change(ctx context.Context, id uuid.UUID, change ArtifactCha
 			}
 		}
 	}
-	if err := e.update(ctx, file, old.StorageKey, newBytes); err != nil {
+	if file.Caption, err = e.update(ctx, file, old.StorageKey, change.Caption, newBytes); err != nil {
 		if newBytes {
 			if deleteErr := e.deleteBytes(ctx, file.StorageKey); deleteErr != nil {
 				err = errors.Join(err, deleteErr)
@@ -363,65 +362,68 @@ func (e *Artifacts) Change(ctx context.Context, id uuid.UUID, change ArtifactCha
 		return Artifact{}, err
 	}
 	if newBytes {
-		e.deleteBytesOrLeaveToTheSweep(ctx, old)
+		e.deleteBytesOrLeaveToTheSweep(ctx, id, old.StorageKey)
 	}
 	return file, nil
 }
 
-func (e *Artifacts) update(ctx context.Context, file Artifact, oldKey string, newBytes bool) error {
-	caption := sql.NullString{String: file.Caption, Valid: file.Caption != ""}
-	changedAt := file.ChangedAt.Format(railsTimeLayout)
-	query := "UPDATE artifacts SET caption = ?, changed_at = ?"
-	args := []any{caption, changedAt}
+// update sets the caption only when the change has one, so that a change of
+// the file only keeps a caption that another change sets meanwhile. It
+// answers the caption of the row.
+func (e *Artifacts) update(ctx context.Context, file Artifact, oldKey string, caption *string, newBytes bool) (string, error) {
+	query := "UPDATE artifacts SET changed_at = ?"
+	args := []any{file.ChangedAt.Format(railsTimeLayout)}
+	if caption != nil {
+		query += ", caption = ?"
+		args = append(args, sql.NullString{String: *caption, Valid: *caption != ""})
+	}
 	if newBytes {
 		chapters, err := chaptersColumn(file.Chapters)
 		if err != nil {
-			return err
+			return "", err
 		}
 		query += ", sha256 = ?, content_type = ?, byte_size = ?, storage_key = ?, chapters = ?"
 		args = append(args, file.SHA256, file.ContentType, file.ByteSize, file.StorageKey, chapters)
 	}
-	result, err := e.db.ExecContext(ctx, query+" WHERE id = ? AND storage_key = ? AND deleted_at IS NULL",
-		append(args, file.ID.String(), oldKey)...)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
-		return ErrArtifactFileInUse
+	var stored sql.NullString
+	err := e.db.QueryRowContext(ctx, query+" WHERE id = ? AND storage_key = ? AND deleted_at IS NULL RETURNING caption",
+		append(args, file.ID.String(), oldKey)...).Scan(&stored)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", ErrArtifactChangedMeanwhile
+	case err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed"):
+		return "", ErrArtifactFileInUse
+	case err != nil:
+		return "", fmt.Errorf("change Artifact %s: %w", file.ID, err)
 	}
-	if err != nil {
-		return fmt.Errorf("change Artifact %s: %w", file.ID, err)
-	}
-	if n, err := result.RowsAffected(); err != nil || n == 1 {
-		return err
-	}
-	return ErrArtifactChangedMeanwhile
+	return stored.String, nil
 }
 
-// Delete marks a live Artifact deleted by a person, then deletes its bytes.
-// A delete of a deleted Artifact answers it as it is.
+// Delete marks a live Artifact deleted by a person, then deletes the bytes
+// of the key that the row has at that time. A delete of a deleted Artifact
+// answers it as it is.
 func (e *Artifacts) Delete(ctx context.Context, id uuid.UUID, byUserID int64, at time.Time) (Artifact, error) {
-	file, found, err := e.Artifact(ctx, id)
-	if err != nil {
-		return Artifact{}, err
-	}
-	if !found {
-		return Artifact{}, ErrNoArtifact
-	}
-	if file.DeletedAt != nil {
-		return file, nil
-	}
-	_, err = e.db.ExecContext(ctx, "UPDATE artifacts SET deleted_at = ?, deleted_by_user_id = ? WHERE id = ? AND deleted_at IS NULL",
-		at.UTC().Format(railsTimeLayout), sql.NullInt64{Int64: byUserID, Valid: byUserID != 0}, id.String())
-	if err != nil {
+	var key string
+	err := e.db.QueryRowContext(ctx, `UPDATE artifacts SET deleted_at = ?, deleted_by_user_id = ?
+		WHERE id = ? AND deleted_at IS NULL RETURNING storage_key`,
+		at.UTC().Format(railsTimeLayout), sql.NullInt64{Int64: byUserID, Valid: byUserID != 0}, id.String()).Scan(&key)
+	switch {
+	case err == nil:
+		e.deleteBytesOrLeaveToTheSweep(ctx, id, key)
+	case !errors.Is(err, sql.ErrNoRows):
 		return Artifact{}, fmt.Errorf("delete Artifact %s: %w", id, err)
 	}
-	e.deleteBytesOrLeaveToTheSweep(ctx, file)
-	file, _, err = e.Artifact(ctx, id)
+	file, found, err := e.Artifact(ctx, id)
+	if err == nil && !found {
+		err = ErrNoArtifact
+	}
 	return file, err
 }
 
-func (e *Artifacts) deleteBytesOrLeaveToTheSweep(ctx context.Context, file Artifact) {
-	if err := e.deleteBytes(ctx, file.StorageKey); err != nil {
+func (e *Artifacts) deleteBytesOrLeaveToTheSweep(ctx context.Context, id uuid.UUID, key string) {
+	if err := e.deleteBytes(ctx, key); err != nil {
 		logger.L.Error("Failed to delete the bytes of an Artifact that no row names; the sweep deletes them later",
-			"id", file.ID, "storage_key", file.StorageKey, "error", err)
+			"id", id, "storage_key", key, "error", err)
 	}
 }
 

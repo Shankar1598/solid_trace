@@ -238,9 +238,7 @@ func (w *clickHouseWork) steps(ctx context.Context, start *clickHouseStart) []st
 }
 
 func (w *clickHouseWork) queryRoutes() *fiber.App {
-	app := fiber.New(fiber.Config{
-		DisableStartupMessage: true,
-	})
+	app := handler.NewQueryApp()
 	logsHandler := handler.NewLogsHandler(w.logs, w.sqlQueries, w.settings, clock.System{})
 	logsHandler.HeavyReads = handler.NewHeavyReads(w.cfg.LogsHeavyReadSlots)
 	logsHandler.IngestGap = w.ingestGap

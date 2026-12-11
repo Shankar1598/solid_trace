@@ -52,23 +52,35 @@ func TestMP4ChaptersOfAFileWithNone(t *testing.T) {
 	}
 }
 
+// chapteredMP4 is an MP4 file with the chapters Intro at 0 s and Tables at
+// 21 s.
+func chapteredMP4() []byte {
+	return append(box("ftyp", []byte("isom\x00\x00\x02\x00isom")),
+		box("moov", box("udta", box("chpl", chplBody(Chapter{0, "Intro"}, Chapter{21_000, "Tables"}))))...)
+}
+
+const chapteredMP4Chapters = `[{"start_ms":0,"title":"Intro"},{"start_ms":21000,"title":"Tables"}]`
+
+func storedChapters(t *testing.T, files *Artifacts, file Artifact) sql.NullString {
+	t.Helper()
+	var chapters sql.NullString
+	if err := files.db.QueryRow("SELECT chapters FROM artifacts WHERE id = ?", file.ID.String()).Scan(&chapters); err != nil {
+		t.Fatal(err)
+	}
+	return chapters
+}
+
 func TestAnMP4UploadKeepsItsChaptersInItsRow(t *testing.T) {
 	files := newTestArtifacts(t, newMemoryStore(), t.TempDir())
-	chaptered := append(box("ftyp", []byte("isom\x00\x00\x02\x00isom")),
-		box("moov", box("udta", box("chpl", chplBody(Chapter{0, "Intro"}, Chapter{21_000, "Tables"}))))...)
 	for data, want := range map[string]any{
-		string(chaptered): `[{"start_ms":0,"title":"Intro"},{"start_ms":21000,"title":"Tables"}]`,
+		string(chapteredMP4()): chapteredMP4Chapters,
 		string(append(box("ftyp", []byte("isom\x00\x00\x02\x00isom")), box("moov")...)): nil,
 	} {
 		file, _, err := files.Add(context.Background(), artifactUpload([]byte(data)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		var got sql.NullString
-		if err := files.db.QueryRow("SELECT chapters FROM artifacts WHERE id = ?", file.ID.String()).Scan(&got); err != nil {
-			t.Fatal(err)
-		}
-		if (want == nil && got.Valid) || (want != nil && got.String != want) {
+		if got := storedChapters(t, files, file); (want == nil && got.Valid) || (want != nil && got.String != want) {
 			t.Errorf("expected chapters %v, got %v", want, got)
 		}
 	}

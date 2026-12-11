@@ -575,7 +575,7 @@ func (env *TestEnv) open(t *testing.T) {
 		Downloads:   clickHouse, RunEvents: ingestService, Totals: env.ClickHouseLogs, Artifacts: env.Artifacts,
 		ConsoleURL: env.ConsoleURL, Clock: env.Clock, Version: env.ServerVersion,
 	}))
-	env.QueryApp = fiber.New()
+	env.QueryApp = handler.NewQueryApp()
 	handler.RegisterQueryRoutes(env.QueryApp, eventsHandler, logsHandler, handler.NewLogTransformHandler(env.LogTransforms),
 		handler.NewOverviewHandler(handler.OverviewConfig{
 			Logs: env.ClickHouseLogs, Clock: env.Clock, DiskLimit: env.LogDiskLimit, Retention: consoleSettings,

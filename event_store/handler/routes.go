@@ -5,11 +5,21 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/solidtrace/event_store/storage"
 )
 
 const minUploadBytesPerSecond = 250_000
 
 const ingestReadTimeout = time.Duration(agentBodyLimit/minUploadBytesPerSecond+1) * time.Second
+
+// queryBodyLimit holds the largest text Artifact, which Console sends in
+// the body of a change. Fiber's default of 4 MiB is less than it.
+const queryBodyLimit = storage.MaxHTMLArtifactBytes + 1<<20
+
+// NewQueryApp is an app of the internal query API.
+func NewQueryApp() *fiber.App {
+	return fiber.New(fiber.Config{DisableStartupMessage: true, BodyLimit: queryBodyLimit})
+}
 
 type IngestOptions struct {
 	IdleTimeout         time.Duration
