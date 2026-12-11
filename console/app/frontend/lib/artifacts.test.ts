@@ -18,7 +18,7 @@ const blocked: StorageLike = {
 }
 
 const file = (content_type: string, caption: string | null = null): Artifact => ({
-  id: 'f1', caption, content_type, byte_size: 10, agent_session_id: 's1', uploaded_by: 'Ada', created_at: '2026-11-26T10:00:00Z', deleted_at: null, chapters: null,
+  id: 'f1', caption, content_type, byte_size: 10, agent_session_id: 's1', uploaded_by: 'Ada', created_at: '2026-11-26T10:00:00Z', changed_at: null, deleted_at: null, deleted_by: null, chapters: null,
 })
 
 describe('the video speed', () => {
@@ -92,18 +92,23 @@ describe('an Artifact', () => {
 
 describe('the sentence of a deleted file', () => {
   it('gives the date and the whole days from the upload to the delete', () => {
-    expect(artifactDeletedText('2026-08-28T10:00:00Z', '2026-11-26T12:00:00Z'))
+    expect(artifactDeletedText('2026-08-28T10:00:00Z', '2026-11-26T12:00:00Z', null))
       .toBe('This Artifact was deleted on Nov 26, 2026 by Artifact Retention, 90 days after its upload.')
   })
 
   it('says 1 day for one day', () => {
-    expect(artifactDeletedText('2026-11-25T10:00:00Z', '2026-11-26T12:00:00Z'))
+    expect(artifactDeletedText('2026-11-25T10:00:00Z', '2026-11-26T12:00:00Z', null))
       .toBe('This Artifact was deleted on Nov 26, 2026 by Artifact Retention, 1 day after its upload.')
   })
 
+  it('names the person who deleted it, with no days', () => {
+    expect(artifactDeletedText('2026-11-25T10:00:00Z', '2026-12-11T09:00:00Z', 'Ada'))
+      .toBe('This Artifact was deleted on Dec 11, 2026 by Ada.')
+  })
+
   it('gives the UTC day of the delete in each time zone', () => {
-    expect(artifactDeletedText('2026-11-20T23:00:00Z', '2026-11-26T23:30:00Z')).toContain('deleted on Nov 26, 2026 ')
-    expect(artifactDeletedText('2026-11-20T00:00:00Z', '2026-11-26T00:10:00Z')).toContain('deleted on Nov 26, 2026 ')
+    expect(artifactDeletedText('2026-11-20T23:00:00Z', '2026-11-26T23:30:00Z', null)).toContain('deleted on Nov 26, 2026 ')
+    expect(artifactDeletedText('2026-11-20T00:00:00Z', '2026-11-26T00:10:00Z', null)).toContain('deleted on Nov 26, 2026 ')
   })
 })
 

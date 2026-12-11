@@ -49,7 +49,8 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
     assert_equal [ GONE, REPORT ], later["files"].pluck("id")
     assert_equal [ SHOT, VIDEO ], first["files"].pluck("id")
     assert_equal({ "id" => REPORT, "caption" => "Flow report", "content_type" => "text/markdown", "byte_size" => 30, "uploaded_by" => "Ada",
-                   "created_at" => "2026-11-26T12:30:00.000Z", "deleted_at" => nil, "chapters" => nil, "link" => "http://console.test/acme/artifacts/#{REPORT}" },
+                   "created_at" => "2026-11-26T12:30:00.000Z", "changed_at" => nil, "deleted_at" => nil, "deleted_by" => nil, "chapters" => nil,
+                   "link" => "http://console.test/acme/artifacts/#{REPORT}" },
       later["files"].last)
     assert_equal "2026-11-27T03:00:00.000Z", later["files"].first["deleted_at"]
     assert_equal "2026-11-26T12:30:00.000Z", later["newest_at"]

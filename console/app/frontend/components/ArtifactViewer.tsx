@@ -101,12 +101,12 @@ function ArtifactText({ src, className }: { src: string; className?: string }) {
   )
 }
 
-function ArtifactDeletedNotice({ createdAt, deletedAt }: { createdAt: string; deletedAt: string }) {
+function ArtifactDeletedNotice({ createdAt, deletedAt, deletedBy }: { createdAt: string; deletedAt: string; deletedBy: string | null }) {
   return (
     <Card className="border-dashed" data-notice="artifact-deleted">
       <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
         <ImageOff className="h-4 w-4 shrink-0" aria-hidden />
-        {artifactDeletedText(createdAt, deletedAt)}
+        {artifactDeletedText(createdAt, deletedAt, deletedBy)}
       </CardContent>
     </Card>
   )
@@ -142,7 +142,7 @@ export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof 
   const src = artifactBytesPath(slug, file.id)
   const shown = artifactKind(file)
   switch (shown.kind) {
-    case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} />
+    case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} deletedBy={file.deleted_by} />
     case 'video': return <ArtifactPlayer src={src} title={artifactTitle(file)} chapters={file.chapters} className={FIT[fit].video} />
     case 'html': return window.isSecureContext
       ? <ArtifactPage src={src} title={artifactTitle(file)} className={FIT[fit].html} />

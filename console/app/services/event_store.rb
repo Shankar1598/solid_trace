@@ -203,6 +203,16 @@ class EventStore
       raise Unavailable, "EventStore connection error: #{e.message}"
     end
 
+    # A nil caption keeps the caption, and a nil text keeps the file.
+    def change_artifact!(id:, caption: nil, text: nil)
+      query = caption.nil? ? "" : "?#{URI.encode_www_form(caption: caption)}"
+      artifact_write!(method: :patch, url: "#{artifact_url(id)}#{query}", payload: text.to_s)
+    end
+
+    def delete_artifact!(id:, user_id:)
+      artifact_write!(method: :delete, url: "#{artifact_url(id)}?#{URI.encode_www_form(user_id: user_id)}")
+    end
+
     def transaction!(project_id:, name:, from:, to:, environment: nil, read_timeout: 10)
       body = { name: name, from: utc(from), to: utc(to), environment: environment.to_s }
       post!("#{base_url}/api/#{project_id}/transaction", body, read_timeout: read_timeout, open_timeout: 3)
@@ -367,6 +377,26 @@ class EventStore
 
     def get!(url, params)
       execute!(method: :get, url: url, headers: { accept: :json, params: params })
+    end
+
+    def artifact_url(id)
+      "#{base_url}/artifacts/#{ERB::Util.url_encode(id)}"
+    end
+
+    # EventStore's refusal of a change says what to do, as a Rejected.
+    def artifact_write!(**request)
+      request = { headers: { content_type: "application/octet-stream", accept: :json }, open_timeout: 3, read_timeout: 60, **request }
+      JSON.parse(RestClient::Request.execute(**request).body)
+    rescue RestClient::BadRequest, RestClient::Conflict, RestClient::Gone, RestClient::PayloadTooLarge, RestClient::UnsupportedMediaType => e
+      raise Rejected, parse_body(e.response&.body)
+    rescue RestClient::NotFound => e
+      raise NotFound.new("EventStore error: 404 - #{e.response&.body}", body: parse_body(e.response&.body))
+    rescue RestClient::Exceptions::Timeout => e
+      raise Unavailable, timed_out_message(e, request)
+    rescue RestClient::ExceptionWithResponse => e
+      raise Unavailable, "EventStore error: #{e.response&.code} - #{e.response&.body}"
+    rescue StandardError => e
+      raise Unavailable, "EventStore connection error: #{e.message}"
     end
 
     def execute!(sql: false, **request)

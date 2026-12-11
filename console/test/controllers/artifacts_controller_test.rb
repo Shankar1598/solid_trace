@@ -378,7 +378,7 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "frame-src 'self'", response.headers["Content-Security-Policy"]
   end
 
-  test "the browser keeps the bytes, and gets 304 for its ETag without a read from EventStore" do
+  test "the browser keeps the bytes, asks again each time, as a change can replace them, and gets 304 for its ETag without a read from EventStore" do
     bytes = stub_request(:get, content_url(SHOT)).to_return(status: 200, headers: { "Content-Length" => "84" }, body: "p" * 84)
     sign_in_as(@member)
 
@@ -386,7 +386,7 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     assert_response :ok
     etag = response.headers["ETag"]
     assert_equal %("#{sha256(SHOT)}"), etag
-    assert_equal %w[immutable max-age=31536000 private], response.headers["Cache-Control"].split(/,\s*/).sort
+    assert_equal %w[max-age=0 must-revalidate private], response.headers["Cache-Control"].split(/,\s*/).sort
 
     get artifact_bytes_path(org_slug: "acme", id: SHOT), headers: { "If-None-Match" => etag }
     assert_response :not_modified
