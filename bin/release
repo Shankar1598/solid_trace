@@ -142,7 +142,10 @@ def publish(tag):
     if git("branch", "--show-current") != "main":
         sys.exit("check out main first")
     ours = {str(PLUGIN.relative_to(ROOT)), str(notes.relative_to(ROOT))}
-    dirty = {line[3:] for line in git("status", "--porcelain", "--untracked-files=all").splitlines()}
+    status = git("status", "--porcelain", "-z", "--untracked-files=all", check=False)
+    if status.returncode != 0:
+        sys.exit(f"git status: {status.stderr.strip()}")
+    dirty = {entry[3:] for entry in status.stdout.split("\0") if entry}
     if dirty - ours:
         sys.exit(f"other changes in the checkout: {', '.join(sorted(dirty - ours))}")
 
