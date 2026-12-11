@@ -363,7 +363,10 @@ func (e *execution) hc(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.cfg.hc, args...)
-	cmd.Dir = e.workDir
+	// Not e.workDir: the person can delete the Project's folder in the
+	// terminal, and then each hc call fails, and the terminal seems gone.
+	// "hc run" gets the terminal's folder with --cwd.
+	cmd.Dir = "/"
 	cmd.Env = e.coreEnv
 	e.runUser.start(cmd)
 	var out bytes.Buffer

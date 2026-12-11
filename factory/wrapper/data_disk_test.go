@@ -179,6 +179,7 @@ func TestAKeptCheckoutThatTheWrapperCannotUseWellStillGetsTheShell(t *testing.T)
 	first, terminal := startEnvironment(t, env, ana)
 	typeLine(t, env, terminal, `cd .. && git checkout -q -b no-app && git rm -rq app && git commit -qm 'No app' && `+
 		`touch .git/config.lock && echo done-$((1+1))`, "done-2")
+	typeLine(t, env, terminal, `sleep 0.2; echo still-$((2+2))`, "still-4")
 	disk := stopAndFreeDisk(t, env, ana, first)
 
 	second, terminal := startNthEnvironment(t, env, ana, 2)
