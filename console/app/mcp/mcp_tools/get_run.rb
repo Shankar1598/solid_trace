@@ -14,9 +14,12 @@ module McpTools
       A dev environment is a person's shell on a new VM, with no agent, report or PR. Its answer starts with attach,
       the command that attaches to its shell (null when its Execution does not run), ready (true when the shell is
       ready), and start_steps: each step of its start (#{RunView::START_STEPS.join(', ')}) with
-      the time it ended and its seconds from the step before. disks lists the disks of its VMs that the delete of
-      each VM kept: name, deletes_at (when the Dispatcher deletes it) and deleted_at (null while it is kept). The files
-      of each VM stay on its kept disk until deletes_at. No dev environment mounts a kept disk.
+      the time it ended and its seconds from the step before. While the Factory is on, it has data_disk: the
+      persistent disk of the person's dev environments of the same Project, base branch and machine kind, with the
+      checkout, the home and the Docker data. data_disk has name, run (the Run that made it), new (true when this Run
+      made it, false when it took the disk of an earlier Run), deletes_at (when the Dispatcher deletes it, while no VM
+      has it; a dev environment that takes it first keeps it) and deleted_at (null before its delete). data_disk is
+      null before the create of the first VM, and null with data_disk_error when the Dispatcher does not answer.
       executions lists each Execution in order: started_at, ended_at, duration_seconds, the reason it ended,
       exit_code, account, VM, the actor who started it, its form (headless, or interactive for a take-over) and,
       for an interactive Execution, attach: the command that attaches a person to its terminal. report is the last
@@ -51,13 +54,22 @@ module McpTools
 
       detail = RunDetail.new(answer).to_h.merge(logs: RunView.logs(answer["run"], Array(answer["events"])))
       detail = detail.merge(run_task_lists(answer))
-      detail = detail.merge(run_memory(id)) if Dispatcher.on?
+      factory = factory_run(id) if Dispatcher.on?
       environment = RunView.environment(answer["run"], Array(answer["events"]))
-      detail = environment.merge(detail) if environment
+      detail = detail.merge(run_memory(factory)) if factory
+      detail = environment.merge(factory ? run_data_disk(factory) : {}).merge(detail) if environment
       json(detail, link: links.run(organization, id))
     end
 
     private
+
+    # The Dispatcher's Run as { run: } (one read for the memory and the
+    # data disk), or { error: } when the Dispatcher does not answer.
+    def factory_run(id)
+      { run: RunView.dispatcher_run(user: user, organization: organization, id: id) }
+    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
+      { error: e.message }
+    end
 
     def run_task_lists(answer)
       ids = RunView.agent_session_ids(Array(answer["events"]))
@@ -71,10 +83,16 @@ module McpTools
       { task_lists: nil, task_lists_error: "EventStore can't read the Agent sessions of the Run: #{e.message}" }
     end
 
-    def run_memory(id)
-      { memory: with_memory_links(factory_memory.run_versions(id), version: true) }
-    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
-      { memory: nil, memory_error: e.message }
+    def run_memory(factory)
+      return { memory: nil, memory_error: factory[:error] } if factory[:error]
+
+      { memory: with_memory_links(factory[:run]["memory"], version: true) }
+    end
+
+    def run_data_disk(factory)
+      return { data_disk: nil, data_disk_error: factory[:error] } if factory[:error]
+
+      { data_disk: RunView.data_disk(factory[:run]) }
     end
   end
 end

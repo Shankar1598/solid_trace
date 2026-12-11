@@ -24,8 +24,9 @@ class RunsController < ApplicationController
     props[:list_path] = runs_path(org_slug: slug)
     props[:stop] = { can: Dispatcher.on? && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
                      sent_state: flash[:run_state].presence }
-    render inertia: "Runs/Show", props: { run: props,
-                                          run_memory: Dispatcher.on? ? InertiaRails.defer { memory(params[:id]) } : nil }
+    environment = props[:environment].present?
+    later = Dispatcher.on? ? InertiaRails.defer { environment ? data_disk(params[:id]) : memory(params[:id]) } : nil
+    render inertia: "Runs/Show", props: { run: props, (environment ? :run_data_disk : :run_memory) => later }
   end
 
   def artifacts
@@ -62,12 +63,21 @@ class RunsController < ApplicationController
   private
 
   def memory(id)
-    result = FactoryMemory::Result.of { FactoryMemory.new(user: current_user, organization: @current_org).run_versions(id) }
+    result = FactoryMemory::Result.of { dispatcher_run(id)["memory"] }
     versions = Array(result.answer).map do |version|
       version.merge("path" => factory_memory_file_path(org_slug: @current_org.slug, project: version["project"],
         name: version["name"], version: version["version"]))
     end
     { versions: versions, error: result.error }
+  end
+
+  def data_disk(id)
+    result = FactoryMemory::Result.of { RunView.data_disk(dispatcher_run(id)) }
+    { disk: result.answer, error: result.error }
+  end
+
+  def dispatcher_run(id)
+    RunView.dispatcher_run(user: current_user, organization: @current_org, id: id)
   end
 
   def range

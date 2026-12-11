@@ -40,6 +40,16 @@ class Dispatcher
     parsed
   end
 
+  # The Run id of the Organization as the Dispatcher's Run API gives it,
+  # or nil when the Dispatcher does not have it.
+  def run(id)
+    request(:get, "/api/v1/runs/#{ERB::Util.url_encode(id)}")
+  rescue Refused => e
+    raise unless e.status == 404
+
+    nil
+  end
+
   def status
     code, parsed = call(:get, STATUS_PATH, nil)
     return parsed if [ 200, 503 ].include?(code) && parsed.is_a?(Hash) && parsed.key?("solidtrace")

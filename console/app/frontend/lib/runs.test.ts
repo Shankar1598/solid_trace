@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { actorText, checkText, durationText, eventDetailText, eventKindText, executionDurationText, keptDiskText, runsSearch, startStepText, stateText, stateTone, waitingOnPersonFilters } from './runs'
+import { actorText, checkText, dataDiskStateText, durationText, eventDetailText, eventKindText, executionDurationText, runsSearch, startStepText, stateText, stateTone, waitingOnPersonFilters } from './runs'
 
-describe('keptDiskText', () => {
+describe('dataDiskStateText', () => {
   const time = (at: string) => `<${at}>`
 
-  it('says when a kept disk is deleted, or until when it is kept', () => {
-    expect(keptDiskText({ deletes_at: '2026-12-12T09:00:00Z', deleted_at: null }, time)).toBe('kept until <2026-12-12T09:00:00Z>')
-    expect(keptDiskText({ deletes_at: '2026-12-12T09:00:00Z', deleted_at: '2026-12-12T09:01:00Z' }, time)).toBe('deleted <2026-12-12T09:01:00Z>')
-    expect(keptDiskText({ deletes_at: null, deleted_at: null }, time)).toBe('kept')
+  it('says that a VM has the data disk, or when the Dispatcher deletes the free disk, or when it deleted it', () => {
+    expect(dataDiskStateText({ deletes_at: null, deleted_at: null }, time)).toBe('a VM has it')
+    expect(dataDiskStateText({ deletes_at: '2027-01-10T09:00:00Z', deleted_at: null }, time)).toBe('free: deleted <2027-01-10T09:00:00Z>')
+    expect(dataDiskStateText({ deletes_at: null, deleted_at: '2027-01-10T09:01:00Z' }, time)).toBe('deleted <2027-01-10T09:01:00Z>')
   })
 })
 

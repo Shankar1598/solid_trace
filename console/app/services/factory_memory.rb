@@ -43,16 +43,6 @@ class FactoryMemory
     call(:delete, path(project, name))
   end
 
-  def run_versions(run_id)
-    answer = Dispatcher.new(user: @user, organization: @organization, limits: Dispatcher::SHORT)
-      .request(:get, "/api/v1/runs/#{ERB::Util.url_encode(run_id)}")
-    Array(answer.is_a?(Hash) ? answer["memory"] : nil)
-  rescue Dispatcher::Refused => e
-    raise unless e.status == 404
-
-    []
-  end
-
   private
 
   def call(method, path, body: nil)

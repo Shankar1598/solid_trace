@@ -60,11 +60,12 @@ export interface RunEnvironment {
   attach: string | null
   ready: boolean
   start_steps: RunStartStep[]
-  disks: RunKeptDisk[]
 }
 
-export interface RunKeptDisk {
+export interface RunDataDisk {
   name: string
+  run: string
+  new: boolean
   deletes_at: string | null
   deleted_at: string | null
 }
@@ -199,9 +200,9 @@ export function eventDetailText(kind: string, detail: string): string {
   return kind === 'report' ? eventKindText(detail) : detail
 }
 
-export function keptDiskText(disk: Pick<RunKeptDisk, 'deletes_at' | 'deleted_at'>, time: (at: string) => string): string {
+export function dataDiskStateText(disk: Pick<RunDataDisk, 'deletes_at' | 'deleted_at'>, time: (at: string) => string): string {
   if (disk.deleted_at) return `deleted ${time(disk.deleted_at)}`
-  return disk.deletes_at ? `kept until ${time(disk.deletes_at)}` : 'kept'
+  return disk.deletes_at ? `free: deleted ${time(disk.deletes_at)}` : 'a VM has it'
 }
 
 export function checkText(check: Pick<RunCheck, 'passed' | 'exit_status'>): string {
