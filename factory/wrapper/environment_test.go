@@ -467,7 +467,8 @@ func TestTheTotalLimitWarningGoesToEachLoginSession(t *testing.T) {
 	login := logInOnPTS7(t, env)
 	env.Clock.Advance(21 * time.Minute)
 	waitForWarning(t, env, execution, login,
-		"*** SolidTrace: This dev environment ends in 9m, at its total limit of 30m.")
+		"*** SolidTrace: This dev environment ends in 9m, at its total limit of 30m. At the end, the work that you did "+
+			"not commit is saved, and the checkout, your home and the Docker data stay on the data disk.")
 }
 
 func stopEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string) {

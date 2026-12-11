@@ -51,7 +51,8 @@ func (c environmentClock) next(p presence, now time.Time, l environmentLimits) (
 		return c, environmentStep{end: fmt.Sprintf("the dev environment was idle for %s (the idle limit): no hc attach "+
 			"or connect and no login session on its machine", span(l.idle))}
 	}
-	const after = " At the end, the work that you did not commit is saved, and the database state is lost."
+	const after = " At the end, the work that you did not commit is saved, and the checkout, your home and the Docker " +
+		"data stay on the data disk."
 	var step environmentStep
 	switch {
 	case p.noShell:
