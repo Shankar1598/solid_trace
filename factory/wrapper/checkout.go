@@ -94,10 +94,7 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	if err := e.runUser.mkdirAll(filepath.Dir(checkout)); err != nil {
 		return err
 	}
-	if err := e.uploads.prepare(e.runUser); err != nil {
-		return fmt.Errorf("make the project directory: %w", err)
-	}
-	if err := e.memory.restore(ctx); err != nil {
+	if err := e.prepareHome(ctx); err != nil {
 		return err
 	}
 	branch := e.task.Branch

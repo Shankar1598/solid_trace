@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -248,5 +249,48 @@ func TestANewVMOfTheSameRunKeepsTheCheckoutAndTheHomeOfTheDataDisk(t *testing.T)
 	if out := env.Runner.Fake.Output(next.ID); !strings.Contains(out,
 		"a new VM has the data disk of the lost VM: the wrapper keeps the checkout") {
 		t.Errorf("the wrapper on the new VM did not keep the checkout:\n%s", out)
+	}
+}
+
+func TestAKeptHomeWithALinkedClaudeFolderGivesTheShellWithANoteAndTheWrapperDoesNotFollowTheLink(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	first, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `mkdir -p "$HOME/dotfiles/claude" && echo '{}' > "$HOME/dotfiles/claude/settings.json" && `+
+		`mv "$HOME/.claude" "$HOME/old-claude" && ln -s dotfiles/claude "$HOME/.claude" && echo work > app.rb && `+
+		`echo done-$((1+1))`, "done-2")
+	disk := stopAndFreeDisk(t, env, ana, first)
+
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	expectDisk(t, ana, second, disk, true)
+	note := regexp.MustCompile(`(?m)^SolidTrace: the wrapper could not make the project directory: /\S+/\.claude is ` +
+		`not a directory\. The wrapper does not follow a link in your home, so this dev environment sends no Agent ` +
+		`session to SolidTrace\. To repair it, make that path a folder \(you can link the files in it\), then start ` +
+		`a new dev environment\.$`)
+	if got := shellNote(t, env, terminal); !note.MatchString(got) {
+		t.Errorf("the shell's note is %q, want the note of the linked ~/.claude", got)
+	}
+	screen := typeLine(t, env, terminal, `readlink "$HOME/.claude"; ls -A "$HOME/dotfiles/claude"; cat app.rb; `+
+		`echo read-$((1+2))`, "read-3")
+	if !strings.Contains(screen, "dotfiles/claude\nsettings.json\nwork\nread-3") {
+		t.Errorf("the home and the checkout are not as the person left them:\n%s", screen)
+	}
+	if run := getRun(t, ana, second); run.State != dispatcherapi.StateTakenOver {
+		t.Errorf("the dev environment is %s (%q), want the shell", run.State, run.Reason)
+	}
+}
+
+func TestALinkedGitconfigInAKeptHomeKeepsThePersonsSettingsAndTheForgeToken(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	first, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `mkdir -p "$HOME/dotfiles" && `+
+		`printf '[user]\n\tname = Ana Person\n[alias]\n\tst = status\n' > "$HOME/dotfiles/gitconfig" && `+
+		`ln -sfn dotfiles/gitconfig "$HOME/.gitconfig" && echo done-$((1+1))`, "done-2")
+	stopAndFreeDisk(t, env, ana, first)
+
+	_, terminal = startNthEnvironment(t, env, ana, 2)
+	screen := typeLine(t, env, terminal, `readlink "$HOME/.gitconfig"; git config user.name; git config alias.st; `+
+		`git ls-remote -q origin >/dev/null && echo read-$((1+2))`, "read-3")
+	if !strings.Contains(screen, "dotfiles/gitconfig\nAna Person\nstatus\nread-3") {
+		t.Errorf("the linked ~/.gitconfig lost the person's settings or the forge's token:\n%s", screen)
 	}
 }

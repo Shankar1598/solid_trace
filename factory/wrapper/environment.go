@@ -89,10 +89,7 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (kept, r
 	if err := e.makeRunUserDirs(); err != nil {
 		return false, false, err
 	}
-	if err := e.uploads.prepare(e.runUser); err != nil {
-		return false, false, fmt.Errorf("make the project directory: %w", err)
-	}
-	if err := e.memory.restore(ctx); err != nil {
+	if err := e.prepareHome(ctx); err != nil {
 		return false, false, err
 	}
 	if err := e.markCheckout(ctx, environ); err != nil {
@@ -127,6 +124,32 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (kept, r
 			"with no setup command\n", folder, checkout)
 	}
 	return true, runSetup, nil
+}
+
+// prepareHome makes the harness's project directory in the home and
+// restores the Factory memory. The kept home of a dev environment is the
+// person's: a part that the wrapper cannot prepare, such as ~/.claude as a
+// link, which root does not follow, gives a note in the shell and does not
+// end the dev environment.
+func (e *execution) prepareHome(ctx context.Context) error {
+	if err := e.uploads.prepare(e.runUser); err != nil {
+		err = fmt.Errorf("make the project directory: %w", err)
+		if !e.environment() {
+			return err
+		}
+		fmt.Fprintf(e.log, "wrapper: %v: the shell starts, with no upload of Agent sessions\n", err)
+		e.addShellNote("the wrapper could not " + err.Error() + ". The wrapper does not follow a link in your " +
+			"home, so this dev environment sends no Agent session to SolidTrace. To repair it, make that path a " +
+			"folder (you can link the files in it), then start a new dev environment.")
+	}
+	if err := e.memory.restore(ctx); err != nil {
+		if !e.environment() {
+			return err
+		}
+		fmt.Fprintf(e.log, "wrapper: %v: the shell starts, with no Factory memory\n", err)
+		e.addShellNote("the Factory memory is not in ~/factory-memory: " + err.Error() + ".")
+	}
+	return nil
 }
 
 func (e *execution) checkoutMark(ctx context.Context, environ []string, checkout string) string {
