@@ -82,9 +82,6 @@ func TestTheMetricsCountTheExecutionsOfTaskRunsThatNeedAVMForEachAgentKind(t *te
 	waitFor(t, "no large Execution in the metrics after its end", func() bool {
 		return equalSeries(executionMetrics(t, env), want)
 	})
-	if got := executionMetrics(t, env); !equalSeries(got, want) {
-		t.Errorf("the metrics are %v, want %v (no series for a dev environment kind)", got, want)
-	}
 }
 
 func equalSeries(got, want map[string]string) bool {
