@@ -7,10 +7,7 @@ class MoveDispatcherUrlsToOrganizationsTest < ActiveSupport::TestCase
 
   BEFORE = 20261209120000
   AFTER = 20261210120000
-  MOVED_COLUMNS = {
-    "instance_settings" => %w[dispatcher_url dispatcher_webhook_url],
-    "organizations" => %w[dispatcher_url dispatcher_webhook_url],
-  }.freeze
+  NEW_COLUMNS = { "organizations" => %w[dispatcher_url dispatcher_webhook_url] }.freeze
   ROWS = { "notifications" => { "monitor_id" => nil, "group_key" => nil } }.freeze
 
   test "up and down keep every row of every table" do
@@ -30,7 +27,7 @@ class MoveDispatcherUrlsToOrganizationsTest < ActiveSupport::TestCase
     end
   end
 
-  test "up copies the instance's Dispatcher URLs into each Organization, and drops them from the instance" do
+  test "up copies the instance's Dispatcher URLs into each Organization, and keeps them on the instance for a rollback" do
     with_own_database do |connection|
       ActiveRecord::Migration.suppress_messages { load Rails.root.join("db/schema.rb") }
       migrate(:down, BEFORE)
@@ -46,15 +43,15 @@ class MoveDispatcherUrlsToOrganizationsTest < ActiveSupport::TestCase
       assert_equal [ [ "acme", "http://10.0.0.5:7600", "https://factory.example.com" ],
                      [ "beta", "http://10.0.0.5:7600", "https://factory.example.com" ] ],
         connection.select_rows("SELECT slug, dispatcher_url, dispatcher_webhook_url FROM organizations ORDER BY slug")
-      assert_not connection.column_exists?(:instance_settings, :dispatcher_url)
-      assert_not connection.column_exists?(:instance_settings, :dispatcher_webhook_url)
+      assert_equal [ [ "http://10.0.0.5:7600", "https://factory.example.com" ] ],
+        connection.select_rows("SELECT dispatcher_url, dispatcher_webhook_url FROM instance_settings")
 
-      connection.execute("UPDATE organizations SET dispatcher_url = NULL, dispatcher_webhook_url = NULL WHERE slug = 'acme'")
       migrate(:down, BEFORE)
 
       assert_equal [ [ "http://10.0.0.5:7600", "https://factory.example.com" ] ],
         connection.select_rows("SELECT dispatcher_url, dispatcher_webhook_url FROM instance_settings")
       assert_not connection.column_exists?(:organizations, :dispatcher_url)
+      assert_not connection.column_exists?(:organizations, :dispatcher_webhook_url)
     end
   end
 
@@ -118,7 +115,7 @@ class MoveDispatcherUrlsToOrganizationsTest < ActiveSupport::TestCase
 
   def rows(connection)
     tables(connection).to_h do |table|
-      columns = connection.columns(table).map(&:name) - MOVED_COLUMNS.fetch(table, [])
+      columns = connection.columns(table).map(&:name) - NEW_COLUMNS.fetch(table, [])
       [ table, connection.select_rows("SELECT #{columns.join(', ')} FROM #{table}") ]
     end
   end

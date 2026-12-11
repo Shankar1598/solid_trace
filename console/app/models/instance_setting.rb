@@ -3,6 +3,10 @@
 class InstanceSetting < ApplicationRecord
   ID = 1
 
+  # Each Organization has its Dispatcher URLs now. The columns stay for a
+  # rollback to the previous release, and a later release removes them.
+  self.ignored_columns += %w[dispatcher_url dispatcher_webhook_url]
+
   EDITABLE = %i[sql_queries_enabled default_log_retention_days default_trace_retention_days log_all_reads
                 log_mcp_reads send_console_issues trace_console logs_text_match_budget_mb logs_read_threads
                 local_cache_hours console_url ingest_url redaction_patterns].freeze

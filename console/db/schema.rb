@@ -172,6 +172,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_120000) do
     t.boolean "sql_queries_enabled", default: true, null: false
     t.boolean "trace_console", default: true, null: false
     t.datetime "updated_at", null: false
+    t.string "dispatcher_url"
+    t.string "dispatcher_webhook_url"
     t.index ["meta_organization_id"], name: "index_instance_settings_on_meta_organization_id"
   end
 
