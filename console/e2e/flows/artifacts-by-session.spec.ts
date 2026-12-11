@@ -178,7 +178,11 @@ test('the Artifacts page shows one block for each Agent session, and a Markdown 
   const pageText = page.locator('[data-artifact="text"]')
   await expect(pageText.getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
   // On the file's page the text fills the page's width, not 72 characters a line.
-  const fills = await pageText.evaluate(el => Math.abs(el.getBoundingClientRect().width - el.parentElement!.getBoundingClientRect().width))
+  const fills = await pageText.evaluate(el => {
+    const box = getComputedStyle(el.parentElement!)
+    const space = el.parentElement!.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight)
+    return Math.abs(el.getBoundingClientRect().width - space)
+  })
   expect(fills).toBeLessThanOrEqual(1)
   await shot(page, 'artifact-markdown-page')
 
