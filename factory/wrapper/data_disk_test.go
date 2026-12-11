@@ -288,9 +288,10 @@ func TestADevEnvironmentDoesNotStartOnTheBootDiskOfAVMWhoseDataDiskIsNotMounted(
 		t.Fatalf("solidtrace env start: exit %d, want a failure\n%s%s", got.Code, got.Stdout, got.Stderr)
 	}
 	run := getRun(t, ana, m[1])
-	want := regexp.MustCompile(`^the setup failed: the VM has no data disk: /\S+/workspace is not a mount point, and ` +
-		`the dev environment does not start on the boot disk, which the stop deletes\. The image of the dev pool's ` +
-		`instance template must have the unit factory-data-disk\.service, whose output is on the VM's serial console$`)
+	want := regexp.MustCompile(`^the setup failed: the VM has no data disk: /\S+/workspace is not a mount point\. ` +
+		`The dev environment does not start on the boot disk, because the stop deletes that disk\. The image of the ` +
+		`dev pool's instance template must have the unit factory-data-disk\.service\. The VM's serial console shows ` +
+		`the output of the unit$`)
 	if run.State != dispatcherapi.StateStopped || !want.MatchString(run.Reason) {
 		t.Errorf("the dev environment is %s (%q), want stopped with the reason of a VM with no data disk", run.State,
 			run.Reason)

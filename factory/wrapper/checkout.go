@@ -564,17 +564,25 @@ func (e *execution) deleteSecrets() error {
 }
 
 func mountPoint(path string) bool {
-	b, err := os.ReadFile("/proc/self/mountinfo")
+	mounted, err := mountPoints("/proc/self/mountinfo")
+	return err == nil && mounted[path]
+}
+
+func mountPoints(mountinfo string) (map[string]bool, error) {
+	b, err := os.ReadFile(mountinfo)
 	if err != nil {
-		return false
+		return nil, err
 	}
+	mounted := map[string]bool{}
 	for _, line := range strings.Split(string(b), "\n") {
-		if fields := strings.Fields(line); len(fields) > 4 && fields[4] == path {
-			return true
+		if fields := strings.Fields(line); len(fields) > 4 {
+			mounted[mountinfoPath.Replace(fields[4])] = true
 		}
 	}
-	return false
+	return mounted, nil
 }
+
+var mountinfoPath = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
 func removeAll(dir string) error {
 	if emptied(dir, os.RemoveAll(dir)) {
