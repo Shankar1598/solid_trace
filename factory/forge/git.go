@@ -32,11 +32,11 @@ func scrub(token, s string) string {
 }
 
 type gitRemote struct {
-	forge   string
-	f       Forge
-	token   string
-	wipRefs string
-	hint    func(status int) string
+	forgeName string
+	forge     Forge
+	token     string
+	wipRefs   string
+	pushHint  func(gitOutput string) string
 }
 
 func (g gitRemote) saveWIP(ctx context.Context, dir, repository, runID, commit string) (string, error) {
@@ -49,27 +49,27 @@ func (g gitRemote) saveWIP(ctx context.Context, dir, repository, runID, commit s
 	}
 	out, err := g.push(ctx, dir, repository, "--force", commit+":"+ref)
 	if err != nil {
-		hint := g.gitHint(out)
+		hint := g.pushHint(out)
 		if hint == "" && g.wipRefs != WIPInBranches && strings.Contains(out, "[remote rejected]") {
 			hint = "If the forge permits only branches, the operator sets the work-in-progress refs to " + WIPInBranches
 		}
-		return "", g.error("save the work-in-progress ref "+ref, repository, out, err, hint)
+		return "", g.gitError("save the work-in-progress ref "+ref, repository, out, err, hint)
 	}
 	return ref, nil
 }
 
-func (g gitRemote) gitHint(out string) string {
+func gitStatus(out string) int {
 	switch {
 	case strings.Contains(out, "Authentication failed") || strings.Contains(out, "returned error: 401"):
-		return g.hint(http.StatusUnauthorized)
+		return http.StatusUnauthorized
 	case strings.Contains(out, "returned error: 403"):
-		return g.hint(http.StatusForbidden)
+		return http.StatusForbidden
 	}
-	return ""
+	return 0
 }
 
 func (g gitRemote) push(ctx context.Context, dir, repository string, args ...string) (string, error) {
-	target, err := g.f.CloneURL(repository)
+	target, err := g.forge.CloneURL(repository)
 	if err != nil {
 		return "", err
 	}
@@ -82,14 +82,14 @@ func (g gitRemote) push(ctx context.Context, dir, repository string, args ...str
 	if err := os.WriteFile(tokenFile, []byte(g.token), 0o600); err != nil {
 		return "", err
 	}
-	settings, err := g.f.CredentialConfig(tokenFile)
+	settings, err := g.forge.CredentialConfig(tokenFile)
 	if err != nil {
 		return "", err
 	}
 	return runGit(ctx, dir, GitArgs(settings), append([]string{"push", "--no-verify", "--porcelain", target}, args...)...)
 }
 
-func (g gitRemote) error(action, repository, out string, err error, hint string) error {
+func (g gitRemote) gitError(action, repository, out string, err error, hint string) error {
 	message := scrub(g.token, lastLines(out, 3))
 	if message == "" {
 		message = err.Error()
@@ -98,7 +98,7 @@ func (g gitRemote) error(action, repository, out string, err error, hint string)
 	if !errors.As(err, &exit) {
 		message = "git did not run: " + err.Error()
 	}
-	return &Error{Forge: g.forge, Action: action, Repository: repository, Message: message, Hint: hint}
+	return &Error{Forge: g.forgeName, Action: action, Repository: repository, Message: message, Hint: hint}
 }
 
 func lastLines(out string, n int) string {

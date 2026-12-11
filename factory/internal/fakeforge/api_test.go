@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
@@ -178,6 +179,58 @@ func TestFailNextGivesOneErrorAnswer(t *testing.T) {
 	}
 	if a := call(t, f, f.Token, "GET", pulls, nil); a.status != 200 {
 		t.Fatalf("the call after: %d; want 200", a.status)
+	}
+}
+
+func TestTheGitHubAPIFollowsTheFailureAndHoldControls(t *testing.T) {
+	f := fakeforge.New(t)
+	f.AddRepo(repo, nil)
+	github := func(path string) answer {
+		t.Helper()
+		req, _ := http.NewRequest("GET", f.GitHubAPIURL()+"/repos/"+repo+path, nil)
+		req.Header.Set("Authorization", "Bearer "+f.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		a := answer{status: resp.StatusCode}
+		json.NewDecoder(resp.Body).Decode(&a.body)
+		return a
+	}
+
+	f.FailAll(http.StatusInternalServerError, "GitHub is down")
+	for range 2 {
+		if a := github(""); a.status != 500 || a.body["message"] != "GitHub is down" {
+			t.Fatalf("after FailAll: %d %v; want 500 in GitHub's shape", a.status, a.body)
+		}
+	}
+	f.FailAll(0, "")
+
+	f.FailNextOnPathContaining("/contents/", http.StatusForbidden, "Resource not accessible by personal access token")
+	if a := github(""); a.status != 200 {
+		t.Fatalf("a call on another path after FailNextOnPathContaining: %d; want 200", a.status)
+	}
+	if a := github("/contents/README.md"); a.status != 403 {
+		t.Fatalf("the call on the path after FailNextOnPathContaining: %d %v; want 403", a.status, a.body)
+	}
+
+	reached, release := f.HoldNextAPI()
+	answered := make(chan answer)
+	go func() { answered <- github("") }()
+	select {
+	case <-reached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the GitHub API did not hold the call after HoldNextAPI")
+	}
+	select {
+	case a := <-answered:
+		t.Fatalf("a held call answered %d before its release", a.status)
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
+	if a := <-answered; a.status != 200 {
+		t.Fatalf("the held call after its release: %d; want 200", a.status)
 	}
 }
 

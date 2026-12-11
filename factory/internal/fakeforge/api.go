@@ -13,11 +13,11 @@ import (
 )
 
 type apiError struct {
-	status      int
-	message     string
-	fields      map[string][]string
-	github      []githubError
-	rateLimited bool
+	status  int
+	message string
+	fields  map[string][]string
+	github  []githubError
+	headers map[string]string
 }
 
 func (e *apiError) body() any {
@@ -63,19 +63,49 @@ func (f *Forge) caller(r *http.Request) string {
 	return f.personTokens[token]
 }
 
-func (f *Forge) api(h func(r *http.Request, repo string) (int, any, *apiError)) http.HandlerFunc {
+type handler func(r *http.Request, repo string) (int, any, *apiError)
+
+type dialect struct {
+	authorizedLocked func(r *http.Request) bool
+	unauthorized     string
+	notFound         func(repo string) string
+	body             func(e *apiError) any
+	seenLocked       func(r *http.Request)
+}
+
+func (f *Forge) bitbucket() dialect {
+	return dialect{
+		authorizedLocked: func(r *http.Request) bool { return f.caller(r) != "" },
+		unauthorized:     "Token is invalid or not supported for this endpoint.",
+		notFound:         func(repo string) string { return "Repository " + repo + " not found" },
+		body:             (*apiError).body,
+	}
+}
+
+func (f *Forge) api(h handler) http.HandlerFunc { return f.serve(f.bitbucket(), h) }
+
+func (f *Forge) serve(d dialect, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		fail := func(e *apiError) {
+			for key, value := range e.headers {
+				w.Header().Set(key, value)
+			}
+			writeAnswer(w, e.status, d.body(e))
+		}
 		f.mu.Lock()
-		who := f.caller(r)
+		if d.seenLocked != nil {
+			d.seenLocked(r)
+		}
+		authorized := d.authorizedLocked(r)
 		f.mu.Unlock()
-		if who == "" {
-			writeAnswer(w, http.StatusUnauthorized, (&apiError{message: "Token is invalid or not supported for this endpoint."}).body())
+		if !authorized {
+			fail(&apiError{status: http.StatusUnauthorized, message: d.unauthorized})
 			return
 		}
 		repo := r.PathValue("workspace") + "/" + r.PathValue("repo_slug")
 		if _, err := os.Stat(f.bare(repo)); err != nil {
-			writeAnswer(w, http.StatusNotFound, (&apiError{message: "Repository " + repo + " not found"}).body())
+			fail(&apiError{status: http.StatusNotFound, message: d.notFound(repo)})
 			return
 		}
 		f.mu.Lock()
@@ -89,27 +119,38 @@ func (f *Forge) api(h func(r *http.Request, repo string) (int, any, *apiError)) 
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.apiCalls++
-		if e := f.failNext; e != nil {
+		if e := f.failNext; e != nil && strings.Contains(r.URL.Path, f.failNextAt) {
 			f.failNext = nil
-			writeAnswer(w, e.status, e.body())
+			fail(e)
 			return
 		}
 		if e := f.failAll; e != nil {
-			writeAnswer(w, e.status, e.body())
+			fail(e)
 			return
 		}
 		status, body, e := h(r, repo)
 		if e != nil {
-			status, body = e.status, e.body()
+			fail(e)
+			return
+		}
+		if body == nil {
+			w.WriteHeader(status)
+			return
 		}
 		writeAnswer(w, status, body)
 	}
 }
 
-func (f *Forge) FailNext(status int, message string) {
+func (f *Forge) FailNext(status int, message string) { f.FailNextOnPathContaining("", status, message) }
+
+func (f *Forge) FailNextOnPathContaining(path string, status int, message string) {
+	f.failNextWith(path, &apiError{status: status, message: message})
+}
+
+func (f *Forge) failNextWith(path string, e *apiError) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.failNext = &apiError{status: status, message: message}
+	f.failNext, f.failNextAt = e, path
 }
 
 func (f *Forge) FailAll(status int, message string) {

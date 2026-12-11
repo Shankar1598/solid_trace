@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -33,9 +32,13 @@ func (f *Forge) serveGitHub(mux *http.ServeMux) {
 // RateLimitNext makes the next API call fail as GitHub's rate limit
 // does: 403 with no request left.
 func (f *Forge) RateLimitNext() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.failNext = &apiError{status: http.StatusForbidden, message: "API rate limit exceeded for user ID 1.", rateLimited: true}
+	f.failNextWith("", &apiError{status: http.StatusForbidden, message: "API rate limit exceeded for user ID 1.",
+		headers: map[string]string{"X-RateLimit-Remaining": "0"}})
+}
+
+func (f *Forge) SecondaryRateLimitNext() {
+	f.failNextWith("", &apiError{status: http.StatusForbidden, message: "You have exceeded a secondary rate limit.",
+		headers: map[string]string{"Retry-After": "60"}})
 }
 
 // AddEmptyRepo makes a repository with no commit, whose HEAD names main.
@@ -65,7 +68,7 @@ func validationFailed(e githubError) *apiError {
 	return &apiError{status: http.StatusUnprocessableEntity, message: "Validation Failed", github: []githubError{e}}
 }
 
-func githubBody(e *apiError) map[string]any {
+func githubBody(e *apiError) any {
 	body := map[string]any{"message": e.message, "documentation_url": "https://docs.github.com/rest", "status": strconv.Itoa(e.status)}
 	if len(e.github) > 0 {
 		body["errors"] = e.github
@@ -73,44 +76,16 @@ func githubBody(e *apiError) map[string]any {
 	return body
 }
 
-func (f *Forge) githubAPI(h func(r *http.Request, repo string) (int, any, *apiError)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.githubRequests = append(f.githubRequests, r.Method+" "+r.URL.RequestURI())
-		write := func(e *apiError) {
-			if e.rateLimited {
-				w.Header().Set("X-RateLimit-Remaining", "0")
-			}
-			writeAnswer(w, e.status, githubBody(e))
-		}
-		if r.Header.Get("Authorization") != "Bearer "+f.Token {
-			write(&apiError{status: http.StatusUnauthorized, message: "Bad credentials"})
-			return
-		}
-		repo := r.PathValue("workspace") + "/" + r.PathValue("repo_slug")
-		if _, err := os.Stat(f.bare(repo)); err != nil {
-			write(&apiError{status: http.StatusNotFound, message: "Not Found"})
-			return
-		}
-		f.apiCalls++
-		if e := f.failNext; e != nil {
-			f.failNext = nil
-			write(e)
-			return
-		}
-		status, body, e := h(r, repo)
-		if e != nil {
-			write(e)
-			return
-		}
-		if body == nil {
-			w.WriteHeader(status)
-			return
-		}
-		writeAnswer(w, status, body)
-	}
+func (f *Forge) githubAPI(h handler) http.HandlerFunc {
+	return f.serve(dialect{
+		authorizedLocked: func(r *http.Request) bool { return r.Header.Get("Authorization") == "Bearer "+f.Token },
+		unauthorized:     "Bad credentials",
+		notFound:         func(string) string { return "Not Found" },
+		body:             githubBody,
+		seenLocked: func(r *http.Request) {
+			f.githubRequests = append(f.githubRequests, r.Method+" "+r.URL.RequestURI())
+		},
+	}, h)
 }
 
 func (f *Forge) githubRepository(r *http.Request, repo string) (int, any, *apiError) {
@@ -147,6 +122,14 @@ func (f *Forge) githubContents(r *http.Request, repo string) (int, any, *apiErro
 	path, ref := r.PathValue("path"), r.URL.Query().Get("ref")
 	if ref == "" {
 		ref = "HEAD"
+	}
+	entry, err := f.git2(f.bare(repo), "ls-tree", "--format=%(objectmode) %(objectname)", ref, "--", path)
+	mode, object, _ := strings.Cut(strings.TrimSpace(entry), " ")
+	switch {
+	case err != nil || mode == "":
+		return 0, nil, &apiError{status: http.StatusNotFound, message: "Not Found"}
+	case mode == "160000":
+		return http.StatusOK, map[string]any{"type": "submodule", "path": path, "sha": object}, nil
 	}
 	out, err := f.git2(f.bare(repo), "cat-file", "blob", ref+":"+path)
 	if err != nil {

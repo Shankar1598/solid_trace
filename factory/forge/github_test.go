@@ -175,8 +175,9 @@ func TestAGitHubSaveToTheWorkInProgressRefAndItsDelete(t *testing.T) {
 		t.Errorf("a delete of absent refs (GitHub's 422): %v", err)
 	}
 	f.FailNext(http.StatusNotFound, "Not Found")
-	if err := g.DeleteWIP(ctx, githubRepository, "r1"); err != nil {
-		t.Errorf("a delete that GitHub answers with 404: %v", err)
+	if err := g.DeleteWIP(ctx, githubRepository, "r1"); err == nil || !strings.Contains(err.Error(), "404") ||
+		!strings.Contains(err.Error(), "that the connection's token can see it") {
+		t.Errorf("a delete that GitHub answers with 404 (the token cannot see the repository): %v; want the error", err)
 	}
 	f.FailNext(http.StatusForbidden, "Resource not accessible by personal access token")
 	if err := g.DeleteWIP(ctx, githubRepository, "r1"); err == nil || !strings.Contains(err.Error(), "403") {
@@ -216,6 +217,68 @@ func TestAGitHubSaveWithAWrongTokenGivesTheTokenHint(t *testing.T) {
 	if !strings.Contains(err.Error(), "refs/agent-wip/r1") || !strings.Contains(err.Error(), githubRepository) ||
 		!strings.Contains(err.Error(), "solidtrace connections set") || strings.Contains(err.Error(), "not-the-token") {
 		t.Errorf("the reason %q must name the ref and the repository and give the token hint, with no token", err)
+	}
+}
+
+func TestAGitHubPushThatGitHubRefusesGivesTheGitHubHint(t *testing.T) {
+	cases := []struct {
+		name   string
+		refuse func(f *fakeforge.Forge)
+		want   string
+	}{
+		{"a token that lacks a permission", func(f *fakeforge.Forge) { f.ForbidGit(fakeRepo) },
+			"Contents (read and write), Pull requests (read and write) and Metadata (read)"},
+		{"a change to a workflow", func(f *fakeforge.Forge) {
+			f.RefusePushes(fakeRepo, "refusing to allow a Personal Access Token to create or update workflow "+
+				"`.github/workflows/ci.yml` without `workflows` permission")
+		}, "an Admin gives the connection's token Workflows (read and write) too"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f, g := newGitHub(t)
+			work := githubClone(t, g)
+			commit := commitWork(t, work)
+			c.refuse(f)
+			_, err := g.SaveWIP(context.Background(), work, githubRepository, "r1", commit)
+			var fe *forge.Error
+			if !errors.As(err, &fe) || fe.Forge != "GitHub" || !strings.Contains(fe.Hint, c.want) {
+				t.Errorf("the save's error %v; want the GitHub hint %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestAGitHubDefaultBranchFileThatCannotBeReadGivesAClearReason(t *testing.T) {
+	cases := []struct {
+		name, at string
+		status   int
+	}{
+		{"the repository read is forbidden", "", http.StatusForbidden},
+		{"the default branch read fails", "/git/ref/", http.StatusInternalServerError},
+		{"the file read is forbidden", "/contents/", http.StatusForbidden},
+		{"the file read fails", "/contents/", http.StatusServiceUnavailable},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f, g := newGitHub(t)
+			f.Push(fakeRepo, "main", map[string]string{".solidtrace/factory.toml": "root\n"}, "A factory file")
+			f.FailNextOnPathContaining(c.at, c.status, "GitHub cannot answer now")
+			path, _, err := g.DefaultBranchFile(context.Background(), githubRepository, ".solidtrace/factory.toml")
+			var fe *forge.Error
+			if !errors.As(err, &fe) || fe.Status != c.status || !strings.Contains(err.Error(), "read the factory file") {
+				t.Errorf("got %q and the error %v; want the HTTP %d error, not \"no file\"", path, err, c.status)
+			}
+		})
+	}
+}
+
+func TestAGitHubFactoryPathThatIsNotAFileGivesAClearReason(t *testing.T) {
+	f, g := newGitHub(t)
+	f.AddRepo("team/lib", map[string]string{"lib.txt": "lib\n"})
+	f.AddSubmodule(fakeRepo, "main", ".solidtrace/factory.toml", f.CloneURL("team/lib"), "team/lib")
+	path, _, err := g.DefaultBranchFile(context.Background(), githubRepository, ".solidtrace/factory.toml")
+	if err == nil || !strings.Contains(err.Error(), ".solidtrace/factory.toml is not a file") {
+		t.Errorf("a submodule at the factory file's path: %q, %v; want the error", path, err)
 	}
 }
 
@@ -331,6 +394,8 @@ func TestAGitHubAPIErrorGivesAClearReason(t *testing.T) {
 		}, readPR, []string{"403", "Resource not accessible", "Pull requests (read and write)"}},
 		{"the rate limit", func(f *fakeforge.Forge, g *forge.GitHub) { f.RateLimitNext() }, readPR,
 			[]string{"403", "rate limit exceeded", "GitHub limits the rate of requests"}},
+		{"the secondary rate limit", func(f *fakeforge.Forge, g *forge.GitHub) { f.SecondaryRateLimitNext() }, readPR,
+			[]string{"403", "secondary rate limit", "GitHub limits the rate of requests"}},
 		{"GitHub is down", func(f *fakeforge.Forge, g *forge.GitHub) {
 			f.FailNext(http.StatusServiceUnavailable, "Service unavailable")
 		}, readPR, []string{"503", "Service unavailable", "try again"}},

@@ -56,9 +56,8 @@ func (g *GitHub) GitBaseURL() string {
 func (g *GitHub) split(repository string) (string, string, error) {
 	parts := strings.Split(repository, "/")
 	if len(parts) != 3 || !strings.EqualFold(parts[0], GitHubHost) || parts[1] == "" || parts[2] == "" {
-		return "", "", &Error{Forge: "GitHub", Action: "use the repository", Repository: quote(repository),
-			Message: "a GitHub repository is " + GitHubHost + "/<owner>/<name>",
-			Hint:    "Change the repository in the Project's Factory settings"}
+		return "", "", githubError("use the repository", quote(repository), 0,
+			"a GitHub repository is "+GitHubHost+"/<owner>/<name>", "Change the repository in the Project's Factory settings")
 	}
 	return parts[1], parts[2], nil
 }
@@ -185,8 +184,8 @@ func (g *GitHub) defaultCommit(ctx context.Context, action, repository string) (
 		return "", "", err
 	}
 	if !objectID(ref.Object.SHA) {
-		return "", "", &Error{Forge: "GitHub", Action: action, Repository: repository,
-			Message: "the default branch " + repo.DefaultBranch + " has no commit hash in GitHub's answer"}
+		return "", "", githubError(action, repository, 0,
+			"the default branch "+repo.DefaultBranch+" has no commit hash in GitHub's answer", "")
 	}
 	return repo.DefaultBranch, ref.Object.SHA, nil
 }
@@ -212,13 +211,12 @@ func (g *GitHub) DefaultBranchFile(ctx context.Context, repository string, paths
 			return "", nil, err
 		}
 		if file.Type != "file" || file.Encoding != "base64" {
-			return "", nil, &Error{Forge: "GitHub", Action: action, Repository: repository,
-				Message: path + " is not a file of at most 1 MB on the default branch " + name}
+			return "", nil, githubError(action, repository, 0,
+				path+" is not a file of at most 1 MB on the default branch "+name, "")
 		}
 		data, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(file.Content, "\n", ""))
 		if err != nil {
-			return "", nil, &Error{Forge: "GitHub", Action: action, Repository: repository,
-				Message: "GitHub's content of " + path + " is not base64: " + err.Error()}
+			return "", nil, githubError(action, repository, 0, "GitHub's content of "+path+" is not base64: "+err.Error(), "")
 		}
 		return path, data, nil
 	}
@@ -227,13 +225,16 @@ func (g *GitHub) DefaultBranchFile(ctx context.Context, repository string, paths
 
 func (g *GitHub) WIPRef(runID string) (string, error) { return wipRef(g.WIPRefs, runID) }
 
-func (g *GitHub) SaveWIP(ctx context.Context, dir, repository, runID, commit string) (string, error) {
-	return gitRemote{forge: "GitHub", f: g, token: g.Token, wipRefs: g.WIPRefs, hint: githubHint}.
-		saveWIP(ctx, dir, repository, runID, commit)
+func (g *GitHub) git() gitRemote {
+	return gitRemote{forgeName: "GitHub", forge: g, token: g.Token, wipRefs: g.WIPRefs, pushHint: githubPushHint}
 }
 
-// DeleteWIP deletes the two refs with the API. GitHub answers 404 or 422
-// for a ref that is not there.
+func (g *GitHub) SaveWIP(ctx context.Context, dir, repository, runID, commit string) (string, error) {
+	return g.git().saveWIP(ctx, dir, repository, runID, commit)
+}
+
+// GitHub answers 422 for a ref that is not there, and 404 when the token
+// cannot see the repository.
 func (g *GitHub) DeleteWIP(ctx context.Context, repository, runID string) error {
 	ref, err := g.WIPRef(runID)
 	if err != nil {
@@ -243,7 +244,7 @@ func (g *GitHub) DeleteWIP(ctx context.Context, repository, runID string) error 
 		path := "/git/" + escapePath(r)
 		_, err := g.send(ctx, "delete the work-in-progress ref "+r, repository, http.MethodDelete, path, nil)
 		var fe *Error
-		if errors.As(err, &fe) && (fe.Status == http.StatusNotFound || fe.Status == http.StatusUnprocessableEntity) {
+		if errors.As(err, &fe) && fe.Status == http.StatusUnprocessableEntity {
 			continue
 		}
 		if err != nil {
@@ -262,8 +263,8 @@ func (g *GitHub) PostPRComment(_ context.Context, repository string, _ int, _ Ne
 }
 
 func noGitHubComments(action, repository string) error {
-	return &Error{Forge: "GitHub", Action: action, Repository: repository,
-		Message: "PR comments on GitHub need GitHub webhooks, and the factory has no GitHub webhooks yet"}
+	return githubError(action, repository, 0,
+		"PR comments on GitHub need GitHub webhooks, and the factory has no GitHub webhooks yet", "")
 }
 
 func (g *GitHub) call(ctx context.Context, action, repository, method, path string, body, out any) error {
@@ -272,8 +273,7 @@ func (g *GitHub) call(ctx context.Context, action, repository, method, path stri
 		return err
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return &Error{Forge: "GitHub", Action: action, Repository: repository,
-			Message: "GitHub's answer is not the JSON that the factory knows: " + err.Error()}
+		return githubError(action, repository, 0, "GitHub's answer is not the JSON that the factory knows: "+err.Error(), "")
 	}
 	return nil
 }
@@ -284,7 +284,7 @@ func (g *GitHub) send(ctx context.Context, action, repository, method, path stri
 		return nil, err
 	}
 	fail := func(status int, message, hint string) error {
-		return &Error{Forge: "GitHub", Action: action, Repository: repository, Status: status, Message: message, Hint: hint}
+		return githubError(action, repository, status, message, hint)
 	}
 	var reader io.Reader
 	if body != nil {
@@ -330,6 +330,10 @@ func (g *GitHub) send(ctx context.Context, action, repository, method, path stri
 	return data, nil
 }
 
+func githubError(action, repository string, status int, message, hint string) error {
+	return &Error{Forge: "GitHub", Action: action, Repository: repository, Status: status, Message: message, Hint: hint}
+}
+
 func githubErrorMessage(status int, data []byte) string {
 	var e struct {
 		Message string `json:"message"`
@@ -352,6 +356,14 @@ func githubErrorMessage(status int, data []byte) string {
 		return strings.Join(parts, "; ")
 	}
 	return errorMessage(status, data)
+}
+
+func githubPushHint(out string) string {
+	if strings.Contains(out, "refusing to allow") && strings.Contains(out, "workflow") {
+		return "GitHub refuses a change to .github/workflows from a token with no Workflows permission: " +
+			"an Admin gives the connection's token Workflows (read and write) too, or a person pushes that change"
+	}
+	return githubHint(gitStatus(out))
 }
 
 func githubHint(status int) string {

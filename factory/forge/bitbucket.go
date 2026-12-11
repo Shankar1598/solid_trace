@@ -365,7 +365,8 @@ func bitbucketHint(status int) string {
 func (b *Bitbucket) WIPRef(runID string) (string, error) { return wipRef(b.WIPRefs, runID) }
 
 func (b *Bitbucket) git() gitRemote {
-	return gitRemote{forge: "Bitbucket", f: b, token: b.Token, wipRefs: b.WIPRefs, hint: bitbucketHint}
+	return gitRemote{forgeName: "Bitbucket", forge: b, token: b.Token, wipRefs: b.WIPRefs,
+		pushHint: func(out string) string { return bitbucketHint(gitStatus(out)) }}
 }
 
 func (b *Bitbucket) SaveWIP(ctx context.Context, dir, repository, runID, commit string) (string, error) {
@@ -384,13 +385,13 @@ func (b *Bitbucket) DeleteWIP(ctx context.Context, repository, runID string) err
 	defer os.RemoveAll(dir)
 	g := b.git()
 	if out, err := runGit(ctx, dir, nil, "init", "-q", "--bare"); err != nil {
-		return g.error("delete the work-in-progress ref "+ref, repository, out, err, "")
+		return g.gitError("delete the work-in-progress ref "+ref, repository, out, err, "")
 	}
 	// git sends the delete of a full ref name also when the ref is not
 	// there, and the server only warns.
 	out, err := g.push(ctx, dir, repository, ":"+ref, ":"+ref+"-kept")
 	if err != nil {
-		return g.error("delete the work-in-progress ref "+ref, repository, out, err, g.gitHint(out))
+		return g.gitError("delete the work-in-progress ref "+ref, repository, out, err, g.pushHint(out))
 	}
 	return nil
 }
