@@ -36,7 +36,7 @@ export default function ArtifactShow({ artifact: file }: { artifact: ArtifactPro
         </Button>
       </header>
       <div className="relative flex min-h-0 flex-1">
-        <div className={cn('flex min-h-0 min-w-0 flex-1 justify-center', kind !== 'html' && 'overflow-y-auto p-6', kind === 'text' ? 'items-start' : kind !== 'html' && 'items-center-safe')}>
+        <div className={cn('flex min-h-0 min-w-0 flex-1 justify-center', kind !== 'html' && ['overflow-y-auto p-6', kind === 'text' ? 'items-start' : 'items-center-safe'])}>
           <ArtifactBody file={file} fit="page" />
         </div>
         {details && <Facts file={file} slug={slug} onClose={() => setDetails(false)} />}
