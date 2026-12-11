@@ -176,7 +176,7 @@ test('a member opens Artifacts after sign-in, plays the video at 0.5x, and finds
     expect(headers).toMatch(/^x-content-type-options: nosniff$/mi)
     expect(headers).toMatch(/^content-security-policy: sandbox$/mi)
     expect(headers).toMatch(/^content-disposition: inline$/mi)
-    expect(cacheControl(headers)).toEqual(['immutable', 'max-age=31536000', 'private'])
+    expect(cacheControl(headers)).toEqual(['max-age=0', 'must-revalidate', 'private'])
   }
   expect(videoHeaders).toMatch(new RegExp(`^content-range: bytes 100-199/${webm.length}$`, 'mi'))
   expect(etag).toBe(`"${createHash('sha256').update(png).digest('hex')}"`)
