@@ -587,6 +587,109 @@ func TestOnlyTheDataDiskThatTheNextDevEnvironmentGetsIsTheNextOne(t *testing.T) 
 	}
 }
 
+// endableDevRun starts the dev environment id of Ana's key at t with a data
+// disk and an Execution, and gives a func that ends it at a time. The func
+// records the delete of its VM with the result deleteErr.
+func endableDevRun(t *testing.T, s *store, id string, at time.Time) func(time.Time, error) {
+	t.Helper()
+	insertDevRun(t, s, devRun{id: id, person: ana.id, project: "42", branch: "main",
+		state: dispatcherapi.StateQueued, created: at})
+	choose(t, s, "env-"+id, at)
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: id, vm: "env-" + id}, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO executions (id, run_id, state, dispatched_at) VALUES (?, ?, ?, ?)`,
+		"e-"+id, id, dispatcherapi.ExecutionRunning, at.UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
+	return func(ended time.Time, deleteErr error) {
+		t.Helper()
+		if _, err := s.db.Exec(`UPDATE runs SET state = ? WHERE id = ?`, dispatcherapi.StateStopped, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`UPDATE executions SET state = ?, ended_at = ? WHERE run_id = ?`,
+			dispatcherapi.ExecutionEnded, ended.UnixMicro(), id); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.recordVMCommand(vmCommand{op: vmDelete, run: id, vm: "env-" + id}, deleteErr,
+			ended); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAStartWaitsForADiskOnAVMOnlyWhenItIsTheDiskOfTheKeyThatWasUsedLast(t *testing.T) {
+	t1 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	t2, t3, t4 := t1.Add(time.Hour), t1.Add(2*time.Hour), t1.Add(3*time.Hour)
+	busy := errors.New("the zone is busy")
+	for _, c := range []struct {
+		name, want     string
+		r1Ends, r2Ends time.Time
+	}{
+		{name: "the free disk was used later", r1Ends: t2, r2Ends: t3, want: "data-r2"},
+		{name: "the disk on a VM was used later", r1Ends: t3, r2Ends: t2, want: "data-r1"},
+	} {
+		s := testStore(t, t.TempDir()+"/d.sqlite3")
+		endR1 := endableDevRun(t, s, "r1", t1)
+		endR2 := endableDevRun(t, s, "r2", t1)
+		endR1(c.r1Ends, busy)
+		endR2(c.r2Ends, nil)
+		for _, id := range []string{"r1", "r2"} {
+			d := runWithDisk(t, s, id, t4).DataDisk
+			if d == nil || d.Next != (d.Name == c.want) {
+				t.Errorf("%s: the data disk of %s is %+v, want next only for %s", c.name, id, d, c.want)
+			}
+		}
+		insertDevRun(t, s, devRun{id: "r3", person: ana.id, project: "42", branch: "main",
+			state: dispatcherapi.StateQueued, created: t4})
+		disk, err := s.chooseDataDisk("env-r3", t4)
+		switch c.want {
+		case "data-r2":
+			if err != nil || disk != "data-r2" {
+				t.Errorf("%s: the data disk of env-r3 is %q (%v), want data-r2: the free disk used last, with no "+
+					"wait for data-r1 on env-r1", c.name, disk, err)
+			}
+		case "data-r1":
+			if err == nil || !isCreateWait(err.Error()) || !strings.Contains(err.Error(), "data disk data-r1") {
+				t.Errorf("%s: the data disk of env-r3 is %q (%v), want a wait for data-r1, the disk used last",
+					c.name, disk, err)
+			}
+		}
+	}
+}
+
+func TestTheWaitForTheDiskOfAnEndedRunGivesTheFailedDeleteAndTheFreshStart(t *testing.T) {
+	t1 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	ended := t1.Add(time.Hour)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	endableDevRun(t, s, "r1", t1)(ended, errors.New("exit status 1: the zone is busy"))
+	insertDevRun(t, s, devRun{id: "r2", person: ana.id, project: "42", branch: "main",
+		state: dispatcherapi.StateQueued, created: ended})
+	if _, err := s.db.Exec(`UPDATE runs SET reason = ? WHERE id = 'r2'`, reasonWaitingForVM); err != nil {
+		t.Fatal(err)
+	}
+	const want = "waiting for the delete of env-r1, the VM of r1 that has the data disk data-r1; to start at once " +
+		"on a new data disk, stop this dev environment and start one with --fresh; the delete failed, and the " +
+		"Dispatcher tries it again each minute: exit status 1: the zone is busy"
+	_, err := s.chooseDataDisk("env-r2", ended)
+	if err == nil || err.Error() != want {
+		t.Fatalf("the wait of env-r2 is %v, want %q", err, want)
+	}
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r2", vm: "env-r2"}, err, ended); err != nil {
+		t.Fatal(err)
+	}
+	if got := runState(t, s, "r2").Reason; got != vmWaitPrefix+" "+want {
+		t.Errorf("the reason of r2 is %q, want %q", got, vmWaitPrefix+" "+want)
+	}
+	gone, err := s.endEnvironmentsWithNoVM(DefaultEnvironmentStartWait, ended.Add(DefaultEnvironmentStartWait))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gone) != 1 || !strings.Contains(gone[0].reason, "start one with --fresh") {
+		t.Errorf("the dev environments that no VM joined are %+v, want r2 with the hint of --fresh", gone)
+	}
+}
+
 // replacedThenStopped: env-r1, the VM of r1 with data-r1, is lost and a new
 // VM env-r1-2 replaces it. Then r1 stops, the delete of env-r1 fails, and
 // the delete of env-r1-2, which Google did not make, is done.
@@ -618,7 +721,8 @@ func TestADataDiskIsNotFreeWhileAVMThatIsNotDeletedHasIt(t *testing.T) {
 	stopped := replacedThenStopped(t, s, at)
 	insertDevRun(t, s, devRun{id: "r2", person: ana.id, project: "42", branch: "main",
 		state: dispatcherapi.StateQueued, created: stopped})
-	const wait = "waiting for the end of r1, which has the data disk data-r1"
+	const wait = "waiting for the delete of env-r1, the VM of r1 that has the data disk data-r1; " + freshStartHint +
+		"; the delete failed, and the Dispatcher tries it again each minute: the zone is busy"
 	if disk, err := s.chooseDataDisk("env-r2", stopped); err == nil || err.Error() != wait {
 		t.Errorf("the data disk of env-r2 is %q (%v), want the wait %q: env-r1 is not deleted", disk, err, wait)
 	}
@@ -673,8 +777,9 @@ func TestTheNextDevEnvironmentWaitsForTheFailedDeleteOfAVMThatHasTheDisk(t *test
 				state: dispatcherapi.StateQueued, created: stopped})
 			waitingExecution(t, s, "r2", "e9", stopped)
 		})
-	const wait = "waiting for the end of r1, which has the data disk data-r1"
-	within(t, "the wait of env-r2", func() bool { return createErrorOf(t, w.s, "env-r2") == wait })
+	const wait = "waiting for the delete of env-r1, the VM of r1 that has the data disk data-r1; " + freshStartHint +
+		"; the delete failed, and the Dispatcher tries it again each minute: "
+	within(t, "the wait of env-r2", func() bool { return strings.HasPrefix(createErrorOf(t, w.s, "env-r2"), wait) })
 	if got := w.log(t, 1); slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, "create ") }) {
 		t.Errorf("the commands are %q, want no create while env-r1 is not deleted", got)
 	}
@@ -704,7 +809,7 @@ func TestADevEnvironmentStartedRightAfterAStopWaitsForTheDataDiskOfTheStoppedOne
 			state: dispatcherapi.StateQueued, created: at.Add(time.Second)})
 		waitingExecution(t, s, "r2", "e9", at.Add(time.Second))
 	})
-	const wait = "waiting for the end of r1, which has the data disk data-r1"
+	const wait = "waiting for the end of r1, which has the data disk data-r1; " + freshStartHint
 	within(t, "the wait of env-r2", func() bool { return createErrorOf(t, w.s, "env-r2") == wait })
 	if err := w.s.endExecution("e1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndStopped}, w.now); err != nil {
 		t.Fatal(err)

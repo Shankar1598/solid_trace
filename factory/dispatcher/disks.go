@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,7 +62,7 @@ func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 			return "", err
 		}
 		if holder != "" {
-			return "", createWait(fmt.Sprintf("the end of %s, which has the data disk %s", holder, disk))
+			return "", holderWait(tx, holder, disk)
 		}
 	}
 	if disk == "" {
@@ -98,9 +99,11 @@ type rowQuerier interface {
 }
 
 // nextDataDisk is the data disk that the next dev environment of the key of
-// runID gets: the disk that a Run which ended still has (holder is that Run,
-// and the next dev environment waits for it), else the free disk used last.
-// A disk that an active Run has goes to no other dev environment.
+// runID gets: the disk of the key that was used last. A free disk was used
+// last at the delete of its last VM, and a disk that a Run which ended still
+// has at the end of that Run. When that Run still has the disk, holder is the
+// Run, and the next dev environment waits for it. A disk that an active Run
+// has goes to no other dev environment.
 func nextDataDisk(ctx context.Context, q rowQuerier, runID string, at time.Time, keep time.Duration) (disk,
 	holder string, err error) {
 	err = q.QueryRowContext(ctx, `SELECT d.name, COALESCE(h.id, '') FROM runs me
@@ -108,8 +111,11 @@ func nextDataDisk(ctx context.Context, q rowQuerier, runID string, at time.Time,
 		LEFT JOIN runs h ON h.id = `+diskHolder("d")+`
 		WHERE me.id = ? AND d.deleted_at IS NULL AND d.attached_at IS NOT NULL
 			AND CASE WHEN h.id IS NULL THEN d.last_used_at > ? ELSE h.state IN `+inList(len(endedStates))+` END
-		ORDER BY h.id IS NOT NULL DESC, d.last_used_at DESC, d.name DESC LIMIT 1`,
-		append([]any{runID, at.Add(-keep).UnixMicro()}, anys(endedStates)...)...).Scan(&disk, &holder)
+		ORDER BY CASE WHEN h.id IS NULL THEN d.last_used_at ELSE MAX(h.created_at,
+			COALESCE((SELECT MAX(COALESCE(e.ended_at, ?)) FROM executions e WHERE e.run_id = h.id), 0)) END DESC,
+			h.id IS NOT NULL DESC, d.name DESC LIMIT 1`,
+		slices.Concat([]any{runID, at.Add(-keep).UnixMicro()}, anys(endedStates), []any{at.UnixMicro()})...).
+		Scan(&disk, &holder)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil
 	}
@@ -124,10 +130,30 @@ func moveDataDisk(tx *sql.Tx, from, to string, at time.Time) error {
 		WHERE name = ?`, to, to); err != nil {
 		return err
 	}
-	return recordDiskWait(tx, from, at)
+	return setDiskWaitReason(tx, from, at)
 }
 
-func recordDiskWait(tx *sql.Tx, old string, at time.Time) error {
+const freshStartHint = "to start at once on a new data disk, stop this dev environment and start one with --fresh"
+
+// holderWait is the wait of a create for the data disk that the ended Run
+// holder still has, with the error of its VM's delete when that failed.
+func holderWait(tx *sql.Tx, holder, disk string) error {
+	var vm, deleteError string
+	err := tx.QueryRow(`SELECT name, delete_error FROM vms WHERE data_disk = ? AND deleted_at IS NULL
+		AND delete_error != '' ORDER BY rowid DESC LIMIT 1`, disk).Scan(&vm, &deleteError)
+	if errors.Is(err, sql.ErrNoRows) {
+		return createWait(fmt.Sprintf("the end of %s, which has the data disk %s; %s", holder, disk, freshStartHint))
+	}
+	if err != nil {
+		return err
+	}
+	return createWait(fmt.Sprintf("the delete of %s, the VM of %s that has the data disk %s; %s; the delete failed, "+
+		"and the Dispatcher tries it again each minute: %s", vm, holder, disk, freshStartHint, deleteError))
+}
+
+// setDiskWaitReason sets the create error of the VM that waits for the delete
+// of old, which has its data disk, and the reason of its Run.
+func setDiskWaitReason(tx *sql.Tx, old string, at time.Time) error {
 	var disk, deleteError string
 	var deleted bool
 	err := tx.QueryRow(`SELECT data_disk, deleted_at IS NOT NULL, delete_error FROM vms WHERE name = ?`, old).
