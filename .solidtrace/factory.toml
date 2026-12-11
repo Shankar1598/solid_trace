@@ -2,10 +2,12 @@ machine_kind = "solidtrace-large"
 
 setup = "bin/factory-setup"
 
-# The hosts that the default allowlist does not have. The wrapper empties the home before each
-# Execution, so each Run downloads the tools of mise.toml (Go, Ruby with its signature check, and
-# Rust), the Go modules (proxy.golang.org sends them from storage.googleapis.com) and the crates.
-# The Playwright flows download their browsers.
+# The hosts that the default allowlist does not have. The agent VM image has the tools of mise.toml
+# (Go, Ruby, Bun and Rust). A Run downloads a tool only when mise.toml asks for a version that the
+# image does not have: Go, Ruby with its signature check, and Rust come from the first four hosts.
+# The wrapper empties the home before each Execution, so each Run downloads the Go modules
+# (proxy.golang.org sends them from storage.googleapis.com) and the crates. The Playwright flows
+# download their browsers.
 allowed_hosts = [
   "dl.google.com",
   "sh.rustup.rs",
