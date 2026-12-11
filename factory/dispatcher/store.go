@@ -432,17 +432,28 @@ var migrations = []string{
 	ALTER TABLE vms DROP COLUMN previous_error;
 	ALTER TABLE vms DROP COLUMN previous_skipped;`,
 
-	// A data disk has a key (NULL for an old Kept disk: no VM gets it),
-	// the VM that has it now ('' when it is free), and the time that a
-	// VM first started with it (NULL: no VM used it yet).
-	`ALTER TABLE disks RENAME COLUMN kept_at TO last_used_at;
-	ALTER TABLE disks ADD COLUMN organization_id TEXT;
-	ALTER TABLE disks ADD COLUMN project_id TEXT;
-	ALTER TABLE disks ADD COLUMN started_by_kind TEXT;
-	ALTER TABLE disks ADD COLUMN started_by_id TEXT;
-	ALTER TABLE disks ADD COLUMN base_branch TEXT;
-	ALTER TABLE disks ADD COLUMN vm TEXT NOT NULL DEFAULT '';
-	ALTER TABLE disks ADD COLUMN attached_at INTEGER;
+	// A data disk has a key, the VM that has it now ('' when it is free),
+	// and the time that a VM first started with it (NULL: no VM used it
+	// yet). Each disk from before this step is the disk of an old VM, with
+	// no key: the step does not keep it, and the operator deletes it by
+	// hand (the upgrade note).
+	`DROP TABLE disks;
+	CREATE TABLE disks (
+		name TEXT PRIMARY KEY,
+		run_id TEXT NOT NULL,
+		organization_id TEXT NOT NULL,
+		project_id TEXT NOT NULL,
+		started_by_kind TEXT NOT NULL,
+		started_by_id TEXT NOT NULL,
+		base_branch TEXT NOT NULL,
+		machine_kind TEXT NOT NULL,
+		vm TEXT NOT NULL DEFAULT '',
+		last_used_at INTEGER NOT NULL,
+		attached_at INTEGER,
+		deleted_at INTEGER,
+		delete_error TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX disks_not_deleted ON disks (run_id) WHERE deleted_at IS NULL;
 	CREATE UNIQUE INDEX disks_by_vm ON disks (vm) WHERE vm != '';
 	CREATE INDEX disks_free ON disks (organization_id, project_id, started_by_kind, started_by_id, base_branch,
 		machine_kind, last_used_at) WHERE vm = '' AND deleted_at IS NULL;

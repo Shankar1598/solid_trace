@@ -328,10 +328,8 @@ func (c Config) environmentCommand(cmd vmCommand) (string, error) {
 				n.what, n.value)
 		}
 	}
-	// {previous_disk} is a name of the old create command. It is always
-	// empty, so that an old command line still works.
-	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{data_disk}", cmd.dataDisk,
-		"{previous_disk}", "").Replace(template), nil
+	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{data_disk}", cmd.dataDisk).
+		Replace(template), nil
 }
 
 var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)

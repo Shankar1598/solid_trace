@@ -110,7 +110,7 @@ func TestAnEnvironmentKindNeedsTheCommandsOfItsVMs(t *testing.T) {
 }
 
 func TestTheDispatcherRefusesACreateCommandWithNoDataDisk(t *testing.T) {
-	old := "environment-vm create {vm} {kind} {previous_disk}"
+	old := "environment-vm create {vm} {kind}"
 	_, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{
 		dispatcher.EnvMachineKinds: "standard=12288,dev-us-east1=30000:environment:15", dispatcher.EnvEnvironmentCreate: old}))
 	if err == nil || !strings.Contains(err.Error(), dispatcher.EnvEnvironmentCreate+" does not name {data_disk}") ||

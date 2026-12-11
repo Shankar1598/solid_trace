@@ -211,26 +211,6 @@ func TestTheDeleteOfADevVMFreesItsDataDiskForTheNextDevEnvironmentOfTheKey(t *te
 	}
 }
 
-func TestTheCreateOfADevVMGetsItsDataDiskAndNoKeptDisk(t *testing.T) {
-	w := newVMWorld(t, `echo "create {vm} [{previous_disk}] {data_disk}" >>LOG`, "true", func(s *store, at time.Time) {
-		insertDevRun(t, s, devRun{id: "r0", person: ana.id, project: "42", branch: "main",
-			state: dispatcherapi.StateStopped, created: at.Add(-2 * time.Hour)})
-		if _, err := s.db.Exec(`UPDATE vms SET created_at = ?, deleted_at = ? WHERE name = 'env-r0'`,
-			at.Add(-2*time.Hour).UnixMicro(), at.Add(-time.Hour).UnixMicro()); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.db.Exec(`INSERT INTO disks (name, run_id, machine_kind, last_used_at)
-			VALUES ('env-r0', 'r0', 'dev-us-east1', ?)`, at.Add(-30*time.Minute).UnixMicro()); err != nil {
-			t.Fatal(err)
-		}
-		insertDataDisk(t, s, dataDiskRow{name: "data-r0", run: "r0", person: ana.id, project: "42", branch: "main",
-			kind: "dev-us-east1", lastUsed: at.Add(-time.Hour)})
-	})
-	if got := w.log(t, 1); !slices.Equal(got, []string{"create env-r1 [] data-r0"}) {
-		t.Fatalf("the creates are %q, want one of env-r1 with the data disk data-r0 and no kept disk", got)
-	}
-}
-
 func TestAReplacementVMGetsItsRunsDataDiskAfterTheDeleteOfTheOldVM(t *testing.T) {
 	w := newVMWorld(t, "echo create {vm} {data_disk} >>LOG", "sleep 0.3; echo delete {vm} >>LOG",
 		func(s *store, at time.Time) {

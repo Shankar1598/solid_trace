@@ -66,11 +66,11 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 		t.Errorf("at a retry: %+v, want %+v", got, want)
 	}
 
-	create := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm} {data_disk} {previous_disk}"}
+	create := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm} {data_disk}"}
 	line, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev",
 		dataDisk: "data-queued"})
-	if err != nil || line != "vm create env-queued --kind=dev env-queued data-queued " {
-		t.Errorf("the create command is %q (%v), want the data disk and no kept disk", line, err)
+	if err != nil || line != "vm create env-queued --kind=dev env-queued data-queued" {
+		t.Errorf("the create command is %q (%v), want the VM, the kind and the data disk", line, err)
 	}
 	for _, disk := range []string{"", "data-x;reboot"} {
 		if _, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev",

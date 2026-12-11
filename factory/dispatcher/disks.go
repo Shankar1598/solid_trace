@@ -72,7 +72,7 @@ func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 	}
 	if disk == "" {
 		var n int
-		if err := tx.QueryRow(`SELECT count(*) FROM disks WHERE run_id = ? AND organization_id IS NOT NULL`, runID).
+		if err := tx.QueryRow(`SELECT count(*) FROM disks WHERE run_id = ?`, runID).
 			Scan(&n); err != nil {
 			return "", err
 		}
