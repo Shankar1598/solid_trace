@@ -85,7 +85,7 @@ func expectSaved(t *testing.T, env *factorytest.Env, id string) {
 	}
 }
 
-func TestTheWorkOnAKeptCheckoutIsSavedWhenTheSetupFails(t *testing.T) {
+func TestAKeptCheckoutWhoseSetupFailsGetsTheShellAndItsStopSavesTheWork(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\n"+
 		`setup = "if [ -e \"$HOME/once\" ]; then echo the-stack-did-not-start; exit 5; fi; touch \"$HOME/once\""`+"\n")
 	id, terminal := startEnvironment(t, env, ana)
@@ -95,7 +95,19 @@ func TestTheWorkOnAKeptCheckoutIsSavedWhenTheSetupFails(t *testing.T) {
 	if err := env.Runner.Fake.LoseMachine(first); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, env, ana, id, dispatcherapi.StateStopped)
+	second, err := env.Runner.TakeOver.WaitForTerminal(2, 30*time.Second)
+	if err != nil {
+		t.Fatalf("no shell after the setup command failed on the VM that came back: %v\n%s", err, env.Logs())
+	}
+	var argv []string
+	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), second, "argv"))
+	if json.Unmarshal(b, &argv) != nil || len(argv) < 5 ||
+		!strings.HasPrefix(argv[4], "SolidTrace: the setup command failed (exit status 5). Its output is in ") ||
+		!strings.Contains(argv[4], "\nSolidTrace: this VM was lost (") {
+		t.Errorf("the shell runs %q, want the failure of the setup first, then that the VM came back", argv)
+	}
+	typeLine(t, env, second, "cat app.txt && echo done-2", "done-2")
+	stopEnvironment(t, env, ana, id)
 	expectSaved(t, env, id)
 }
 

@@ -259,24 +259,23 @@ func TestADevEnvironmentEndsWhenItsShellExitsThreeTimesInARowAtOnce(t *testing.T
 	}
 }
 
-func TestADevEnvironmentWhoseSetupCommandFailsEndsWithItsOutput(t *testing.T) {
+func TestADevEnvironmentWhoseSetupCommandFailsGivesTheShellWithTheFailureFirst(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\n"+`setup = "echo the-stack-did-not-start; exit 7"`+"\n")
-	got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "local")
-	const output = "the-stack-did-not-start"
-	if got.Code != 1 || !strings.Contains(got.Stderr, "solidtrace env start: the dev environment is stopped (") ||
-		!strings.Contains(got.Stderr, output) {
-		t.Errorf("solidtrace env start: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
+	id, terminal := startEnvironment(t, env, ana)
+	run := getRun(t, ana, id)
+	if run.State != dispatcherapi.StateTakenOver || run.Executions[0].EndReason != "" {
+		t.Errorf("the dev environment is %s (%q), want taken over with the shell", run.State, run.Reason)
 	}
-	m := regexp.MustCompile(`Dev environment (\S+) is queued`).FindStringSubmatch(got.Stdout)
-	if m == nil {
-		t.Fatalf("solidtrace env start printed no Run:\n%s", got.Stdout)
+	log := filepath.Join(env.Runner.ExecutionDir(run.Executions[0].ID), "environment-setup.log")
+	var argv []string
+	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "argv"))
+	want := "SolidTrace: the setup command failed (exit status 7). Its output is in " + log + "."
+	if json.Unmarshal(b, &argv) != nil || len(argv) < 5 || argv[4] != want {
+		t.Errorf("the shell runs %q, want the note %q", argv, want)
 	}
-	run := waitFor(t, env, ana, m[1], dispatcherapi.StateStopped)
-	e := run.Executions[0]
-	const why = "the setup failed: the setup command (echo the-stack-did-not-start; exit 7) failed: exit status 7: " +
-		output
-	if e.EndReason != why || run.Reason != why {
-		t.Errorf("the dev environment ended with %q (%q), want %q", e.EndReason, run.Reason, why)
+	if screen := typeLine(t, env, terminal, "cat "+log+" && echo read-$((40+2))", "read-42"); !strings.Contains(screen,
+		"\nthe-stack-did-not-start") {
+		t.Errorf("the shell cannot read the setup command's output in %s:\n%s", log, screen)
 	}
 }
 

@@ -2,8 +2,10 @@ package wrapper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -42,7 +44,10 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 	e.reportStep(dispatcherapi.StepCloned)
 	if e.task.Setup != "" && runSetup {
 		if err := e.runSetupCommand(ctx, environ); err != nil {
-			return setupFailed(err)
+			if end, ok := e.endedEarly(); ok {
+				return end
+			}
+			e.setupFailedNote(err)
 		}
 	}
 	e.reportStep(dispatcherapi.StepSetup)
@@ -174,6 +179,21 @@ func noFolderNote(folder string, setup bool) string {
 		note += ", and the setup command did not run"
 	}
 	return note + "."
+}
+
+// setupFailedNote gives the person the shell when the setup command failed,
+// with the failure as its first line: the data disk keeps the data that made
+// the setup fail, so the setup of the next dev environment can fail the same
+// way, and the person fixes it in the shell.
+func (e *execution) setupFailedNote(err error) {
+	fmt.Fprintf(e.log, "wrapper: %v: the shell starts, with a note\n", err)
+	note := "SolidTrace: the setup command failed: " + err.Error() + "."
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		note = fmt.Sprintf("SolidTrace: the setup command failed (%v). Its output is in %s.", exit,
+			e.cfg.environmentSetupLog())
+	}
+	e.shellNote = strings.TrimSuffix(note+"\n"+e.shellNote, "\n")
 }
 
 func (e *execution) addShellNote(line string) {
