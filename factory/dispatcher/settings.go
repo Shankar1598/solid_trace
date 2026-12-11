@@ -68,7 +68,8 @@ func (d *Dispatcher) saveSettings(w http.ResponseWriter, r *http.Request, p pers
 	if !decode(w, r, &save, "the body must be a JSON object with repository, folder, base_branch and connection") {
 		return
 	}
-	if problem := cleanSettings(&save); problem != "" {
+	repositoryKind, problem := cleanSettings(&save)
+	if problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}
@@ -88,8 +89,7 @@ func (d *Dispatcher) saveSettings(w http.ResponseWriter, r *http.Request, p pers
 			d.serverError(w, "save the Factory settings", err)
 			return
 		}
-		k, _ := forgeKindOf(save.Repository)
-		if err := k.refuses(save.Repository, save.Connection, kind); err != nil {
+		if err := repositoryKind.checkConnectionKind(save.Repository, save.Connection, kind); err != nil {
 			writeProblem(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
@@ -250,21 +250,22 @@ func validEmail(s string) bool {
 	return true
 }
 
-func cleanSettings(s *dispatcherapi.SaveFactorySettings) string {
+func cleanSettings(s *dispatcherapi.SaveFactorySettings) (forgeKind, string) {
 	repository := strings.TrimSpace(s.Repository)
 	if repository == "" {
-		return "the Factory settings need a repository, such as bitbucket.org/workspace/name"
+		return forgeKind{}, "the Factory settings need a repository, such as bitbucket.org/workspace/name"
 	}
 	remote := repository
 	if !strings.Contains(remote, "://") && !strings.Contains(remote, ":") {
 		remote = "https://" + remote
 	}
 	name, ok := capture.Normalise(remote)
-	if !ok || strings.Count(name, "/") < 2 {
-		return "the repository must be host/workspace/name or its clone URL, not " + quote(repository)
+	if !ok || strings.Count(name, "/") != 2 {
+		return forgeKind{}, "the repository must be host/workspace/name or its clone URL, not " + quote(repository)
 	}
-	if _, err := forgeKindOf(name); err != nil {
-		return err.Error()
+	repositoryKind, err := forgeKindOf(name)
+	if err != nil {
+		return forgeKind{}, err.Error()
 	}
 	s.Repository = name
 
@@ -272,7 +273,7 @@ func cleanSettings(s *dispatcherapi.SaveFactorySettings) string {
 	if folder != "" {
 		for _, part := range strings.Split(folder, "/") {
 			if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "\\\x00\n\r\t") {
-				return "the folder must be a path in the repository, such as apps/shop, not " + quote(s.Folder)
+				return forgeKind{}, "the folder must be a path in the repository, such as apps/shop, not " + quote(s.Folder)
 			}
 		}
 	}
@@ -280,7 +281,7 @@ func cleanSettings(s *dispatcherapi.SaveFactorySettings) string {
 
 	branch, ok := cleanBranch(s.BaseBranch)
 	if !ok {
-		return "the base branch must be a branch name, such as main or release/2.0, not " + quote(s.BaseBranch)
+		return forgeKind{}, "the base branch must be a branch name, such as main or release/2.0, not " + quote(s.BaseBranch)
 	}
 	s.BaseBranch = branch
 	s.Connection = strings.TrimSpace(s.Connection)
@@ -290,17 +291,17 @@ func cleanSettings(s *dispatcherapi.SaveFactorySettings) string {
 			r = dispatcherapi.Route{Connection: strings.TrimSpace(r.Connection), Match: strings.TrimSpace(r.Match)}
 			switch {
 			case r.Connection == "":
-				return "a route needs the name of a tracker connection"
+				return forgeKind{}, "a route needs the name of a tracker connection"
 			case utf8.RuneCountInString(r.Match) > maxMatch || strings.ContainsFunc(r.Match, unicode.IsControl):
-				return "a route's match value is one line of at most 200 characters, not " + quote(r.Match)
+				return forgeKind{}, "a route's match value is one line of at most 200 characters, not " + quote(r.Match)
 			case seen[r]:
-				return "the route (" + r.Connection + ", " + quote(r.Match) + ") is in the list two times"
+				return forgeKind{}, "the route (" + r.Connection + ", " + quote(r.Match) + ") is in the list two times"
 			}
 			seen[r] = true
 			(*s.Routes)[i] = r
 		}
 	}
-	return ""
+	return repositoryKind, ""
 }
 
 func validBranch(branch string) bool {
@@ -421,7 +422,7 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 func (d *Dispatcher) connectionKinds() []string {
 	var kinds []string
 	for _, host := range slices.Sorted(maps.Keys(forgeHosts)) {
-		kinds = append(kinds, forgeHosts[host].kind+" ("+forgeHosts[host].name+")")
+		kinds = append(kinds, forgeHosts[host].kind+" ("+forgeHosts[host].title+")")
 	}
 	for _, kind := range slices.Sorted(maps.Keys(d.kinds)) {
 		if !isForgeKind(kind) {

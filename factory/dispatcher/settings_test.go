@@ -223,12 +223,17 @@ func TestAnAdminAddsABitbucketConnectionAndAMemberListsItWithNoToken(t *testing.
 	}
 	for name, save := range map[string]dispatcherapi.SaveConnection{
 		"no token":      {Kind: "bitbucket"},
-		"another kind":  {Kind: "github", Token: "x"},
 		"no kind given": {Token: "x"},
 	} {
 		if a := dana.API("PUT", "/api/v1/connections/other", save); a.Status != http.StatusBadRequest {
 			t.Errorf("%s: %d %s, want 400", name, a.Status, a.Body)
 		}
+	}
+	a = dana.API("PUT", "/api/v1/connections/other", dispatcherapi.SaveConnection{Kind: "github", Token: "x"})
+	var problem dispatcherapi.Problem
+	a.JSON(t, &problem)
+	if want := `the kind of a connection must be bitbucket (Bitbucket Cloud) or fake or fakeother or faketracker or linear or notion, not "github"`; a.Status != http.StatusBadRequest || problem.Error != want {
+		t.Errorf("another kind: %d %q, want 400 %q", a.Status, problem.Error, want)
 	}
 	if r := dana.RunCLI("", "", "connections", "set", "empty", "--kind", "bitbucket"); r.Code == 0 {
 		t.Errorf("connections set with no token on stdin: exit 0")
@@ -337,6 +342,16 @@ func TestAProjectsRepositoryMustBeOnAHostThatTheDispatcherKnows(t *testing.T) {
 	r := dana.CLI("projects", "set", "checkout", "--repository", "gitlab.com/example/shop")
 	if r.Code == 0 || !strings.Contains(r.Stderr, "gitlab.com/example/shop") || !strings.Contains(r.Stderr, "(bitbucket.org)") {
 		t.Errorf("projects set with a repository on an unknown host: exit %d, stderr %q; want the known hosts", r.Code, r.Stderr)
+	}
+}
+
+func TestAProjectsRepositoryIsHostWorkspaceAndNameOnly(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("checkout")
+	a := admin(t, env).API("PUT", "/api/v1/projects/checkout/settings",
+		dispatcherapi.SaveFactorySettings{Repository: "https://bitbucket.org/example/shop/src/main/"})
+	if a.Status != http.StatusBadRequest || !strings.Contains(string(a.Body), "must be host/workspace/name") {
+		t.Errorf("a repository with the path of a page in it: %d %s, want 400", a.Status, a.Body)
 	}
 }
 

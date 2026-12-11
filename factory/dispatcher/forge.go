@@ -12,13 +12,13 @@ import (
 )
 
 type forgeKind struct {
-	kind, name string
-	forge      func(Config, connection) forge.Forge
+	kind, title string
+	build       func(Config, connection) forge.Forge
 }
 
 var forgeHosts = map[string]forgeKind{
-	forge.BitbucketHost: {kind: dispatcherapi.ForgeBitbucket, name: "Bitbucket Cloud",
-		forge: func(c Config, conn connection) forge.Forge {
+	forge.BitbucketHost: {kind: dispatcherapi.ForgeBitbucket, title: "Bitbucket Cloud",
+		build: func(c Config, conn connection) forge.Forge {
 			return &forge.Bitbucket{APIURL: c.BitbucketAPIURL, GitURL: c.BitbucketGitURL,
 				Token: conn.token, Email: conn.email, WIPRefs: c.WIPRefs}
 		}},
@@ -43,7 +43,7 @@ func isForgeKind(kind string) bool {
 	return false
 }
 
-func (k forgeKind) refuses(repository, name, kind string) error {
+func (k forgeKind) checkConnectionKind(repository, name, kind string) error {
 	switch {
 	case kind == k.kind:
 		return nil
@@ -54,12 +54,9 @@ func (k forgeKind) refuses(repository, name, kind string) error {
 }
 
 func (d *Dispatcher) forgeOf(organizationID, repository, name string) (forge.Forge, error) {
-	k, err := forgeKindOf(repository)
-	if err != nil {
-		return nil, err
-	}
 	var c connection
 	if name != "" {
+		var err error
 		c, err = d.store.connection(organizationID, name)
 		if errors.Is(err, errNotFound) {
 			return nil, fmt.Errorf("the Organization has no forge connection %s: an Admin makes it with "+
@@ -68,11 +65,21 @@ func (d *Dispatcher) forgeOf(organizationID, repository, name string) (forge.For
 		if err != nil {
 			return nil, fmt.Errorf("read the forge connection %s: %w", name, err)
 		}
-		if err := k.refuses(repository, name, c.kind); err != nil {
+	}
+	return d.forgeWith(repository, name, c)
+}
+
+func (d *Dispatcher) forgeWith(repository, name string, c connection) (forge.Forge, error) {
+	k, err := forgeKindOf(repository)
+	if err != nil {
+		return nil, err
+	}
+	if name != "" {
+		if err := k.checkConnectionKind(repository, name, c.kind); err != nil {
 			return nil, err
 		}
 	}
-	return k.forge(d.config, c), nil
+	return k.build(d.config, c), nil
 }
 
 func (d *Dispatcher) connectedForge(organizationID, repository, name string) (forge.Forge, error) {
