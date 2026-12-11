@@ -290,7 +290,7 @@ func (s *wipSaver) snapshot(ctx context.Context, git gitCommand, r *repoSave, de
 		return err
 	}
 	r.head = head
-	if err := s.prepare(r); err != nil {
+	if err := s.prepare(ctx, git, r); err != nil {
 		return err
 	}
 	repo := filepath.Join(r.dir, "repo")
@@ -313,11 +313,12 @@ func (s *wipSaver) snapshot(ctx context.Context, git gitCommand, r *repoSave, de
 	}
 	r.headTree = strings.TrimSpace(tree)
 
-	untracked, err := run(nil, "ls-files", "-z", "--others", "--exclude-standard")
+	excludes := []string{"--exclude-standard", "--exclude-from=" + filepath.Join(r.dir, "exclude")}
+	untracked, err := run(nil, append([]string{"ls-files", "-z", "--others"}, excludes...)...)
 	if err != nil {
 		return err
 	}
-	ignored, err := run(nil, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+	ignored, err := run(nil, append([]string{"ls-files", "-z", "--others", "--ignored", "--directory"}, excludes...)...)
 	if err != nil {
 		return err
 	}
@@ -404,7 +405,7 @@ func addUntracked(ctx context.Context, names []string, run func(stdin []byte, ar
 	return append(first, second...), err
 }
 
-func (s *wipSaver) prepare(r *repoSave) error {
+func (s *wipSaver) prepare(ctx context.Context, git gitCommand, r *repoSave) error {
 	e := s.e
 	dir, err := os.MkdirTemp(e.cfg.dir, "save-")
 	if err != nil {
@@ -414,13 +415,15 @@ func (s *wipSaver) prepare(r *repoSave) error {
 	if err := os.Chmod(dir, 0o711); err != nil {
 		return err
 	}
-	// The factory file's patterns go in the info/exclude of the save's
-	// git directory, which root writes before the run user gets the
-	// directory. The agent's own .git/info/exclude, which git does not
-	// read from another git directory, is the save's core.excludesFile:
-	// git reads it as the run user, so the wrapper reads no file that the
-	// agent can change (a link to a file of root's gives nothing). The
-	// factory file's patterns win over the agent's.
+	// The save leaves out what git in the agent's shell leaves out. git
+	// reads each file that the agent can change as the run user, so the
+	// wrapper reads none (a link to a file of root's gives nothing):
+	//   - the agent's global excludes file is the save's core.excludesFile;
+	//   - the agent's own .git/info/exclude, which git does not read from
+	//     another git directory, is behind a link at the info/exclude of
+	//     the save's git directory;
+	//   - the factory file's patterns are in a file that root writes, which
+	//     git reads last, so they win over the agent's.
 	repo := filepath.Join(dir, "repo")
 	if err := os.Mkdir(repo, 0o700); err != nil {
 		return err
@@ -428,7 +431,10 @@ func (s *wipSaver) prepare(r *repoSave) error {
 	if err := os.Mkdir(filepath.Join(repo, "info"), 0o755); err != nil {
 		return err
 	}
-	exclude := filepath.Join(repo, "info", "exclude")
+	if err := os.Symlink(filepath.Join(r.gitDir, "info", "exclude"), filepath.Join(repo, "info", "exclude")); err != nil {
+		return err
+	}
+	exclude := filepath.Join(dir, "exclude")
 	if err := os.WriteFile(exclude, []byte(strings.Join(e.task.SaveExclude, "\n")+"\n"), 0o644); err != nil {
 		return err
 	}
@@ -439,20 +445,42 @@ func (s *wipSaver) prepare(r *repoSave) error {
 		return err
 	}
 	for _, kv := range e.runUser.env(harnessEnv(e.environ, "")) {
-		if !strings.HasPrefix(kv, "GIT_") && !strings.HasPrefix(kv, "HOME=") {
+		if !strings.HasPrefix(kv, "GIT_") && !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "XDG_CONFIG_HOME=") {
 			r.env = append(r.env, kv)
 		}
 	}
+	excludesFile := s.globalExcludesFile(ctx, git, r, slices.Clip(r.env))
 	committer := e.committer()
 	r.env = append(r.env, "HOME="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS=1",
 		"GIT_CONFIG_COUNT=3",
-		"GIT_CONFIG_KEY_0=core.excludesFile", "GIT_CONFIG_VALUE_0="+filepath.Join(r.gitDir, "info", "exclude"),
+		"GIT_CONFIG_KEY_0=core.excludesFile", "GIT_CONFIG_VALUE_0="+excludesFile,
 		"GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false",
 		"GIT_CONFIG_KEY_2=core.untrackedCache", "GIT_CONFIG_VALUE_2=false",
 		"GIT_AUTHOR_NAME="+committer.Name, "GIT_AUTHOR_EMAIL="+committer.Email,
 		"GIT_COMMITTER_NAME="+committer.Name, "GIT_COMMITTER_EMAIL="+committer.Email)
 	return nil
+}
+
+// globalExcludesFile is the excludes file that git in the agent's shell
+// reads: core.excludesFile of the home's and the repository's
+// configuration, with their includes, else ~/.config/git/ignore. git
+// reads the configuration as the run user, and git config --get runs no
+// program of it.
+func (s *wipSaver) globalExcludesFile(ctx context.Context, git gitCommand, r *repoSave, env []string) string {
+	e := s.e
+	env = append(env, "HOME="+e.cfg.home, "GIT_CONFIG_NOSYSTEM=1", "GIT_DIR="+r.gitDir)
+	out, err := git(ctx, env, nil, "config", "--includes", "--type=path", "--get", "core.excludesFile")
+	path := strings.TrimSuffix(out, "\n")
+	switch {
+	case err == nil && path != "" && filepath.IsAbs(path):
+		return path
+	case err == nil && path != "":
+		return filepath.Join(r.work, path)
+	case err != nil && !strings.Contains(err.Error(), "exit status 1:"):
+		fmt.Fprintf(e.log, "wrapper: warning: the save reads ~/.config/git/ignore only: %v\n", err)
+	}
+	return filepath.Join(e.cfg.home, ".config", "git", "ignore")
 }
 
 func (s *wipSaver) submodules(ctx context.Context, git gitCommand, r *repoSave, depth int) error {

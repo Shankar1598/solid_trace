@@ -279,6 +279,23 @@ func TestAKeptHomeWithALinkedClaudeFolderGivesTheShellWithANoteAndTheWrapperDoes
 	}
 }
 
+func TestTheSaveOfADevEnvironmentLeavesOutWhatThePersonsGlobalGitIgnoreHides(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	id, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `mkdir -p "$HOME/.config/git" && echo .env > "$HOME/.config/git/ignore" && `+
+		`echo SECRET=1 > .env && echo new > app.rb && git status --porcelain && echo done-$((1+1))`, "done-2")
+	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, " M app.rb\ndone-2") {
+		t.Fatalf("git in the shell does not hide .env:\n%s", screen)
+	}
+	stopAndFreeDisk(t, env, ana, id)
+	if got, ok := env.Forge.File("example/shop", "refs/agent-wip/"+id, ".env"); ok {
+		t.Errorf("the save pushed .env (%q), which the person's git ignores", got)
+	}
+	if got, ok := env.Forge.File("example/shop", "refs/agent-wip/"+id, "app.rb"); !ok || got != "new\n" {
+		t.Errorf("the save has app.rb %q (%v), want the change", got, ok)
+	}
+}
+
 func TestALinkedGitconfigInAKeptHomeKeepsThePersonsSettingsAndTheForgeToken(t *testing.T) {
 	env, ana := dataDiskEnv(t, "")
 	first, terminal := startEnvironment(t, env, ana)

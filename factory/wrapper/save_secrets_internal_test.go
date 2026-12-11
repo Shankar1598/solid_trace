@@ -125,11 +125,12 @@ func TestTheWrapperCopiesNoFileThatTheAgentsInfoExcludeNames(t *testing.T) {
 
 			r := &repoSave{work: e.checkout, gitDir: gitDir}
 			defer r.remove()
-			if err := newWIPSaver(e).prepare(r); err != nil {
+			s := newWIPSaver(e)
+			if err := s.prepare(context.Background(), s.gitCommand(false), r); err != nil {
 				t.Fatalf("prepare: %v", err)
 			}
 			err := filepath.WalkDir(r.dir, func(path string, d os.DirEntry, err error) error {
-				if err != nil || d.IsDir() {
+				if err != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 {
 					return err
 				}
 				b, err := os.ReadFile(path)

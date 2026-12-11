@@ -74,6 +74,34 @@ func TestASaveLeavesOutIgnoredFilesThePatternsAndBigUntrackedFilesAndNamesThem(t
 	}
 }
 
+func TestASaveLeavesOutWhatTheGlobalExcludesFileOfTheHomeHidesAndTheFactoryPatternsStillWin(t *testing.T) {
+	for name, home := range map[string]map[string]string{
+		"the default file": {".config/git/ignore": "local.env\n!factory.log\n"},
+		"core.excludesFile in an include of ~/.gitconfig": {".gitconfig": "[include]\n\tpath = dotfiles/git.inc\n",
+			"dotfiles/git.inc": "[core]\n\texcludesFile = ~/dotfiles/ignore\n",
+			"dotfiles/ignore":  "local.env\n!factory.log\n", ".config/git/ignore": "new.txt\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, remote := savingExecution(t, nil, func(task *dispatcherapi.Task) { task.SaveExclude = []string{"*.log"} })
+			writeFiles(t, e.cfg.home, home)
+			writeFiles(t, e.checkout, map[string]string{"local.env": "SECRET=1\n", "factory.log": "log\n", "new.txt": "new\n"})
+
+			saved, err := e.saver.save(context.Background(), dispatcherapi.EndPreempted)
+			if err != nil {
+				t.Fatalf("the save: %v", err)
+			}
+			if files := savedFiles(t, remote); !slices.Contains(files, "new.txt") || slices.Contains(files, "local.env") ||
+				slices.Contains(files, "factory.log") {
+				t.Errorf("the save has %v, want new.txt and not local.env or factory.log", files)
+			}
+			slices.Sort(saved.Skipped)
+			if want := []string{"factory.log", "local.env"}; !slices.Equal(saved.Skipped, want) {
+				t.Errorf("the save names as left out %q, want %q", saved.Skipped, want)
+			}
+		})
+	}
+}
+
 func TestASaveLeavesOutEachUntrackedFileAfter50MiB(t *testing.T) {
 	e, remote := savingExecution(t, nil, nil)
 	for _, name := range strings.Split("abcdefghijk", "") {
