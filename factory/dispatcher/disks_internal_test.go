@@ -93,7 +93,6 @@ func TestADevVMGetsTheFreeDataDiskOfItsKeyThatWasUsedLast(t *testing.T) {
 		{"data-other-project", func(d *dataDiskRow) { d.project = "43" }},
 		{"data-other-branch", func(d *dataDiskRow) { d.branch = "dev" }},
 		{"data-other-region", func(d *dataDiskRow) { d.kind = "dev-us-west1" }},
-		{"data-with-a-vm", func(d *dataDiskRow) { d.vm = "env-r9" }},
 		{"data-no-vm-used-it", func(d *dataDiskRow) { d.neverAttached = true }},
 		{"data-at-its-keep-time", func(d *dataDiskRow) { d.lastUsed = at.Add(-DefaultEnvironmentDiskKeep) }},
 	} {
@@ -102,12 +101,6 @@ func TestADevVMGetsTheFreeDataDiskOfItsKeyThatWasUsedLast(t *testing.T) {
 		d.change(&row)
 		insertDataDisk(t, s, row)
 	}
-	insertDevRun(t, s, devRun{id: "r9", person: ana.id, project: "42", branch: "main",
-		state: dispatcherapi.StateTakenOver, created: at})
-	if _, err := s.db.Exec(`UPDATE vms SET data_disk = 'data-with-a-vm' WHERE name = 'env-r9'`); err != nil {
-		t.Fatal(err)
-	}
-
 	if got := choose(t, s, "env-r1", at); got != "data-want" {
 		t.Fatalf("the data disk of env-r1 is %s, want data-want: the free disk of its person, Project, branch and "+
 			"region that was used last", got)
@@ -581,9 +574,73 @@ func TestOnlyTheDataDiskThatTheNextDevEnvironmentGetsIsTheNextOne(t *testing.T) 
 	if got := runWithDisk(t, s, "r3", t3).DataDisk; got == nil || got.Name != "data-r2" {
 		t.Errorf("the data disk of r3 is %+v, want data-r2", got)
 	}
-	if r1, r2 := next("r1"), next("r2"); !r1 || r2 {
-		t.Errorf("while r3 has data-r2, next of data-r1 is %v and of data-r2 is %v, want only data-r1: a second "+
-			"dev environment at the same time gets the free disk", r1, r2)
+	if r1, r2 := next("r1"), next("r2"); r1 || r2 {
+		t.Errorf("while r3 has data-r2, next of data-r1 is %v and of data-r2 is %v, want neither: a second dev "+
+			"environment at the same time gets a new disk, not the older free data-r1", r1, r2)
+	}
+}
+
+func TestASecondDevEnvironmentAtTheSameTimeGetsANewDataDiskAndNotAnOlderFreeOne(t *testing.T) {
+	t1 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	t2, t3 := t1.Add(24*time.Hour), t1.Add(48*time.Hour)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	start := func(id string, at time.Time) string {
+		t.Helper()
+		insertDevRun(t, s, devRun{id: id, person: ana.id, project: "42", branch: "main",
+			state: dispatcherapi.StateQueued, created: at})
+		disk := choose(t, s, "env-"+id, at)
+		if err := s.recordVMCommand(vmCommand{op: vmCreate, run: id, vm: "env-" + id}, nil, at); err != nil {
+			t.Fatal(err)
+		}
+		return disk
+	}
+	stop := func(id string, at time.Time) {
+		t.Helper()
+		if _, err := s.db.Exec(`UPDATE runs SET state = 'stopped' WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.recordVMCommand(vmCommand{op: vmDelete, run: id, vm: "env-" + id}, nil, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Day 1: r1 and r2 at the same time get data-r1 and data-r2. Day 2: r3
+	// gets data-r2, the disk used last.
+	start("r1", t1)
+	start("r2", t1.Add(time.Minute))
+	stop("r1", t1.Add(time.Hour))
+	stop("r2", t1.Add(2*time.Hour))
+	if got := start("r3", t2); got != "data-r2" {
+		t.Fatalf("r3 gets %s, want data-r2, the disk used last", got)
+	}
+	stop("r3", t2.Add(time.Hour))
+	// Day 3: r4 gets data-r2. r5, at the same time as r4, gets a new disk.
+	if got := start("r4", t3); got != "data-r2" {
+		t.Fatalf("r4 gets %s, want data-r2, the disk used last", got)
+	}
+	if d := runWithDisk(t, s, "r1", t3).DataDisk; d == nil || d.Next {
+		t.Errorf("while r4 has data-r2, the data disk of r1 is %+v, want data-r1, not the next one", d)
+	}
+	if got := start("r5", t3.Add(time.Minute)); got != "data-r5" {
+		t.Errorf("r5, at the same time as r4, gets %s, want the new disk data-r5: data-r1 has the checkout of "+
+			"two days ago", got)
+	}
+}
+
+func TestAStartRightAfterAStopWaitsForTheStoppedDiskWhileAnotherDevEnvironmentRuns(t *testing.T) {
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	endableDevRun(t, s, "r1", at)
+	endableDevRun(t, s, "r2", at.Add(time.Minute))
+	if _, err := s.db.Exec(`UPDATE runs SET state = ? WHERE id = 'r1'`, dispatcherapi.StateStopped); err != nil {
+		t.Fatal(err)
+	}
+	stopped := at.Add(time.Hour)
+	insertDevRun(t, s, devRun{id: "r3", person: ana.id, project: "42", branch: "main",
+		state: dispatcherapi.StateQueued, created: stopped})
+	const wait = "waiting for the end of r1, which has the data disk data-r1; " + freshStartHint
+	if disk, err := s.chooseDataDisk("env-r3", stopped); err == nil || err.Error() != wait {
+		t.Errorf("the data disk of env-r3 is %q (%v), want the wait %q: r1 and r2 both used their disks until now, "+
+			"and the disk of r1 comes free", disk, err, wait)
 	}
 }
 

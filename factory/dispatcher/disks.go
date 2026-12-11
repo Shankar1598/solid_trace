@@ -99,24 +99,31 @@ type rowQuerier interface {
 }
 
 // nextDataDisk is the data disk that the next dev environment of the key of
-// runID gets: the disk of the key that was used last. A free disk was used
-// last at the delete of its last VM, and a disk that a Run which ended still
-// has at the end of that Run. When that Run still has the disk, holder is the
-// Run, and the next dev environment waits for it. A disk that an active Run
-// has goes to no other dev environment.
+// runID gets: the disk of the key that was used last, and no other. A free
+// disk was used last at the delete of its last VM, a disk that a Run which
+// ended still has at the end of that Run, and a disk that an active Run has
+// now. When an active Run has that disk, the next dev environment gets a new
+// disk, and disk is empty. When a Run which ended has it, holder is that
+// Run, and the next dev environment waits for it. At the same time of use, a
+// disk that a Run which ended has comes first, then a free disk.
 func nextDataDisk(ctx context.Context, q rowQuerier, runID string, at time.Time, keep time.Duration) (disk,
 	holder string, err error) {
-	err = q.QueryRowContext(ctx, `SELECT d.name, COALESCE(h.id, '') FROM runs me
-		JOIN disks d ON `+sameEnvironmentKey("d", "me")+` AND d.machine_kind = me.machine_kind
-		LEFT JOIN runs h ON h.id = `+diskHolder("d")+`
-		WHERE me.id = ? AND d.deleted_at IS NULL AND d.attached_at IS NOT NULL
-			AND CASE WHEN h.id IS NULL THEN d.last_used_at > ? ELSE h.state IN `+inList(len(endedStates))+` END
-		ORDER BY CASE WHEN h.id IS NULL THEN d.last_used_at ELSE MAX(h.created_at,
-			COALESCE((SELECT MAX(COALESCE(e.ended_at, ?)) FROM executions e WHERE e.run_id = h.id), 0)) END DESC,
-			h.id IS NOT NULL DESC, d.name DESC LIMIT 1`,
-		slices.Concat([]any{runID, at.Add(-keep).UnixMicro()}, anys(endedStates), []any{at.UnixMicro()})...).
-		Scan(&disk, &holder)
-	if errors.Is(err, sql.ErrNoRows) {
+	var active bool
+	err = q.QueryRowContext(ctx, `SELECT name, COALESCE(holder, ''), holder IS NOT NULL AND NOT ended FROM (
+			SELECT d.name, d.attached_at, d.last_used_at, h.id AS holder, h.state IN `+inList(len(endedStates))+` AS ended,
+				MAX(h.created_at, COALESCE((SELECT MAX(COALESCE(e.ended_at, ?)) FROM executions e WHERE e.run_id = h.id),
+					0)) AS end_at
+			FROM runs me
+			JOIN disks d ON `+sameEnvironmentKey("d", "me")+` AND d.machine_kind = me.machine_kind
+			LEFT JOIN runs h ON h.id = `+diskHolder("d")+`
+			WHERE me.id = ? AND d.deleted_at IS NULL)
+		WHERE CASE WHEN holder IS NULL THEN attached_at IS NOT NULL AND last_used_at > ?
+			WHEN ended THEN attached_at IS NOT NULL ELSE 1 END
+		ORDER BY CASE WHEN holder IS NULL THEN last_used_at WHEN ended THEN end_at ELSE ? END DESC,
+			CASE WHEN holder IS NULL THEN 1 WHEN ended THEN 2 ELSE 0 END DESC, name DESC LIMIT 1`,
+		slices.Concat(anys(endedStates), []any{at.UnixMicro(), runID, at.Add(-keep).UnixMicro(), at.UnixMicro()})...).
+		Scan(&disk, &holder, &active)
+	if errors.Is(err, sql.ErrNoRows) || active {
 		return "", "", nil
 	}
 	return disk, holder, err
