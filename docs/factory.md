@@ -30,7 +30,7 @@ The reference configuration is in [`factory/reference/`](../factory/reference/RE
 ## Rules
 
 - **No agent runs on the SolidTrace VM.** Agents use much CPU and memory. They must not slow the ingest of Logs. Never run a Nomad client there. The Dispatcher, the Nomad server and Squid go on a server VM of their own: an e2-small is enough. You can put them on the SolidTrace VM, beside Console, but then each download of an agent goes through that VM ([ADR 0019](adr/0019-agents-run-on-nomad-and-the-factory-is-a-separable-module.md)). They use about 1 GB of memory there. That VM then holds the agents' secrets, and its Nomad server can run code on each agent VM.
-- **The factory is off unless you turn it on.** The files of a SolidTrace install (`deploy/`) have no part of the factory. A SolidTrace install with no Dispatcher URL (Settings → Instance) shows no part of the factory in Console: no Factory section, no Stop button and no Factory Integration provider. The Dispatcher itself refuses to start with no configuration.
+- **The factory is off unless you turn it on.** The files of a SolidTrace install (`deploy/`) have no part of the factory. An Organization with no Dispatcher URL (Settings → Instance) sees no part of the factory in Console: no Factory section, no Stop button and no Factory Integration provider. The Dispatcher itself refuses to start with no configuration.
 - **The Dispatcher's API is never public.** It listens only on the private address that you give. Only the webhook listener is public, and it serves only `POST /webhooks/<kind>/<id>`.
 - **One Run works on one VM.** The job of an Execution takes all the memory of the VM.
 
@@ -83,7 +83,7 @@ The VMs that you make from the image use `--service-account=factory-agent@PROJEC
 
 ## From an empty server VM to a first Run
 
-You need: an Organization with Agent sessions turned on ([Agent sessions](agent-sessions.md)), where you are an Admin; an Instance admin for step 6; a Bitbucket Cloud repository and a token for it (an access token, or the Atlassian API token of an account: see step 10); and a Claude subscription account for each account of the pool.
+You need: an Organization with Agent sessions turned on ([Agent sessions](agent-sessions.md)), where you are an Admin; an Instance admin for step 7; a Bitbucket Cloud or GitHub repository and a token for it (see step 10); and a Claude subscription account for each account of the pool.
 
 ### 1. Make the VMs and the network
 
@@ -149,7 +149,7 @@ An Admin of the Organization opens **Settings → API tokens & MCP**, and makes 
 
 ### 7. Turn on the factory in Console
 
-An Instance admin opens **Settings → Instance**, and sets **Dispatcher URL** to the private URL that Console's server uses (here `http://10.100.0.3:7600`). Set **Dispatcher public webhook URL** (optional) to the public name of step 4. From now on, Console shows the Factory section of each Project, the Runs page, the Stop button and the Factory Integration provider. Clear the Dispatcher URL to turn them off again.
+An Instance admin opens **Settings → Instance**. Under **Factory Dispatchers**, in the row of the Organization that this Dispatcher serves, set **Dispatcher URL** to the private URL that Console's server uses (here `http://10.100.0.3:7600`). Set **Dispatcher public webhook URL** (optional) to the public name of step 4. From now on, Console shows that Organization the Factory section of each Project, the Runs page, the Stop button and the Factory Integration provider. Clear the Dispatcher URL to turn them off again. A Dispatcher serves one Organization: give each Organization that uses the factory its own Dispatcher, and its own row. The Instance admin need not be a member of the Organization: the row shows the Dispatcher's status also then.
 
 ### 8. Add the subscription accounts
 
@@ -203,6 +203,25 @@ A connection holds one of two kinds of token:
    Use it when the repository has submodules that are other repositories of the workspace, and the workspace has no Premium plan (so it has no workspace or project access token). The token reads each repository that the account can read, and the agent of each task Run can read the token: an agent that a prompt tricks can use it on each of those repositories, also in other workspaces. So give the account access only to the repositories that the factory needs. Make it in the account's Atlassian settings, as an API token with scopes for the app Bitbucket: `read:repository:bitbucket`, `write:repository:bitbucket`, `read:pullrequest:bitbucket` and `write:pullrequest:bitbucket`. The PRs and the comments of the factory then show that account as their author. The comments of that account on a Run's PR continue the Run, as the comments of each other person do. A comment that the agent of a Run posts with the token is also that account's comment: it can continue the Run, and Console shows that person as its sender. So an agent that a prompt tricks can continue its own Run again and again, with no person in the loop. To stop it, stop the Run, and use a dedicated account for the factory if the team has one. An API token has an expiry date of at most one year. Write down the date, and set a new token before it.
 
 A save replaces the token and the email together: a save with no `--email` makes the token an access token again. `solidtrace connections list` shows the email of each connection that holds an API token.
+
+A repository on GitHub (`github.com/owner/name`) needs a connection of the kind `github`:
+
+```sh
+solidtrace connections set github-main --kind github < github-token-file
+solidtrace projects set my-project --repository github.com/owner/name --connection github-main
+```
+
+The token is a fine-grained personal access token (Settings → Developer settings → Fine-grained tokens). When an organization owns the repository, make the token on a dedicated account for the factory, and give that account the Write role on the repository, not Maintain or Admin. A fine-grained token cannot reach a repository that another user owns. So when a user owns the repository, the owner makes the token, and the token acts as the owner. It is better to move such a repository into an organization. As its resource owner, choose the owner of the repository: a user or an organization. Give it access to only that one repository, with these permissions: Contents (read and write), Pull requests (read and write) and Metadata (read). An organization can make a token wait for the approval of an organization owner before the token works: get that approval before you set the token. The connection takes no `--email`. The PRs of the factory show the token's owner as their author. A fine-grained token has an expiry date: write it down, and set a new token before it. The agent of each task Run can read the token, so give it access to no other repository.
+
+With Contents (read and write), the token can also push to the default branch, merge a PR and publish a release. An agent that a prompt injection controls can then change `.solidtrace/factory.toml` on the default branch, for example to add a host or an MCP server for the next Run, or publish a release that a release workflow builds. So add repository rulesets, and do not let the token's account bypass them:
+
+- On the default branch: require a PR before each merge, with one approval. Turn on "Dismiss stale pull request approvals when new commits are pushed" and "Require approval of the most recent reviewable push", so that a push of the agent after an approval needs a new approval of a person. Block force pushes.
+- On the tags of your releases (for example `v*`): restrict creations, updates and deletions. Only the people who release can bypass this ruleset. When the token acts as the owner, give this ruleset no bypass, and turn it off only while a person releases.
+- In the repository's settings, turn on immutable releases, so that nobody can change the assets of a published release.
+
+With these permissions, a Run cannot push a change to `.github/workflows`: GitHub refuses the push of the Run's branch, and gives the reason in the error. To let Runs change workflows, an Admin also gives the token the Workflows permission (read and write). This is a choice, and the default is no: with that permission, a commit of an agent can change the CI of the repository, such as what it runs and with which secrets. With no Workflows permission, a person pushes each change to the workflows.
+
+The kind of the connection must be the forge of the repository: the Dispatcher refuses a GitHub repository with a Bitbucket connection, and the reverse. A comment on a GitHub PR does not continue a Run, because the factory has no GitHub webhooks yet: start Runs from the CLI, MCP or Console. Dev environments work only on Bitbucket Cloud repositories, because they clone with the person's Personal Bitbucket token. The Dispatcher refuses the start of a dev environment of a GitHub repository.
 
 The first Dispatcher verb needs `--dispatcher`. Later verbs use the same URL. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks, more hosts or [MCP servers](#mcp-servers-in-runs) ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
 
@@ -382,7 +401,7 @@ gcloud compute instance-groups managed create factory-agents-standard \
 
 The `min` and `max` of the policy file of each kind are the minimum and the maximum number of VMs of that kind. Change them, and restart the Autoscaler (`docker compose restart autoscaler`).
 
-- A minimum of 1 keeps one VM ready, so that the first Run does not wait for a VM to start (about two minutes). A minimum of 0 costs nothing when idle, and the first Run waits.
+- The minimum must be 1 or more with the reference policies. They read the memory of the pool's VMs, so a pool with no VM stays at no VM, and its Runs wait for ever. A start from no VM needs a metric that does not come from the VMs. A minimum of 1 also keeps one VM ready, so that the first Run does not wait for a VM to start (about two minutes).
 - Runs over the maximum wait in the queue, and give the warning Log after 10 minutes. If you see the warning often, raise the maximum.
 - Keep the maximum under what your Google Cloud quota allows.
 
@@ -469,6 +488,353 @@ gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
 
 `gcloud` does not exit 0 for a disk or an instance that is already there, or for one that is not there: wrap it so that these exit 0, and so that a create waits for the VM and does not move a disk that a VM used.
 
+## Two Organizations on one server VM
+
+One server VM can run the factories of two Organizations. A Dispatcher serves one Organization only, so each Organization gets its own Dispatcher, Nomad namespace, node pool, Squid port, allowlist, agent VM tag and agent VMs. The two factories share the Nomad server, the Squid process and the Nomad Autoscaler.
+
+These steps add a second Organization to a server VM whose first factory works. The first factory changes in three places: the scope of its Nomad token (step 1), its Squid rule (step 2) and the Autoscaler's Nomad policy (step 7). Do the steps in this order. Do the checks after steps 1 and 2: a mistake there stops the Runs of the first Organization.
+
+| Part | The first Organization | The second Organization |
+|---|---|---|
+| The Dispatcher | `/opt/solid-trace-factory`, port 7600 | `/opt/solid-trace-factory-<second-org>`, port 7610 |
+| The Nomad namespace | `default` | `<second-org>` |
+| The node pools | Its machine kinds | `<second-org>-large` |
+| The Squid port | 3128 | 3129 |
+| The allowlist | `/etc/squid/factory/allowlist.txt` | `/etc/squid/factory-<second-org>/allowlist.txt` |
+| The agent VM tag | `factory-agent` | `factory-agent-<second-org>` |
+
+The placeholders are:
+
+- `<second-org>`: a short name that you choose for the second factory, such as the slug of the Organization.
+- `<first-pool>`: a node pool of the first Organization, such as `standard`.
+- `<server-ip>`: the address of the first Dispatcher's `DISPATCHER_LISTEN`. It is the server VM's private address.
+- `<server-tailnet-ip>`: the host of the first Organization's Dispatcher URL in Settings → Instance. Console's VM and the engineers reach the server VM at this address. It can be the same as `<server-ip>`.
+
+The first Dispatcher stays in the namespace `default`. A move to a new namespace changes its configuration and its running jobs, and it adds no separation.
+
+You need: an Admin of the second Organization, with Agent sessions turned on; an Instance admin for step 9; and Console and the first Dispatcher on a release that has a Dispatcher URL for each Organization in Settings → Instance (see [Operate](#operate) for the upgrade). The second Dispatcher uses the same release.
+
+### What the namespace separates
+
+The namespace separates the jobs of the two Dispatchers:
+
+- Job IDs are unique inside a namespace only. The two Dispatchers can use the same job names.
+- Each Dispatcher watches the allocations of its own namespace only.
+- A Dispatcher refuses the workload identity of a wrapper from the other namespace. So the wrapper of a Run of one Organization cannot get the secrets of a Run of the other Organization.
+- Each Dispatcher sees each Nomad node. When a node goes down, a Dispatcher marks only its own Executions as lost.
+
+The namespace does not separate the machines. Nodes belong to the cluster, and the node pool separates the machines. A Dispatcher sends jobs only to the kinds of its `DISPATCHER_MACHINE_KINDS`, and a Factory file that names another kind fails. Nomad Community 2.0.5 accepts a job in one namespace that names a node pool of the other Organization (a test on a Nomad dev agent). Then the Dispatcher's machine kinds are the only guard. That is acceptable, because the Nomad tokens stay on the server VM, and root on that VM already controls both factories. Item 4 of step 1 tests your own Nomad server.
+
+### 1. Nomad
+
+Run these commands on the server VM with the management token.
+
+1. Make the namespace and the node pool. A file `<second-org>-large.pool.hcl` has `node_pool "<second-org>-large" { description = "The machine kind of the second Organization" }`:
+
+   ```sh
+   nomad namespace apply -description "The second Organization" <second-org>
+   nomad node pool apply <second-org>-large.pool.hcl
+   ```
+
+2. Make the second Dispatcher's token. Copy [`nomad/dispatcher-policy.hcl`](../factory/reference/nomad/dispatcher-policy.hcl) to `dispatcher-<second-org>-policy.hcl`, and change `namespace "default"` to `namespace "<second-org>"`. Then run:
+
+   ```sh
+   nomad acl policy apply factory-dispatcher-<second-org> dispatcher-<second-org>-policy.hcl
+   nomad acl token create -name factory-dispatcher-<second-org> -policy factory-dispatcher-<second-org> -type client
+   ```
+
+3. Check the first Dispatcher's token:
+
+   ```sh
+   NOMAD_TOKEN=<the first Dispatcher's DISPATCHER_NOMAD_TOKEN> nomad acl token self
+   nomad acl policy info factory-dispatcher
+   ```
+
+   The token must have the type `client`, and its policies must name the namespace `default` only. A `management` token, or a policy with `namespace "*"`, lets the first Dispatcher stop the jobs of the second. In that case, do these steps:
+
+   1. Make a new token with the reference policy (step 2 of the install).
+   2. Set it as `DISPATCHER_NOMAD_TOKEN` in `/etc/solid-trace-factory/dispatcher.env`.
+   3. In `/opt/solid-trace-factory`, run `SOLIDTRACE_VERSION=<the first Dispatcher's release> docker compose up -d --force-recreate dispatcher`. Without the release, Compose uses `latest`, and the first Dispatcher can move to a release that its agent VM image does not have.
+   4. Start a Run of the first Organization, and check that it runs.
+   5. Check that no other service uses the old token, for example the Autoscaler in `/etc/solid-trace-factory/autoscaler.env`. This shows the accessor id of the Nomad token of each env file, and does not show the tokens:
+
+      ```sh
+      (
+        for f in $(sudo find /etc/solid-trace-factory -name '*.env'); do
+          for name in NOMAD_TOKEN DISPATCHER_NOMAD_TOKEN; do
+            token=$(sudo sed -n "s/^$name=//p" "$f")
+            [ -z "$token" ] || echo "$f $name $(NOMAD_TOKEN="$token" nomad acl token self | grep 'Accessor ID')"
+          done
+        done
+      )
+      ```
+
+      If a line shows the accessor id of the old token (the `nomad acl token self` at the start of this item shows it), give that service a new token first. For the Autoscaler, make a token as in step 1 of [Set up the Autoscaler](#set-up-the-autoscaler), set it as `NOMAD_TOKEN` in its env file, and run `docker compose up -d --force-recreate autoscaler` in its directory.
+   6. Delete the old token with `nomad acl token delete <accessor id>`. Never delete the management token of `nomad acl bootstrap`.
+
+4. Test the node pools. Put this job in a file `pool-test.nomad.hcl`. No node has the name of its constraint, so Nomad runs nothing:
+
+   ```hcl
+   job "pool-test" {
+     namespace = "<second-org>"
+     type      = "batch"
+     node_pool = "<first-pool>"
+
+     constraint {
+       attribute = "${node.unique.name}"
+       value     = "no-such-node"
+     }
+
+     group "test" {
+       task "test" {
+         driver = "raw_exec"
+         config {
+           command = "/bin/true"
+         }
+         resources {
+           cpu    = 10
+           memory = 16
+         }
+       }
+     }
+   }
+   ```
+
+   Submit it with the token of item 2, and then remove it:
+
+   ```sh
+   NOMAD_TOKEN=<the token of item 2> nomad job run -detach pool-test.nomad.hcl
+   NOMAD_TOKEN=<the token of item 2> nomad job stop -purge -namespace <second-org> pool-test
+   ```
+
+   Write down the Nomad version and whether Nomad refused the job. If Nomad accepts it, the Dispatcher's machine kinds are the only guard (see "What the namespace separates").
+
+### 2. Squid
+
+Squid gets a second port, and each port allows only the hosts of its own allowlist. A mistake in this step stops the Runs of the first Organization.
+
+1. Make the second allowlist from the reference allowlist, not from the first Organization's edited list. The reference list has `.github.com`, which covers `api.github.com`:
+
+   ```sh
+   install -d -o 10001 -g 10001 -m 755 /etc/squid/factory-<second-org>
+   install -d -m 755 /etc/solid-trace-factory/<second-org>
+   cp factory/reference/squid/allowlist.txt /etc/solid-trace-factory/<second-org>/default-allowlist.txt
+   cp factory/reference/squid/allowlist.txt /etc/squid/factory-<second-org>/allowlist.txt
+   chown 10001:10001 /etc/squid/factory-<second-org>/allowlist.txt
+   ```
+
+2. Edit `/etc/squid/squid.conf`. Change the line `http_port 3128` to these two lines:
+
+   ```
+   http_port 3128 name=first
+   http_port 3129 name=second
+   ```
+
+   Add these three lines after the line `acl allowlist dstdomain ...`:
+
+   ```
+   acl in_first myportname first
+   acl in_second myportname second
+   acl second_allowlist dstdomain -n "/etc/squid/factory-<second-org>/allowlist.txt"
+   ```
+
+   Change the line `http_access allow agent_net allowlist` to the two lines below. Without this change, a request on port 3129 matches the first Organization's allowlist.
+
+   ```
+   http_access allow agent_net in_first allowlist
+   http_access allow agent_net in_second second_allowlist
+   ```
+
+   Keep the `solidtrace_*` lines: the agent VMs of both Organizations upload to the same SolidTrace ingest. If the second Organization's agent VMs are in another subnet, add the line `acl agent_net src <their subnet>`.
+
+3. Check the file, and then load it. Do not restart Squid: a restart drops the open connections of the first Organization's Runs, and a reconfigure keeps them.
+
+   ```sh
+   squid -k parse
+   squid -k reconfigure
+   ```
+
+4. Make Squid reload when the second allowlist changes. Put this file at `/etc/systemd/system/squid-allowlist-<second-org>.path`. It starts the reload service of the install, `squid-allowlist.service`:
+
+   ```ini
+   [Unit]
+   Description=Watch the Squid allowlist of the second Organization
+
+   [Path]
+   PathChanged=/etc/squid/factory-<second-org>/allowlist.txt
+   Unit=squid-allowlist.service
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   Then run `systemctl daemon-reload` and `systemctl enable --now squid-allowlist-<second-org>.path`.
+
+5. Start a Run of the first Organization, and check that it gets to its hosts. Each request that Squid refuses is a `TCP_DENIED` line in `/var/log/squid/access.log`.
+
+### 3. The second Dispatcher
+
+The second Dispatcher is a Compose project of its own. So a `docker compose` command in the directory of one Dispatcher never changes the other Dispatcher.
+
+1. An Admin of the second Organization makes **The Dispatcher's token** ([step 5 of the install](#5-make-the-dispatchers-token-in-solidtrace)).
+2. Copy [`docker-compose.yml`](../factory/reference/docker-compose.yml) to `/opt/solid-trace-factory-<second-org>/docker-compose.yml`, and change these four lines:
+
+   ```yaml
+   name: solid-trace-factory-<second-org>
+       env_file: /etc/solid-trace-factory/<second-org>/dispatcher.env
+         - /etc/squid/factory-<second-org>:/etc/squid/factory-<second-org>
+         - /etc/solid-trace-factory/<second-org>/default-allowlist.txt:/etc/solid-trace-factory/<second-org>/default-allowlist.txt:ro
+   ```
+
+   The project name gives the second Dispatcher its own data volume, `solid-trace-factory-<second-org>_dispatcher-data`. The container mounts only the directory of the second allowlist, so it cannot write the first allowlist. The directory is next to `/etc/squid/factory`, not in it, so the first Dispatcher cannot write the second allowlist.
+3. Copy [`dispatcher.env.example`](../factory/reference/dispatcher.env.example) to `/etc/solid-trace-factory/<second-org>/dispatcher.env`, with mode 600, and set these values:
+
+   ```sh
+   DISPATCHER_SOLIDTRACE_URL=<the same as the first Dispatcher>
+   DISPATCHER_SOLIDTRACE_INGEST_URL=<the same as the first Dispatcher>
+   DISPATCHER_SOLIDTRACE_TOKEN=<the token of item 1>
+   DISPATCHER_ENCRYPTION_KEY=<a new key, from openssl rand -base64 32>
+   DISPATCHER_LISTEN=<server-ip>:7610
+   DISPATCHER_WRAPPER_URL=http://<server-ip>:7610
+   DISPATCHER_NOMAD_ADDR=<the same as the first Dispatcher>
+   DISPATCHER_NOMAD_TOKEN=<the token of step 1, item 2>
+   DISPATCHER_NOMAD_NAMESPACE=<second-org>
+   DISPATCHER_MACHINE_KINDS=<second-org>-large=<memory in MB>
+   DISPATCHER_SQUID_ALLOWLIST=/etc/squid/factory-<second-org>/allowlist.txt
+   DISPATCHER_DEFAULT_ALLOWLIST=/etc/solid-trace-factory/<second-org>/default-allowlist.txt
+   DISPATCHER_SQUID_RELOAD=true
+   ```
+
+   Delete the lines `DISPATCHER_WEBHOOK_LISTEN` and `DISPATCHER_WEBHOOK_URL`. The first Dispatcher's webhook listener uses port 7601, so 7601 is not free. This guide gives the second Dispatcher no webhooks and no environment kind. Keep a copy of the new encryption key away from the VM.
+4. Start the second Dispatcher with the release of the first Dispatcher:
+
+   ```sh
+   cd /opt/solid-trace-factory-<second-org>
+   SOLIDTRACE_VERSION=<the first Dispatcher's release> docker compose up -d
+   docker compose logs dispatcher
+   curl http://<server-ip>:7610/api/v1/status
+   ```
+
+   The log shows "the Dispatcher serves the private listener" with `<server-ip>:7610`.
+
+### 4. The firewall
+
+Give the second Organization's agent VMs the tag `factory-agent-<second-org>`. Do not give them the tag `factory-agent`: that tag reaches the ports 3128 and 7600. The rules are the rules of [The network](#the-network), with the ports of the second Organization:
+
+```sh
+gcloud compute firewall-rules create factory-agent-<second-org>-egress-allow --network=factory --direction=EGRESS \
+  --priority=1000 --action=ALLOW --rules=tcp:3129,tcp:4647,tcp:7610 \
+  --destination-ranges=<server-ip>/32 --target-tags=factory-agent-<second-org>
+gcloud compute firewall-rules create factory-agent-<second-org>-egress-deny --network=factory --direction=EGRESS \
+  --priority=2000 --action=DENY --rules=all --destination-ranges=0.0.0.0/0 --target-tags=factory-agent-<second-org>
+gcloud compute firewall-rules create factory-agent-<second-org>-ssh-iap --network=factory --direction=INGRESS \
+  --priority=1000 --action=ALLOW --rules=tcp:22 --source-ranges=35.235.240.0/20 --target-tags=factory-agent-<second-org>
+gcloud compute firewall-rules create factory-server-from-agents-<second-org> --network=factory --direction=INGRESS \
+  --priority=1000 --action=ALLOW --rules=tcp:3129,tcp:4647,tcp:7610 \
+  --source-tags=factory-agent-<second-org> --target-tags=factory-server
+```
+
+### 5. Console's VM and the engineers' machines
+
+Console's server and each engineer's machine reach the second Dispatcher at `http://<server-tailnet-ip>:7610`. Allow port 7610 at each place where you allow 7600: in your VPN or tailnet rules, and in the cloud firewall. `--rules` replaces the whole list of ports of the rule. So first read the list with `gcloud compute firewall-rules describe factory-server-from-solidtrace`, and keep each port that it has. With the rules of [The network](#the-network), run:
+
+```sh
+gcloud compute firewall-rules update factory-server-from-solidtrace --rules=tcp:7600,tcp:7610
+```
+
+From Console's VM, check the API: `curl http://<server-tailnet-ip>:7610/api/v1/status`.
+
+### 6. The agent VM image
+
+Bake the image with the same recipe as the first image ([step 9 of the install](#9-bake-the-agent-vm-image-and-start-the-agent-vms)), with the second Squid port:
+
+```sh
+FACTORY_PROXY_URL=http://<server-ip>:3129 FACTORY_DISPATCHER_HOST=<server-ip> \
+FACTORY_BIN_DIR=/tmp/factory-bin ./agent-vm.sh
+```
+
+Your image pipeline installs Docker and Nomad, as for the first image. It also installs the tools of the second Organization's repository, so that a Run does not download them through Squid. For example, the SolidTrace repository needs mise with the tools of its `mise.toml` (Ruby, Bun, Go and Rust), the Docker images that `bin/dev` starts (ClickHouse and MinIO), and Chromium for the Playwright flows.
+
+### 7. The instance template, the MIG and the Autoscaler
+
+1. Make a template and a MIG as in [The instance template](#the-instance-template), with the tag of step 4 and the image of step 6. This example makes Spot VMs of the type `e2-standard-8` (8 vCPU and 32 GB). Check the size with the first Runs.
+
+   ```sh
+   gcloud compute instance-templates create factory-agent-<second-org>-large-spot \
+     --machine-type=e2-standard-8 --image=factory-agent-<second-org>-image --image-project=PROJECT \
+     --network=factory --subnet=factory --no-address --tags=factory-agent-<second-org> \
+     --service-account=factory-agent@PROJECT.iam.gserviceaccount.com --no-scopes \
+     --provisioning-model=SPOT --instance-termination-action=DELETE --preemption-notice-duration=120s
+   gcloud compute instance-groups managed create factory-agents-<second-org>-large \
+     --template=factory-agent-<second-org>-large-spot --size=0 --zone=europe-west1-b
+   ```
+
+   Each VM has [`nomad/client.hcl`](../factory/reference/nomad/client.hcl) at `/etc/nomad.d/client.hcl`, with `node_pool = "<second-org>-large"`, and an introduction token, as in step 9 of the install.
+2. Copy [`autoscaler/policies/standard.hcl`](../factory/reference/autoscaler/policies/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `project` to your project, `zone` to the zone of the MIG, `min` to 1 and `max` to 2. Do not set `min` to 0: the policy reads the memory of the pool's VMs, so it cannot start the first VM, and the Runs wait for ever.
+3. Let the Autoscaler read the jobs of the new namespace. Do not apply the repository's [`nomad/autoscaler-policy.hcl`](../factory/reference/nomad/autoscaler-policy.hcl) over the deployed policy, because the deployed rules can have changes that the file does not have. Write the deployed rules (the lines after `Rules` in the output of `nomad acl policy info`) to a file, and look at it:
+
+   ```sh
+   nomad acl policy info -no-color factory-autoscaler | sed '1,/^Rules$/d' > autoscaler-policy.hcl
+   ```
+
+   Add this block to the file:
+
+   ```hcl
+   namespace "<second-org>" {
+     capabilities = ["list-jobs", "read-job"]
+   }
+   ```
+
+   Apply the policy again, and restart the Autoscaler in its directory. The Autoscaler's token keeps the policy's name, so it gets the change:
+
+   ```sh
+   nomad acl policy apply factory-autoscaler autoscaler-policy.hcl
+   docker compose restart autoscaler
+   ```
+
+4. If you gave the server VM's service account its rights on each group, and not on the project, give it the same rights on the new group.
+
+### 8. The Claude accounts
+
+The second Dispatcher can use the same Claude subscription accounts as the first. For each account, make a new token with `claude setup-token`. Do not copy the first Dispatcher's token: with a token for each Dispatcher, you can revoke the token of one Dispatcher, and the other Dispatcher keeps working.
+
+```sh
+cd /opt/solid-trace-factory-<second-org>
+docker compose exec dispatcher dispatcher accounts add alice@example.com    # paste the new token, then press Enter
+```
+
+Each Dispatcher keeps its own list of accounts and its own count of live Executions. So shared accounts have these risks:
+
+- A Dispatcher picks the account with the fewest of its own live Executions. It does not see the Executions of the other Dispatcher, so it can put a Run on an account that the other Dispatcher already uses.
+- A Dispatcher knows that an account is at its usage limit only after one of its own Executions hits the limit. So after a Run of the first Organization hits a limit, the next Run of the second Organization on that account hits it too. Then `DISPATCHER_AT_ACCOUNT_LIMIT` applies as usual.
+- The Runs of the two Organizations use the same usage limits. So the Runs of the first Organization can get to a limit sooner.
+
+With accounts of its own, the second Organization has none of these risks.
+
+### 9. Console
+
+An Instance admin opens **Settings → Instance**. Under **Factory Dispatchers**, in the row of the second Organization, set **Dispatcher URL** to `http://<server-tailnet-ip>:7610`. Leave **Dispatcher public webhook URL** empty. The row shows the status of the second Dispatcher.
+
+### 10. The Project
+
+An Admin of the second Organization connects the forge and a Project, as in [step 10 of the install](#10-connect-the-forge-and-a-project). For a GitHub repository, that step tells which token to make, with which permissions, and why a Run cannot change `.github/workflows`. The first verb gives the second Dispatcher's URL:
+
+```sh
+solidtrace connections set github-main --kind github --dispatcher http://<server-tailnet-ip>:7610 < github-token-file
+solidtrace projects set <project> --repository github.com/<owner>/<name> --connection github-main
+```
+
+GitHub accepts the work-in-progress refs `refs/agent-wip/<run>`, so `DISPATCHER_WIP_REFS` needs no change. The CLI keeps the last `--dispatcher` URL. A person in both Organizations gives `--dispatcher` again when they change to the other Organization.
+
+To check the second factory, start a Run of the Project (`solidtrace start --project <project> "..."`). `nomad job status -namespace <second-org>` shows its job.
+
+### Operate two factories
+
+- **Upgrade** each Dispatcher in its own directory, as [Operate](#operate) says. Then bake the agent VM image of that Organization.
+- **Back up** both volumes, `solid-trace-factory_dispatcher-data` and `solid-trace-factory-<second-org>_dispatcher-data`, and both encryption keys.
+- **Stop one factory** with `docker compose stop` in the directory of its Dispatcher.
+- **One VM for both.** An outage of Nomad, Squid or the server VM stops the Runs of both Organizations. Root on the server VM can read the secrets of both factories: the Claude tokens, the forge tokens, and both SQLite files and keys.
+
 ## Operate
 
 - **Upgrade:** set `SOLIDTRACE_VERSION` to the new release. Copy the new release's `factory/reference/environment-vm` to `/etc/solid-trace-factory/environment-vm` (`install -m 755 factory/reference/environment-vm /etc/solid-trace-factory/environment-vm`): the reference `docker-compose.yml` mounts it in the Dispatcher's container, also when you have no environment kind, and Docker makes a directory at a mount path that has no file. Then run `docker compose pull && docker compose up -d`. The Dispatcher changes its database by itself. Bake a new agent VM image with the same release's archives.
@@ -478,7 +844,7 @@ gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
   For the release with [Run Logs](#run-logs), bake the agent VM image again after you upgrade the Dispatcher: the image installs Vector, and the Run Logs of an older wrapper are not sent (a `logs_not_sent` event says why). Add `[logs]` to a Factory file only after the Dispatcher runs that release: an older Dispatcher refuses the unknown key `logs`, and then each Run of that repository fails at its start.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
-- **Turn the factory off:** clear the Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.
+- **Turn the factory off:** clear the Organization's Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.
 - **Logs:** the Dispatcher writes its own events as Logs in the Agent Project (file `dispatcher`), and its process log to `docker compose logs dispatcher`.
 
 ## The settings

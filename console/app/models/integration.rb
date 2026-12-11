@@ -25,8 +25,8 @@ class Integration < ApplicationRecord
   scope :active, -> { where(active: true) }
   scope :by_provider, ->(provider) { where(provider: provider) }
 
-  def self.providers_to_make(settings: InstanceSetting.current)
-    Dispatcher.on?(settings: settings) ? PROVIDERS : PROVIDERS - [ FACTORY ]
+  def self.providers_to_make(organization)
+    Dispatcher.on?(organization) ? PROVIDERS : PROVIDERS - [ FACTORY ]
   end
 
   def factory?

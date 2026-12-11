@@ -223,12 +223,17 @@ func TestAnAdminAddsABitbucketConnectionAndAMemberListsItWithNoToken(t *testing.
 	}
 	for name, save := range map[string]dispatcherapi.SaveConnection{
 		"no token":      {Kind: "bitbucket"},
-		"another kind":  {Kind: "github", Token: "x"},
 		"no kind given": {Token: "x"},
 	} {
 		if a := dana.API("PUT", "/api/v1/connections/other", save); a.Status != http.StatusBadRequest {
 			t.Errorf("%s: %d %s, want 400", name, a.Status, a.Body)
 		}
+	}
+	a = dana.API("PUT", "/api/v1/connections/other", dispatcherapi.SaveConnection{Kind: "gitlab", Token: "x"})
+	var problem dispatcherapi.Problem
+	a.JSON(t, &problem)
+	if want := `the kind of a connection must be bitbucket (Bitbucket Cloud) or github (GitHub) or fake or fakeother or faketracker or linear or notion, not "gitlab"`; a.Status != http.StatusBadRequest || problem.Error != want {
+		t.Errorf("another kind: %d %q, want 400 %q", a.Status, problem.Error, want)
 	}
 	if r := dana.RunCLI("", "", "connections", "set", "empty", "--kind", "bitbucket"); r.Code == 0 {
 		t.Errorf("connections set with no token on stdin: exit 0")
@@ -327,6 +332,95 @@ func TestAProjectCanNameOnlyAConnectionThatTheOrganizationHas(t *testing.T) {
 	ours := mustCLI(t, dana, "projects", "set", "checkout", "--repository", "bitbucket.org/example/shop", "--connection", "ours")
 	if !strings.Contains(ours.Stdout, "ours") {
 		t.Errorf("projects set:\n%s", ours.Stdout)
+	}
+}
+
+func TestAProjectsRepositoryMustBeOnAHostThatTheDispatcherKnows(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("checkout")
+	dana := admin(t, env)
+	r := dana.CLI("projects", "set", "checkout", "--repository", "gitlab.com/example/shop")
+	if r.Code == 0 || !strings.Contains(r.Stderr, "gitlab.com/example/shop") || !strings.Contains(r.Stderr, "(bitbucket.org, github.com)") {
+		t.Errorf("projects set with a repository on an unknown host: exit %d, stderr %q; want the known hosts", r.Code, r.Stderr)
+	}
+}
+
+func TestAProjectsRepositoryIsHostWorkspaceAndNameOnly(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("checkout")
+	a := admin(t, env).API("PUT", "/api/v1/projects/checkout/settings",
+		dispatcherapi.SaveFactorySettings{Repository: "https://bitbucket.org/example/shop/src/main/"})
+	if a.Status != http.StatusBadRequest || !strings.Contains(string(a.Body), "must be host/workspace/name") {
+		t.Errorf("a repository with the path of a page in it: %d %s, want 400", a.Status, a.Body)
+	}
+}
+
+func TestAProjectsConnectionMustBeOfTheKindOfItsRepositorysHost(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("checkout")
+	const token = "ntn_4217750512345678abcdEFGHijklMNOPqrstUVWX"
+	env.Notion.Token(token)
+	dana := admin(t, env)
+	if r := dana.RunCLI("", token+"\n", "connections", "set", "board", "--kind", "notion"); r.Code != 0 {
+		t.Fatalf("connections set: exit %d: %s", r.Code, r.Stderr)
+	}
+
+	a := dana.API("PUT", "/api/v1/projects/checkout/settings",
+		dispatcherapi.SaveFactorySettings{Repository: "bitbucket.org/example/shop", Connection: "board"})
+	if a.Status != http.StatusUnprocessableEntity || !strings.Contains(string(a.Body), `board is of the kind \"notion\"`) {
+		t.Errorf("a Bitbucket repository with a Notion connection: %d %s, want 422", a.Status, a.Body)
+	}
+	if a := dana.API("GET", "/api/v1/projects/checkout/settings", nil); a.Status != http.StatusNotFound {
+		t.Errorf("after the refused save, get: %d %s, want 404", a.Status, a.Body)
+	}
+}
+
+func TestAGitHubConnectionTakesNoEmail(t *testing.T) {
+	env := factorytest.New(t)
+	dana := admin(t, env)
+	r := dana.RunCLI("", "github_pat_secret-for-tests\n", "connections", "set", "github-main", "--kind", "github")
+	if r.Code != 0 || !strings.Contains(r.Stdout, "The github connection github-main is saved") {
+		t.Fatalf("connections set --kind github: exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
+	}
+	var connections dispatcherapi.Connections
+	dana.API("GET", "/api/v1/connections", nil).JSON(t, &connections)
+	if len(connections.Connections) != 1 || connections.Connections[0].Kind != dispatcherapi.ForgeGitHub ||
+		connections.Connections[0].Email != "" || connections.Connections[0].WebhookURL != "" {
+		t.Errorf("the connections are %+v; want one github connection with no email and no webhook URL", connections.Connections)
+	}
+	r = dana.RunCLI("", "github_pat_other\n", "connections", "set", "github-main", "--kind", "github", "--email", "bot@example.com")
+	if r.Code == 0 || !strings.Contains(r.Stderr, "only a bitbucket connection takes an email") {
+		t.Errorf("connections set --kind github --email: exit %d, stderr %q; want the refusal", r.Code, r.Stderr)
+	}
+}
+
+func TestAProjectsForgeConnectionMustBeOfTheForgeOfItsRepository(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("checkout")
+	dana := admin(t, env)
+	for name, kind := range map[string]string{"bitbucket-main": "bitbucket", "github-main": "github"} {
+		if a := dana.API("PUT", "/api/v1/connections/"+name, dispatcherapi.SaveConnection{Kind: kind, Token: "t"}); a.Status != http.StatusOK {
+			t.Fatalf("the %s connection: %d %s", kind, a.Status, a.Body)
+		}
+	}
+	for _, c := range []struct{ repository, connection, want string }{
+		{"github.com/example/shop", "bitbucket-main", "the repository github.com/example/shop needs a github connection, not the bitbucket connection bitbucket-main"},
+		{"bitbucket.org/example/shop", "github-main", "the repository bitbucket.org/example/shop needs a bitbucket connection, not the github connection github-main"},
+	} {
+		r := dana.CLI("projects", "set", "checkout", "--repository", c.repository, "--connection", c.connection)
+		if r.Code == 0 || !strings.Contains(r.Stderr, c.want) {
+			t.Errorf("projects set %s with %s: exit %d, stderr %q; want %q", c.repository, c.connection, r.Code, r.Stderr, c.want)
+		}
+	}
+	if a := dana.API("GET", "/api/v1/projects/checkout/settings", nil); a.Status != http.StatusNotFound {
+		t.Errorf("after the refused saves, get: %d %s, want 404", a.Status, a.Body)
+	}
+
+	mustCLI(t, dana, "projects", "set", "checkout", "--repository", "https://github.com/example/shop.git", "--connection", "github-main")
+	var settings dispatcherapi.FactorySettings
+	dana.API("GET", "/api/v1/projects/checkout/settings", nil).JSON(t, &settings)
+	if settings.Repository != "github.com/example/shop" || settings.Connection != "github-main" {
+		t.Errorf("the settings are %+v; want github.com/example/shop with github-main", settings)
 	}
 }
 

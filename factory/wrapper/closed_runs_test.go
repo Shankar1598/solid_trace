@@ -303,6 +303,40 @@ func TestTheDispatcherStopsTryingToDeleteAWIPRefADayAfterTheClose(t *testing.T) 
 	}
 }
 
+func TestAProjectMovesToAnotherForgeOnlyWhenItsRunsAreClosed(t *testing.T) {
+	env, ana := newEnv(t)
+	id, pr := runWithPR(t, env, ana)
+	admin := env.Admin()
+	if a := admin.API("PUT", "/api/v1/connections/"+factorytest.GitHubConnection,
+		map[string]string{"kind": dispatcherapi.ForgeGitHub, "token": env.Forge.Token}); a.Status/100 != 2 {
+		t.Fatalf("save the github connection: %d %s", a.Status, a.Body)
+	}
+	toGitHub := []string{"projects", "set", "--dispatcher", env.URL(), "shop", "--repository", "github.com/example/shop",
+		"--connection", factorytest.GitHubConnection}
+	want := "the Project has Runs on bitbucket.org that are not closed, and each Run keeps its repository: " +
+		"make a new Project for the github.com repository, or move this Project when its Runs are closed"
+	if a := admin.API("PUT", "/api/v1/projects/shop/settings", map[string]string{
+		"repository": "github.com/example/shop", "connection": factorytest.GitHubConnection}); a.Status != http.StatusConflict ||
+		!strings.Contains(string(a.Body), want) {
+		t.Errorf("a move to GitHub while the Run %s has an open PR: %d %s; want 409 with %q", id, a.Status, a.Body, want)
+	}
+	if r := admin.CLI(toGitHub...); r.Code == 0 || !strings.Contains(r.Stderr, want) {
+		t.Errorf("projects set to GitHub while a Run is not closed: exit %d, stderr %q; want %q", r.Code, r.Stderr, want)
+	}
+	if r := admin.CLI("projects", "set", "--dispatcher", env.URL(), "shop", "--repository", "bitbucket.org/example/other",
+		"--connection", factorytest.ForgeConnection); r.Code != 0 {
+		t.Errorf("a move to another Bitbucket repository: exit %d, stderr %q; want the save", r.Code, r.Stderr)
+	}
+
+	env.Forge.SetState("example/shop", pr.ID, "MERGED")
+	env.Clock.Advance(prCheckEvery)
+	env.CheckClosedRuns()
+	closedEvent(t, env, id, dispatcherapi.StateDone, "merged", "pr_merged")
+	if r := admin.CLI(toGitHub...); r.Code != 0 {
+		t.Errorf("projects set to GitHub after the Run closed: exit %d, stderr %q; want the save", r.Code, r.Stderr)
+	}
+}
+
 func TestARunWithAnOpenPRKeepsItsDedupeKeyUntilThePRIsMerged(t *testing.T) {
 	env, ana := newEnv(t)
 	sender, path := env.Sender("Alerts")

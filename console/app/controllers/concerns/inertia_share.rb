@@ -12,7 +12,7 @@ module InertiaShare
         org_projects: @current_org&.projects&.order(:name)&.map { |p| { name: p.name, slug: p.slug } },
         org_dashboards: @current_org&.dashboards&.order(:name)&.map { |d| { id: d.id, name: d.name } },
         org_monitors: @current_org&.monitors&.order(:name)&.map { |m| { id: m.id, name: m.name } },
-        factory_on: current_user.present? && Dispatcher.on?,
+        factory_on: current_user.present? && Dispatcher.on?(@current_org),
         browser_errors: current_user.present? && ConsoleSentry.browser_errors? ?
           { release: Sentry.configuration.release, environment: Sentry.configuration.environment } : nil,
         flash: {

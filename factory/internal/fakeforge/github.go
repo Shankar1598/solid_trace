@@ -1,0 +1,218 @@
+package fakeforge
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const GitHubTokenUser = "x-access-token"
+
+func (f *Forge) GitHubAPIURL() string { return f.url + "/github" }
+
+func (f *Forge) serveGitHub(mux *http.ServeMux) {
+	const repository = "/github/repos/{workspace}/{repo_slug}"
+	mux.HandleFunc("GET "+repository, f.githubAPI(f.githubRepository))
+	mux.HandleFunc("GET "+repository+"/git/ref/{ref...}", f.githubAPI(f.githubRef))
+	mux.HandleFunc("DELETE "+repository+"/git/refs/{ref...}", f.githubAPI(f.githubDeleteRef))
+	mux.HandleFunc("GET "+repository+"/contents/{path...}", f.githubAPI(f.githubContents))
+	mux.HandleFunc("POST "+repository+"/pulls", f.githubAPI(f.githubOpenPR))
+	mux.HandleFunc("GET "+repository+"/pulls/{id}", f.githubAPI(f.githubGetPR))
+	mux.HandleFunc("PATCH "+repository+"/pulls/{id}", f.githubAPI(f.githubUpdatePR))
+}
+
+func (f *Forge) RateLimitNext() {
+	f.failNextWith("", &apiError{status: http.StatusForbidden, message: "API rate limit exceeded for user ID 1.",
+		headers: map[string]string{"X-RateLimit-Remaining": "0"}})
+}
+
+func (f *Forge) SecondaryRateLimitNext() {
+	f.failNextWith("", &apiError{status: http.StatusForbidden, message: "You have exceeded a secondary rate limit.",
+		headers: map[string]string{"Retry-After": "60"}})
+}
+
+func (f *Forge) AddEmptyRepo(repo string) {
+	f.t.Helper()
+	bare := f.bare(repo)
+	f.run("", "init", "--bare", "--initial-branch=main", bare)
+	f.run(bare, "config", "http.receivepack", "true")
+}
+
+func (f *Forge) GitHubRequests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string{}, f.githubRequests...)
+}
+
+type githubError struct {
+	Resource string `json:"resource,omitempty"`
+	Field    string `json:"field,omitempty"`
+	Code     string `json:"code"`
+	Message  string `json:"message,omitempty"`
+}
+
+func validationFailed(e githubError) *apiError {
+	return &apiError{status: http.StatusUnprocessableEntity, message: "Validation Failed", github: []githubError{e}}
+}
+
+func githubBody(e *apiError) any {
+	body := map[string]any{"message": e.message, "documentation_url": "https://docs.github.com/rest", "status": strconv.Itoa(e.status)}
+	if len(e.github) > 0 {
+		body["errors"] = e.github
+	}
+	return body
+}
+
+func (f *Forge) githubAPI(h handler) http.HandlerFunc {
+	return f.serve(dialect{
+		authorizedLocked: func(r *http.Request) bool { return r.Header.Get("Authorization") == "Bearer "+f.Token },
+		unauthorized:     "Bad credentials",
+		notFound:         func(string) string { return "Not Found" },
+		body:             githubBody,
+		seenLocked: func(r *http.Request) {
+			f.githubRequests = append(f.githubRequests, r.Method+" "+r.URL.RequestURI())
+		},
+	}, h)
+}
+
+func (f *Forge) githubRepository(r *http.Request, repo string) (int, any, *apiError) {
+	head, err := f.git2(f.bare(repo), "symbolic-ref", "--short", "HEAD")
+	if err != nil {
+		return 0, nil, &apiError{status: http.StatusInternalServerError, message: head}
+	}
+	return http.StatusOK, map[string]any{"full_name": repo, "private": !f.public[repo],
+		"default_branch": strings.TrimSpace(head)}, nil
+}
+
+func (f *Forge) githubRef(r *http.Request, repo string) (int, any, *apiError) {
+	if strings.TrimSpace(f.run(f.bare(repo), "for-each-ref")) == "" {
+		return 0, nil, &apiError{status: http.StatusConflict, message: "Git Repository is empty."}
+	}
+	ref := "refs/" + r.PathValue("ref")
+	sha, err := f.git2(f.bare(repo), "rev-parse", "--verify", "-q", ref)
+	if err != nil {
+		return 0, nil, &apiError{status: http.StatusNotFound, message: "Not Found"}
+	}
+	return http.StatusOK, map[string]any{"ref": ref, "object": map[string]any{"type": "commit", "sha": strings.TrimSpace(sha)}}, nil
+}
+
+func (f *Forge) githubDeleteRef(r *http.Request, repo string) (int, any, *apiError) {
+	ref := "refs/" + r.PathValue("ref")
+	if _, err := f.git2(f.bare(repo), "rev-parse", "--verify", "-q", ref); err != nil {
+		return 0, nil, &apiError{status: http.StatusUnprocessableEntity, message: "Reference does not exist"}
+	}
+	f.run(f.bare(repo), "update-ref", "-d", ref)
+	return http.StatusNoContent, nil, nil
+}
+
+func (f *Forge) githubContents(r *http.Request, repo string) (int, any, *apiError) {
+	path, ref := r.PathValue("path"), r.URL.Query().Get("ref")
+	if ref == "" {
+		ref = "HEAD"
+	}
+	entry, err := f.git2(f.bare(repo), "ls-tree", "--format=%(objectmode) %(objectname)", ref, "--", path)
+	mode, object, _ := strings.Cut(strings.TrimSpace(entry), " ")
+	switch {
+	case err != nil || mode == "":
+		return 0, nil, &apiError{status: http.StatusNotFound, message: "Not Found"}
+	case mode == "160000":
+		return http.StatusOK, map[string]any{"type": "submodule", "path": path, "sha": object}, nil
+	}
+	out, err := f.git2(f.bare(repo), "cat-file", "blob", ref+":"+path)
+	if err != nil {
+		return 0, nil, &apiError{status: http.StatusNotFound, message: "Not Found"}
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte(out))
+	var lines []string
+	for len(encoded) > 60 {
+		lines, encoded = append(lines, encoded[:60]), encoded[60:]
+	}
+	return http.StatusOK, map[string]any{"type": "file", "encoding": "base64", "path": path,
+		"content": strings.Join(append(lines, encoded), "\n") + "\n"}, nil
+}
+
+func (f *Forge) githubPRJSON(repo string, p *PR) map[string]any {
+	state, merged := "open", any(nil)
+	switch p.State {
+	case "MERGED":
+		state, merged = "closed", p.Updated.Format(time.RFC3339)
+	case "DECLINED", "SUPERSEDED":
+		state = "closed"
+	}
+	body := any(nil)
+	if p.Description != "" {
+		body = p.Description
+	}
+	return map[string]any{"number": p.ID, "title": p.Title, "body": body, "state": state, "merged_at": merged,
+		"head": map[string]any{"ref": p.Source}, "base": map[string]any{"ref": p.Destination},
+		"user": map[string]any{"login": p.Author}, "html_url": p.Link}
+}
+
+func (f *Forge) githubOpenPR(r *http.Request, repo string) (int, any, *apiError) {
+	var in struct{ Title, Head, Base, Body string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		return 0, nil, &apiError{status: http.StatusBadRequest, message: "Problems parsing JSON"}
+	}
+	for field, value := range map[string]string{"title": in.Title, "head": in.Head, "base": in.Base} {
+		if value == "" {
+			return 0, nil, validationFailed(githubError{Resource: "PullRequest", Field: field, Code: "missing_field"})
+		}
+	}
+	for field, branch := range map[string]string{"head": in.Head, "base": in.Base} {
+		if !f.gitOK(f.bare(repo), "rev-parse", "--verify", "-q", "refs/heads/"+branch) {
+			return 0, nil, validationFailed(githubError{Resource: "PullRequest", Field: field, Code: "invalid"})
+		}
+	}
+	for _, p := range f.prs[repo] {
+		if p.Source == in.Head && p.Destination == in.Base && p.State == "OPEN" {
+			owner, _, _ := strings.Cut(repo, "/")
+			return 0, nil, validationFailed(githubError{Resource: "PullRequest", Code: "custom",
+				Message: "A pull request already exists for " + owner + ":" + in.Head + "."})
+		}
+	}
+	now := time.Now().UTC()
+	p := &PR{ID: len(f.prs[repo]) + 1, Title: in.Title, Description: in.Body, Source: in.Head,
+		Destination: in.Base, State: "OPEN", Author: FactoryAuthor, Created: now, Updated: now}
+	p.Link = fmt.Sprintf("%s/%s/pull/%d", f.url, repo, p.ID)
+	f.prs[repo] = append(f.prs[repo], p)
+	return http.StatusCreated, f.githubPRJSON(repo, p), nil
+}
+
+func (f *Forge) githubPR(r *http.Request, repo string) (*PR, *apiError) {
+	id, _ := strconv.Atoi(r.PathValue("id"))
+	if p := f.findPR(repo, id); p != nil {
+		return p, nil
+	}
+	return nil, &apiError{status: http.StatusNotFound, message: "Not Found"}
+}
+
+func (f *Forge) githubGetPR(r *http.Request, repo string) (int, any, *apiError) {
+	p, e := f.githubPR(r, repo)
+	if e != nil {
+		return 0, nil, e
+	}
+	return http.StatusOK, f.githubPRJSON(repo, p), nil
+}
+
+func (f *Forge) githubUpdatePR(r *http.Request, repo string) (int, any, *apiError) {
+	p, e := f.githubPR(r, repo)
+	if e != nil {
+		return 0, nil, e
+	}
+	var in struct{ Title, Body *string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		return 0, nil, &apiError{status: http.StatusBadRequest, message: "Problems parsing JSON"}
+	}
+	if in.Title != nil {
+		p.Title = *in.Title
+	}
+	if in.Body != nil {
+		p.Description = *in.Body
+	}
+	p.Updated = time.Now().UTC()
+	return http.StatusOK, f.githubPRJSON(repo, p), nil
+}

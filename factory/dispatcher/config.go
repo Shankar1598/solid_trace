@@ -29,6 +29,8 @@ type Config struct {
 	SenderActiveRuns      int
 	BitbucketAPIURL       string
 	BitbucketGitURL       string
+	GitHubAPIURL          string
+	GitHubGitURL          string
 	LinearAPIURL          string
 	NotionAPIURL          string
 	WIPRefs               string
@@ -192,6 +194,8 @@ const (
 	EnvWebhookURL            = "DISPATCHER_WEBHOOK_URL"
 	EnvBitbucketAPIURL       = "DISPATCHER_BITBUCKET_API_URL"
 	EnvBitbucketGitURL       = "DISPATCHER_BITBUCKET_GIT_URL"
+	EnvGitHubAPIURL          = "DISPATCHER_GITHUB_API_URL"
+	EnvGitHubGitURL          = "DISPATCHER_GITHUB_GIT_URL"
 	EnvLinearAPIURL          = "DISPATCHER_LINEAR_API_URL"
 	EnvNotionAPIURL          = "DISPATCHER_NOTION_API_URL"
 	EnvWIPRefs               = "DISPATCHER_WIP_REFS"
@@ -301,6 +305,8 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 		WebhookURL:          strings.TrimRight(value(EnvWebhookURL), "/"),
 		BitbucketAPIURL:     strings.TrimRight(value(EnvBitbucketAPIURL), "/"),
 		BitbucketGitURL:     strings.TrimRight(value(EnvBitbucketGitURL), "/"),
+		GitHubAPIURL:        strings.TrimRight(value(EnvGitHubAPIURL), "/"),
+		GitHubGitURL:        strings.TrimRight(value(EnvGitHubGitURL), "/"),
 		LinearAPIURL:        strings.TrimRight(value(EnvLinearAPIURL), "/"),
 		NotionAPIURL:        strings.TrimRight(value(EnvNotionAPIURL), "/"),
 		WIPRefs:             value(EnvWIPRefs),
@@ -384,6 +390,12 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 	if c.BitbucketGitURL == "" {
 		c.BitbucketGitURL = forge.BitbucketGitURL
 	}
+	if c.GitHubAPIURL == "" {
+		c.GitHubAPIURL = forge.GitHubAPIURL
+	}
+	if c.GitHubGitURL == "" {
+		c.GitHubGitURL = forge.GitHubGitURL
+	}
 	if c.NotionAPIURL == "" {
 		c.NotionAPIURL = NotionAPIURL
 	}
@@ -404,7 +416,8 @@ func (c Config) Check() error {
 	if c.SolidTraceToken == "" {
 		problems = append(problems, EnvSolidTraceToken+" (the Dispatcher's API token) is not set")
 	}
-	for name, v := range map[string]string{EnvBitbucketAPIURL: c.BitbucketAPIURL, EnvBitbucketGitURL: c.BitbucketGitURL, EnvLinearAPIURL: c.LinearAPIURL,
+	for name, v := range map[string]string{EnvBitbucketAPIURL: c.BitbucketAPIURL, EnvBitbucketGitURL: c.BitbucketGitURL,
+		EnvGitHubAPIURL: c.GitHubAPIURL, EnvGitHubGitURL: c.GitHubGitURL, EnvLinearAPIURL: c.LinearAPIURL,
 		EnvNotionAPIURL: c.NotionAPIURL, EnvIngestURL: c.SolidTraceIngestURL, EnvWebhookURL: c.WebhookURL} {
 		if u, err := url.Parse(v); v != "" && (err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "") {
 			problems = append(problems, name+" must be an http:// or https:// URL, not "+fmt.Sprintf("%q", v))

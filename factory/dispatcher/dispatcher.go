@@ -369,17 +369,6 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}
-	if start.Kind == dispatcherapi.RunEnvironment {
-		hasToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
-		if err != nil {
-			d.serverError(w, "read your Personal Bitbucket token", err)
-			return
-		}
-		if !hasToken {
-			writeProblem(w, http.StatusConflict, noPersonForgeToken)
-			return
-		}
-	}
 	if problem := longPrompt(start.Prompt); problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
@@ -392,6 +381,21 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 	settings, ok := d.triggerSettings(w, r, p.starter(), start.Project)
 	if !ok {
 		return
+	}
+	if start.Kind == dispatcherapi.RunEnvironment {
+		if problem := environmentForgeProblem(settings); problem != "" {
+			writeProblem(w, http.StatusConflict, problem)
+			return
+		}
+		hasToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
+		if err != nil {
+			d.serverError(w, "read your Personal Bitbucket token", err)
+			return
+		}
+		if !hasToken {
+			writeProblem(w, http.StatusConflict, noPersonForgeToken)
+			return
+		}
 	}
 	if branch == "" {
 		branch = settings.BaseBranch

@@ -10,7 +10,7 @@ class DispatcherTest < ActiveSupport::TestCase
     @organization = create(:organization, slug: "acme")
     @user = create(:user)
     @organization.organization_users.create!(user: @user, role: :member)
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     @dispatcher = Dispatcher.new(user: @user, organization: @organization)
   end
 
@@ -60,7 +60,7 @@ class DispatcherTest < ActiveSupport::TestCase
     end
     answer.report_on_exception = false
     WebMock.allow_net_connect!
-    InstanceSetting.current.update!(dispatcher_url: "http://[::1]:#{port}")
+    @organization.update!(dispatcher_url: "http://[::1]:#{port}")
 
     assert_equal({ "id" => "r-1" }, Dispatcher.new(user: @user, organization: @organization).request(:get, "/api/v1/runs/r-1"))
   ensure
@@ -82,7 +82,7 @@ class DispatcherTest < ActiveSupport::TestCase
     end
     listen.report_on_exception = false
     WebMock.allow_net_connect!
-    InstanceSetting.current.update!(dispatcher_url: "http://127.0.0.1:#{server.addr[1]}")
+    @organization.update!(dispatcher_url: "http://127.0.0.1:#{server.addr[1]}")
     yield(lambda do
       sleep 0.1
       Array.new(requests.size) { requests.pop }
@@ -118,20 +118,45 @@ class DispatcherTest < ActiveSupport::TestCase
     end
   end
 
-  test "with no Dispatcher URL a call raises Unavailable and sends nothing" do
-    InstanceSetting.current.update!(dispatcher_url: nil)
+  test "with no Dispatcher URL the Organization is off, and a call raises Unavailable and sends nothing" do
+    @organization.update!(dispatcher_url: nil)
     any = stub_request(:any, /.*/)
 
     error = assert_raises(Dispatcher::Unavailable) do
       Dispatcher.new(user: @user, organization: @organization).request(:get, "/api/v1/runs")
     end
 
-    assert_equal "No Dispatcher URL is set in Settings → Instance.", error.message
+    assert_not Dispatcher.on?(@organization)
+    assert_equal "The Organization acme has no Dispatcher URL. An Instance admin sets it in Settings → Instance.",
+      error.message
     assert_not_requested any
   end
 
+  test "each Organization's calls go to its own Dispatcher URL" do
+    beta = create(:organization, slug: "beta", dispatcher_url: "http://10.100.0.4:7610")
+    beta.organization_users.create!(user: @user, role: :member)
+    acme_runs = stub_request(:get, "#{DISPATCHER}/api/v1/runs").to_return(status: 200, body: { runs: [ "acme" ] }.to_json)
+    beta_runs = stub_request(:get, "http://10.100.0.4:7610/api/v1/runs").to_return(status: 200, body: { runs: [ "beta" ] }.to_json)
+
+    assert Dispatcher.on?(@organization)
+    assert Dispatcher.on?(beta)
+    assert_equal [ "acme" ], @dispatcher.request(:get, "/api/v1/runs")["runs"]
+    assert_equal [ "beta" ], Dispatcher.new(user: @user, organization: beta).request(:get, "/api/v1/runs")["runs"]
+    assert_requested acme_runs, times: 1
+    assert_requested beta_runs, times: 1
+  end
+
+  test "the status call sends no token, so it works for a user who is not in the Organization" do
+    other = create(:organization, dispatcher_url: DISPATCHER)
+    stub_request(:get, "#{DISPATCHER}/api/v1/status")
+      .to_return(status: 200, body: { version: "v1", solidtrace: { token_active: true } }.to_json)
+
+    assert_equal "v1", Dispatcher.new(user: @user, organization: other).status["version"]
+    assert_requested(:get, "#{DISPATCHER}/api/v1/status") { |request| !request.headers.key?("Authorization") }
+  end
+
   test "Console makes no token for an Organization that the user is not in, and sends nothing" do
-    other = create(:organization)
+    other = create(:organization, dispatcher_url: DISPATCHER)
     any = stub_request(:any, /.*/)
 
     assert_raises(ArgumentError) { Dispatcher.new(user: @user, organization: other).request(:get, "/api/v1/runs") }

@@ -18,7 +18,7 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
     @member = create(:user)
     create(:organization_user, organization: @organization, user: @member, role: :member)
     @shop = create(:project, organization: @organization, name: "Shop", slug: "shop")
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     @agent = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ],
                                            confirmed: "1").project
   end
@@ -146,7 +146,7 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
 
   test "an Organization with no Agent Project gets the Dashboard when it has one" do
     stub_dispatcher(settings: settings_row)
-    other = create(:organization, slug: "other")
+    other = create(:organization, slug: "other", dispatcher_url: DISPATCHER)
     admin = create(:user)
     create(:organization_user, organization: other, user: admin, role: :admin)
     project = create(:project, organization: other, slug: "shop")

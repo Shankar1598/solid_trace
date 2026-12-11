@@ -9,9 +9,10 @@
 # never ends a Run to save a VM (node_selector_strategy "empty"). Runs over the maximum wait in
 # the queue: the Run's page says "waiting for a VM", and after 10 minutes there is a warning Log.
 #
-# Set min and max (the operator's choice; the first team uses 1 and 10), the Google Cloud
-# project, the zone, and the name of the managed instance group. For a regional group, use
-# "region" in place of "zone".
+# The minimum must be 1 or more: with no VM, the policy has no memory to read, and it cannot
+# start the first VM. Set min and max (the operator's choice; the first team uses 1 and 10),
+# the Google Cloud project, the zone, and the name of the managed instance group. For a
+# regional group, use "region" in place of "zone".
 
 scaling "factory-standard" {
   enabled = true

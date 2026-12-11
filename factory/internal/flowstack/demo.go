@@ -253,7 +253,7 @@ func demoUp(f demoFlags) int {
 		fmt.Fprintln(os.Stderr, "demo:", err)
 		return 1
 	}
-	if _, err := rails(f, "factory_demo:dispatcher_url", "DEMO_DISPATCHER_URL="+env.URL()); err != nil {
+	if _, err := rails(f, "factory_demo:dispatcher_url", "DEMO_ORG="+f.org, "DEMO_DISPATCHER_URL="+env.URL()); err != nil {
 		fmt.Fprintln(os.Stderr, "demo:", err)
 		return 1
 	}

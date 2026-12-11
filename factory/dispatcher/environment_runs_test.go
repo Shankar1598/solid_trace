@@ -185,6 +185,36 @@ func TestAStartIsRefusedWithTheReason(t *testing.T) {
 	}
 }
 
+func TestADevEnvironmentOfAGitHubRepositoryIsRefusedAtItsStart(t *testing.T) {
+	env := environmentEnv(t)
+	env.SolidTraceProject("app")
+	if a := env.Admin().API("PUT", "/api/v1/projects/app/settings", map[string]string{"repository": "github.com/example/app"}); a.Status != http.StatusOK {
+		t.Fatalf("the settings of app: %d %s", a.Status, a.Body)
+	}
+	const want = "a dev environment clones and saves with your Personal Bitbucket token, so it works only on a " +
+		"Bitbucket Cloud repository, and the repository of the Project app is on GitHub (github.com/example/app)"
+	for _, c := range []struct {
+		name string
+		p    *factorytest.Person
+	}{
+		{"a person with a Personal Bitbucket token", developer(env, "Ana")},
+		{"a person with no Personal Bitbucket token", env.Member("Ben")},
+	} {
+		p := c.p
+		a := p.API("POST", "/api/v1/runs", map[string]any{"project": "app", "kind": "environment", "machine_kind": "dev-us-east1"})
+		var problem dispatcherapi.Problem
+		a.JSON(t, &problem)
+		if a.Status != http.StatusConflict || !strings.Contains(problem.Error, want) {
+			t.Errorf("the start of %s: %d %s, want 409 with %q", c.name, a.Status, a.Body, want)
+		}
+		var runs dispatcherapi.Runs
+		p.API("GET", "/api/v1/runs", nil).JSON(t, &runs)
+		if len(runs.Runs) != 0 {
+			t.Errorf("the refused start made %d Runs", len(runs.Runs))
+		}
+	}
+}
+
 func TestARegionSelectsTheOneEnvironmentKindWhoseNameEndsWithIt(t *testing.T) {
 	env := environmentEnv(t, func(e *factorytest.Env) {
 		e.Config.MachineKinds = append(append([]dispatcher.MachineKind{}, environmentKinds...),

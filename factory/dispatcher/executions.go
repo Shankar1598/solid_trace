@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -213,17 +214,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	if repository == "" {
 		repository = settings.Repository
 	}
-	gitURL := strings.TrimRight(d.config.BitbucketGitURL, "/")
-	if gitURL == "" {
-		gitURL = forge.BitbucketGitURL
-	}
-	cloneURL, err := (&forge.Bitbucket{GitURL: gitURL}).CloneURL(repository)
-	if err != nil {
-		d.endByDispatcher(e.id, err.Error(), nil)
-		writeProblem(w, http.StatusConflict, err.Error())
-		return
-	}
-	wipRef, err := (&forge.Bitbucket{GitURL: gitURL, WIPRefs: d.config.WIPRefs}).WIPRef(e.runID)
+	f, cloneURL, wipRef, err := d.taskForge(repository, settings.Connection, access.connection, e.runID)
 	if err != nil {
 		d.endByDispatcher(e.id, err.Error(), nil)
 		writeProblem(w, http.StatusConflict, err.Error())
@@ -271,10 +262,10 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		BaseBranch:        run.baseBranch,
 		TaskList:          run.taskList,
 		Branch:            dispatcherapi.RunBranch(e.runID),
-		GitURL:            gitURL,
+		GitURL:            f.GitBaseURL(),
 		Project:           run.project,
 		Folder:            run.folder,
-		ForgeUsername:     access.user,
+		ForgeUsername:     cmp.Or(access.user, f.GitUser()),
 		ForgeToken:        access.token,
 		Committer:         access.committer,
 		AccountToken:      accountToken,
@@ -302,11 +293,19 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 }
 
 type forgeAccess struct {
+	connection  connection
 	user, token string
 	committer   *dispatcherapi.Committer
 }
 
 func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, error) {
+	var c connection
+	if name != "" {
+		var err error
+		if c, err = d.store.connection(e.organizationID, name); err != nil {
+			return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
+		}
+	}
 	if e.kind == dispatcherapi.RunEnvironment {
 		own, err := d.store.starterForgeToken(e.runID)
 		if errors.Is(err, errNotFound) {
@@ -315,16 +314,22 @@ func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, e
 		if err != nil {
 			return forgeAccess{}, fmt.Errorf("open the Personal Bitbucket token of the person who started the dev environment: %w", err)
 		}
-		return forgeAccess{user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
+		return forgeAccess{connection: c, user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
 	}
-	var c connection
-	if name != "" {
-		var err error
-		if c, err = d.store.connection(e.organizationID, name); err != nil {
-			return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
-		}
+	return forgeAccess{connection: c, token: c.token}, nil
+}
+
+func (d *Dispatcher) taskForge(repository, name string, c connection, runID string) (f forge.Forge, cloneURL, wipRef string, err error) {
+	if f, err = d.forgeWith(repository, name, c); err != nil {
+		return nil, "", "", err
 	}
-	return forgeAccess{user: d.bitbucket(c).GitUser(), token: c.token}, nil
+	if cloneURL, err = f.CloneURL(repository); err != nil {
+		return nil, "", "", err
+	}
+	if wipRef, err = f.WIPRef(runID); err != nil {
+		return nil, "", "", err
+	}
+	return f, cloneURL, wipRef, nil
 }
 
 type place struct {

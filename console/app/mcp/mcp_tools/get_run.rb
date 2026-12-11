@@ -54,7 +54,7 @@ module McpTools
 
       detail = RunDetail.new(answer).to_h.merge(logs: RunView.logs(answer["run"], Array(answer["events"])))
       detail = detail.merge(run_task_lists(answer))
-      factory = factory_run(id) if Dispatcher.on?
+      factory = factory_run(id) if Dispatcher.on?(organization)
       environment = RunView.environment(answer["run"], Array(answer["events"]))
       detail = detail.merge(run_memory(factory)) if factory
       detail = environment.merge(factory ? run_data_disk(factory) : {}).merge(detail) if environment

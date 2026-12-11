@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_09_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_120000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -426,6 +426,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_120000) do
     t.boolean "require_two_factor", default: false, null: false
     t.datetime "factory_dashboard_made_at"
     t.integer "monitor_status_integration_id"
+    t.string "dispatcher_url"
+    t.string "dispatcher_webhook_url"
     t.index ["monitor_status_integration_id"], name: "index_organizations_on_monitor_status_integration_id"
     t.index ["slug"], name: "index_organizations_on_slug"
   end

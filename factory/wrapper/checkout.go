@@ -392,10 +392,18 @@ func (e *execution) pushForPR(ctx context.Context, environ []string) error {
 	}
 	defer done()
 	if err := run("push", "--quiet", "--no-verify", "--", e.task.CloneURL, tip+":refs/heads/"+e.task.Branch); err != nil {
-		return fmt.Errorf("the push of the Run's branch %s failed (pull, merge and try again): %w", e.task.Branch, err)
+		return fmt.Errorf("the push of the Run's branch %s failed (%s): %w", e.task.Branch, pushAdvice(err), err)
 	}
 	e.remoteTip.Store(tip)
 	return nil
+}
+
+func pushAdvice(err error) string {
+	if out := err.Error(); strings.Contains(out, "refusing to allow") && strings.Contains(out, "workflow") {
+		return "the forge refuses a change to .github/workflows from the connection's token: " +
+			"an Admin gives the token the Workflows permission, or a person pushes that change"
+	}
+	return "pull, merge and try again"
 }
 
 func (e *execution) pushRepository(ctx context.Context, environ []string, objects ...string) (run func(args ...string) error, done func(), err error) {

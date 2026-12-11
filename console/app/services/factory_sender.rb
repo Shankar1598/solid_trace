@@ -3,8 +3,8 @@
 class FactorySender
   PATH = "/api/v1/senders"
 
-  def initialize(user:, organization:, settings: InstanceSetting.current)
-    @dispatcher = Dispatcher.new(user: user, organization: organization, settings: settings)
+  def initialize(user:, organization:)
+    @dispatcher = Dispatcher.new(user: user, organization: organization)
   end
 
   def create(name)

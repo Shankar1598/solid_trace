@@ -102,4 +102,47 @@ class OrganizationTest < ActiveSupport::TestCase
       assert_includes organization.errors[:name], "can't be blank"
     end
   end
+
+  test "the Dispatcher URLs are blank until saved, drop a trailing slash, and blank saves as none" do
+    organization = create(:organization)
+    assert_equal [ nil, nil ], [ organization.dispatcher_url, organization.dispatcher_webhook_url ]
+
+    organization.update!(dispatcher_url: " http://10.0.0.5:8080/ ", dispatcher_webhook_url: "https://factory.example.com/hooks/")
+    assert_equal [ "http://10.0.0.5:8080", "https://factory.example.com/hooks" ],
+      [ organization.reload.dispatcher_url, organization.dispatcher_webhook_url ]
+
+    organization.update!(dispatcher_url: "", dispatcher_webhook_url: "  ")
+    assert_equal [ nil, nil ], [ organization.reload.dispatcher_url, organization.dispatcher_webhook_url ]
+  end
+
+  test "a Dispatcher URL is http(s) and a host, with a port and a path if needed, and no user, query or fragment" do
+    {
+      dispatcher_url: "must be http:// or https:// and a host, with a port and a path if needed, like http://10.0.0.5:8080",
+      dispatcher_webhook_url: "must be http:// or https:// and a host, with a port and a path if needed, like " \
+                              "https://factory.example.com",
+    }.each do |attribute, message|
+      [ "10.0.0.5:8080", "ftp://10.0.0.5", "http://", "http://user:pass@10.0.0.5", "http://10.0.0.5?x=1",
+        "http://10.0.0.5#top", "http://exa mple.com" ].each do |url|
+        organization = build(:organization, attribute => url)
+        assert_not organization.valid?, "#{attribute} #{url}"
+        assert_equal [ message ], organization.errors[attribute], "#{attribute} #{url}"
+      end
+      [ "http://10.0.0.5:7610", "https://factory.example.com/dispatcher", "http://[::1]:7600" ].each do |url|
+        assert build(:organization, attribute => url).valid?, "#{attribute} #{url}"
+      end
+    end
+  end
+
+  test "a slug given twice is an error, and no Organization is saved" do
+    acme = create(:organization, slug: "acme")
+    beta = create(:organization, slug: "beta")
+
+    change = Organization.save_dispatcher_urls([ { slug: "beta", dispatcher_url: "http://10.0.0.6:7600" },
+                                                 { slug: "acme", dispatcher_url: "http://10.0.0.5:7600" },
+                                                 { slug: "acme", dispatcher_url: "http://10.0.0.7:7600" } ])
+
+    assert_not change.saved?
+    assert_equal({ "acme.slug" => [ "is in the list more than once" ] }, change.problems)
+    assert_equal [ nil, nil ], [ acme.reload.dispatcher_url, beta.reload.dispatcher_url ]
+  end
 end

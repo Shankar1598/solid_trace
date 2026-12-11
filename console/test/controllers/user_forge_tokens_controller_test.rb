@@ -14,7 +14,7 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
     @organization = create(:organization, slug: "acme")
     @user = create(:user, name: "Ada Lovelace")
     create(:organization_user, organization: @organization, user: @user, role: :member)
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     sign_in_as(@user)
   end
 
@@ -65,7 +65,7 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
     stub_request(:get, TOKEN_URL).to_timeout
     assert_match "did not answer in time", forge_token_prop["error"]
 
-    InstanceSetting.current.update!(dispatcher_url: "")
+    @organization.update!(dispatcher_url: "")
     assert_nil forge_token_prop
     put "/acme/settings/user/forge_token", params: { token: SECRET }, as: :json, headers: inertia
     assert_response :not_found

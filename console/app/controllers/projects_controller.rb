@@ -58,7 +58,7 @@ class ProjectsController < ApplicationController
   private
 
   def factory_props
-    return {} unless Dispatcher.on?
+    return {} unless Dispatcher.on?(@current_org)
 
     {
       factory_section: {

@@ -9,7 +9,7 @@ class AgentSessionsController < ApplicationController
 
   def index
     filters = AgentSessionsView.filters(params)
-    filters = filters.merge(project: nil, run: nil) unless Dispatcher.on?
+    filters = filters.merge(project: nil, run: nil) unless Dispatcher.on?(@current_org)
     view = AgentSessionsView.new(organization: @current_org, range: range, filters: filters, order: AgentSessionsView.order(params))
     props = view.to_h.merge(settings_path: agent_session_settings_path(org_slug: @current_org.slug))
     props[:can_turn_on] = admin? unless props[:on]
