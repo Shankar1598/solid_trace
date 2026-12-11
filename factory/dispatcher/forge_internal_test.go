@@ -59,15 +59,20 @@ func TestAProjectsForgeUsesItsConnectionsToken(t *testing.T) {
 
 func TestTheOperatorSettingMovesTheWorkInProgressRefs(t *testing.T) {
 	d, f := forgeWorld(t, forge.WIPInBranches)
-	if _, err := d.store.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: f.Token}, person{id: "1"}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	fg, err := d.connectedForge("7", "bitbucket.org/example/shop", "bitbucket")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ref, _ := fg.WIPRef("r1"); ref != "refs/heads/agent-wip/r1" {
-		t.Errorf("the WIP ref with the setting is %s", ref)
+	for _, c := range []struct{ kind, repository string }{
+		{"bitbucket", "bitbucket.org/example/shop"},
+		{"github", "github.com/example/shop"},
+	} {
+		if _, err := d.store.saveConnection("7", c.kind, connection{kind: c.kind, token: f.Token}, person{id: "1"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		fg, err := d.connectedForge("7", c.repository, c.kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ref, _ := fg.WIPRef("r1"); ref != "refs/heads/agent-wip/r1" {
+			t.Errorf("the WIP ref of a %s connection with the setting is %s", c.kind, ref)
+		}
 	}
 }
 

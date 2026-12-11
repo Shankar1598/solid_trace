@@ -330,17 +330,27 @@ func (e *Env) WaitForWarning(text string) map[string]any {
 
 func (e *Env) Project(slug string) recorder.Project {
 	e.t.Helper()
+	return e.projectOn(slug, "bitbucket.org", dispatcherapi.ForgeBitbucket, ForgeConnection)
+}
+
+func (e *Env) GitHubProject(slug string) recorder.Project {
+	e.t.Helper()
+	return e.projectOn(slug, "github.com", dispatcherapi.ForgeGitHub, GitHubConnection)
+}
+
+func (e *Env) projectOn(slug, host, kind, connection string) recorder.Project {
+	e.t.Helper()
 	project := e.SolidTraceProject(slug)
 	e.Admin()
-	settings := map[string]string{"repository": "bitbucket.org/example/" + slug}
+	settings := map[string]string{"repository": host + "/example/" + slug}
 	if e.Runner != nil || e.runner != nil {
 		e.Forge.AddRepo("example/"+slug, nil)
-		a := e.admin.API("PUT", "/api/v1/connections/"+ForgeConnection,
-			map[string]string{"kind": "bitbucket", "token": e.Forge.Token})
+		a := e.admin.API("PUT", "/api/v1/connections/"+connection,
+			map[string]string{"kind": kind, "token": e.Forge.Token})
 		if a.Status/100 != 2 {
 			e.t.Fatalf("save the forge connection: %d %s", a.Status, a.Body)
 		}
-		settings["connection"] = ForgeConnection
+		settings["connection"] = connection
 	}
 	a := e.admin.API("PUT", "/api/v1/projects/"+slug+"/settings", settings)
 	if a.Status != http.StatusOK {
@@ -396,6 +406,8 @@ func New(t testing.TB, options ...Option) *Env {
 		EncryptionKey:    EncryptionKey,
 		BitbucketAPIURL:  e.Forge.APIURL(),
 		BitbucketGitURL:  e.Forge.GitURL(),
+		GitHubAPIURL:     e.Forge.GitHubAPIURL(),
+		GitHubGitURL:     e.Forge.GitURL(),
 		LinearAPIURL:     e.Linear.URL(),
 		NotionAPIURL:     e.Notion.URL(),
 		WebhookURL:       PublicWebhookURL,

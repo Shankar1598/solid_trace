@@ -704,7 +704,10 @@ func sign(key *rsa.PrivateKey, alg string, claims map[string]any) string {
 	return signed + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
-const ForgeConnection = "forge"
+const (
+	ForgeConnection  = "forge"
+	GitHubConnection = "github"
+)
 
 func (r *Runner) removeCgroups() {
 	r.mu.Lock()
