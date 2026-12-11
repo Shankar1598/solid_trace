@@ -62,7 +62,7 @@ func TestAHomeThatTheWrapperCannotPrepareGivesTheDevEnvironmentsShellANoteAndFai
 			linked, func(t *testing.T) string { return t.TempDir() }},
 	} {
 		for _, kind := range []dispatcherapi.RunKind{dispatcherapi.RunEnvironment, dispatcherapi.RunTask} {
-			t.Run(c.part+" of a "+string(kind), func(t *testing.T) {
+			t.Run(c.part+", "+string(kind)+" Run", func(t *testing.T) {
 				var log bytes.Buffer
 				e := &execution{task: dispatcherapi.Task{Kind: kind}, log: &log,
 					uploads: &uploads{projectDir: filepath.Join(c.projectHome(t), ".claude", "projects", "shop")},
