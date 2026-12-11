@@ -470,15 +470,16 @@ func (s *wipSaver) prepare(ctx context.Context, git gitCommand, r *repoSave) err
 func (s *wipSaver) globalExcludesFile(ctx context.Context, git gitCommand, r *repoSave, env []string) string {
 	e := s.e
 	env = append(env, "HOME="+e.cfg.home, "GIT_CONFIG_NOSYSTEM=1", "GIT_DIR="+r.gitDir)
-	out, err := git(ctx, env, nil, "config", "--includes", "--type=path", "--get", "core.excludesFile")
+	out, err := git(ctx, env, nil, "config", "--default", "", "--includes", "--type=path", "--get",
+		"core.excludesFile")
 	path := strings.TrimSuffix(out, "\n")
 	switch {
-	case err == nil && path != "" && filepath.IsAbs(path):
-		return path
-	case err == nil && path != "":
-		return filepath.Join(r.work, path)
-	case err != nil && !strings.Contains(err.Error(), "exit status 1:"):
+	case err != nil:
 		fmt.Fprintf(e.log, "wrapper: warning: the save reads ~/.config/git/ignore only: %v\n", err)
+	case filepath.IsAbs(path):
+		return path
+	case path != "":
+		return filepath.Join(r.work, path)
 	}
 	return filepath.Join(e.cfg.home, ".config", "git", "ignore")
 }

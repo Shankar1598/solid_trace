@@ -102,6 +102,30 @@ func TestASaveLeavesOutWhatTheGlobalExcludesFileOfTheHomeHidesAndTheFactoryPatte
 	}
 }
 
+func TestASaveLeavesOutWhatTheRepositorysOwnExcludesFileHidesAtAPathInTheCheckout(t *testing.T) {
+	e, remote := savingExecution(t, nil, nil)
+	config, err := os.OpenFile(filepath.Join(e.checkout, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.WriteString("[core]\n\texcludesFile = .localignore\n"); err != nil {
+		t.Fatal(err)
+	}
+	config.Close()
+	writeFiles(t, e.checkout, map[string]string{".localignore": ".env\n", ".env": "SECRET=1\n", "new.txt": "new\n"})
+
+	saved, err := e.saver.save(context.Background(), dispatcherapi.EndPreempted)
+	if err != nil {
+		t.Fatalf("the save: %v", err)
+	}
+	if files := savedFiles(t, remote); !slices.Contains(files, "new.txt") || slices.Contains(files, ".env") {
+		t.Errorf("the save has %v, want new.txt and not .env", files)
+	}
+	if !slices.Equal(saved.Skipped, []string{".env"}) {
+		t.Errorf("the save names as left out %q, want .env", saved.Skipped)
+	}
+}
+
 func TestASaveLeavesOutEachUntrackedFileAfter50MiB(t *testing.T) {
 	e, remote := savingExecution(t, nil, nil)
 	for _, name := range strings.Split("abcdefghijk", "") {
