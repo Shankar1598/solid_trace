@@ -131,7 +131,7 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	}
 	e.mu.Unlock()
 	argv := append([]string{program, HarnessEnvCommand, envFile, e.cfg.claudeTemplate, "--", e.cfg.harness}, e.interactiveArgs()...)
-	address, err := e.startTerminal(dispatcherapi.TerminalTakeOver, argv...)
+	address, err := e.startTerminal(dispatcherapi.TerminalTakeOver, e.terminalDir(), argv...)
 	if err != nil {
 		return failed(err)
 	}
@@ -162,8 +162,20 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	return e.terminalEnded(e.waitForTerminal(address), dispatcherapi.EndSessionEnded, "")
 }
 
-func (e *execution) startTerminal(name string, argv ...string) (string, error) {
-	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", name, "--cwd", e.workDir, "--"},
+// terminalDir is the folder of a new terminal: the Project's folder, else
+// the checkout's root, else the home. The person can delete the Project's
+// folder, for example with a checkout of a branch that does not have it.
+func (e *execution) terminalDir() string {
+	for _, dir := range []string{e.workDir, e.checkout} {
+		if info, err := os.Stat(dir); dir != "" && err == nil && info.IsDir() {
+			return dir
+		}
+	}
+	return e.cfg.home
+}
+
+func (e *execution) startTerminal(name, dir string, argv ...string) (string, error) {
+	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", name, "--cwd", dir, "--"},
 		argv...)...)
 	if err != nil {
 		return "", fmt.Errorf("hc run: %v: %s", err, lastLines(out, 5))

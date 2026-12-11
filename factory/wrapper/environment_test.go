@@ -241,6 +241,32 @@ func TestADevEnvironmentStartsANewShellWhenThePersonLeavesIt(t *testing.T) {
 	}
 }
 
+func TestANewShellStartsInTheCheckoutsRootWhenTheProjectsFolderIsGone(t *testing.T) {
+	env, ana := environmentEnv(t, "")
+	saveSettings(t, env, "app", "")
+	env.Forge.Push("example/shop", "main", map[string]string{"app/.solidtrace/factory.toml": ""}, "The app folder")
+	id, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `cd .. && git checkout -q -b no-app && git rm -rq app && git commit -qm 'No app' && `+
+		`echo gone-$((1+1))`, "gone-2")
+	typeLine(t, env, terminal, "exit 3", "")
+	next, err := env.Runner.TakeOver.WaitForTerminal(2, 30*time.Second)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, env.Runner.Fake.Output(getRun(t, ana, id).Executions[0].ID))
+	}
+	note := regexp.MustCompile(`^SolidTrace: (/\S+)/app is not there, so the shell starts in (/\S+)\.$`).
+		FindStringSubmatch(shellNote(t, env, next))
+	if note == nil || note[1] != note[2] || filepath.Base(note[2]) != "shop" {
+		t.Errorf("the new shell's note is %q, want that it starts in the checkout's root", shellNote(t, env, next))
+	}
+	if screen := typeLine(t, env, next, `basename "$PWD"; echo here-$((1+1))`, "here-2"); !strings.Contains(screen,
+		"shop\nhere-2") {
+		t.Errorf("the new shell is not in the checkout's root:\n%s", screen)
+	}
+	if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver || len(run.Executions) != 1 {
+		t.Errorf("the dev environment is %s (%q) with %d Executions", run.State, run.Reason, len(run.Executions))
+	}
+}
+
 func TestADevEnvironmentEndsWhenItsShellExitsThreeTimesInARowAtOnce(t *testing.T) {
 	env, ana := environmentEnv(t, "")
 	id, terminal := startEnvironment(t, env, ana)

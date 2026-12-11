@@ -274,12 +274,16 @@ func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 }
 
 func (e *execution) startShell(shell string) error {
+	dir := e.terminalDir()
+	if dir != e.workDir {
+		e.addShellNote(e.workDir + " is not there, so the shell starts in " + dir + ".")
+	}
 	argv := []string{shell, "-l"}
 	if e.shellNote != "" {
 		argv = []string{"/bin/sh", "-c", `printf '%s\n' "$1"; exec "$2" -l`, "sh", e.shellNote, shell}
 		e.shellNote = ""
 	}
-	address, err := e.startTerminal(shellName, argv...)
+	address, err := e.startTerminal(shellName, dir, argv...)
 	if err != nil {
 		return err
 	}
