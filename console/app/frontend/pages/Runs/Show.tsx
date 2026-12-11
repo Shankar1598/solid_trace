@@ -248,7 +248,7 @@ function DataDisk({ answer, listPath }: { answer: RunDataDiskAnswer; listPath: s
             {' · '}
             <span className="text-muted-foreground" data-data-disk-state>{dataDiskStateText(view.disk, when)}</span>
             {view.notes.length > 0 && (
-              <p className="mt-1 text-xs text-muted-foreground" data-data-disk-holds>{view.notes.join(' ')}</p>
+              <p className="mt-1 text-xs text-muted-foreground" data-data-disk-notes>{view.notes.join(' ')}</p>
             )}
           </>
         )}

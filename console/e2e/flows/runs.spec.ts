@@ -495,7 +495,7 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
     await expect(dataDisk.locator(`[data-data-disk="${name}"]`)).toBeVisible()
     await expect(dataDisk.locator('[data-data-disk-origin]')).toContainText(origin)
     await expect(dataDisk.locator('[data-data-disk-state]')).toHaveText('a VM has it')
-    await expect(dataDisk.locator('[data-data-disk-holds]')).toContainText('The checkout, the home and the Docker data stay on it.')
+    await expect(dataDisk.locator('[data-data-disk-notes]')).toContainText('The checkout, the home and the Docker data stay on it.')
   }
 
   try {
