@@ -62,6 +62,8 @@ func TestTheNextDevEnvironmentOfTheBranchKeepsTheCheckoutAndTheHomeOnItsDataDisk
 	if err := os.RemoveAll(env.Runner.Cache()); err != nil {
 		t.Fatal(err)
 	}
+	env.Forge.Push("example/shop", "main", map[string]string{"other.txt": "other\n"}, "A commit after the stop")
+	tip, _ := env.Forge.Ref("example/shop", "refs/heads/main")
 
 	second, terminal := startNthEnvironment(t, env, ana, 2)
 	expectDisk(t, ana, second, disk, true)
@@ -80,6 +82,8 @@ func TestTheNextDevEnvironmentOfTheBranchKeepsTheCheckoutAndTheHomeOnItsDataDisk
 	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, want) {
 		t.Errorf("the checkout and the home are not as the person left them, want %q:\n%s", want, screen)
 	}
+	typeLine(t, env, terminal, `git cat-file -e `+tip+` 2>/dev/null || test -e other.txt || echo no-pull-$((1+3))`,
+		"no-pull-4")
 	execution := getRun(t, ana, second).Executions[0].ID
 	if out := env.Runner.Fake.Output(execution); !strings.Contains(out, "the data disk has the checkout") ||
 		!strings.Contains(out, "with no clone and no restore") {
