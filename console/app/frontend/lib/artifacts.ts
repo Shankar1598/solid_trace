@@ -74,7 +74,9 @@ export const artifactListPath = (slug: string, before?: string | null) =>
 
 export const artifactPath = (slug: string, id: string) => `/${slug}/artifacts/${id}`
 
-export const artifactBytesPath = (slug: string, id: string) => `${artifactPath(slug, id)}/file`
+// v0.30.1 let browsers keep the bytes of /file for a year, so a changed file needs a URL of its own.
+export const artifactBytesPath = (slug: string, id: string, changedAt: string | null) =>
+  changedAt ? `${artifactPath(slug, id)}/file?${new URLSearchParams({ v: changedAt })}` : `${artifactPath(slug, id)}/file`
 
 export type ArtifactKind = { kind: 'deleted'; deletedAt: string } | { kind: StoredKind }
 

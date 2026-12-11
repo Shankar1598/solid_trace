@@ -139,7 +139,7 @@ const FIT = {
 
 export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof FIT }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
-  const src = artifactBytesPath(slug, file.id)
+  const src = artifactBytesPath(slug, file.id, file.changed_at)
   const shown = artifactKind(file)
   switch (shown.kind) {
     case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} deletedBy={file.deleted_by} />

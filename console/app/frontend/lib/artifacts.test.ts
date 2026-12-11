@@ -57,7 +57,12 @@ describe('the video speed', () => {
 describe('an Artifact', () => {
   it('has its page and its bytes under the Organization', () => {
     expect(artifactPath('acme', 'f1')).toBe('/acme/artifacts/f1')
-    expect(artifactBytesPath('acme', 'f1')).toBe('/acme/artifacts/f1/file')
+    expect(artifactBytesPath('acme', 'f1', null)).toBe('/acme/artifacts/f1/file')
+  })
+
+  it('has bytes at a new URL after each change, as browsers keep the bytes of the old URL', () => {
+    expect(artifactBytesPath('acme', 'f1', '2026-12-11T09:00:00.000Z')).toBe('/acme/artifacts/f1/file?v=2026-12-11T09%3A00%3A00.000Z')
+    expect(artifactBytesPath('acme', 'f1', '2026-12-11T09:00:01.000Z')).not.toBe(artifactBytesPath('acme', 'f1', '2026-12-11T09:00:00.000Z'))
   })
 
   it('is named by its kind and its caption, as the PR body names it', () => {

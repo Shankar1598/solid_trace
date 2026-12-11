@@ -319,14 +319,14 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "sandbox", response.headers["Content-Security-Policy"]
   end
 
-  test "the bytes of an HTML page go to a frame as UTF-8 HTML, with the policy that locks the page in it" do
+  test "the bytes of an HTML page go to a frame as UTF-8 HTML, with the policy that locks the page in it, also at the URL of a changed file" do
     html = "<!doctype html><p>✓ passed</p><script>document.title = 'ran'</script>"
     artifact(PAGE, content_type: "text/html", byte_size: html.bytesize)
     bytes = stub_request(:get, content_url(PAGE))
       .to_return(status: 200, headers: { "Content-Type" => "text/html", "Content-Length" => html.bytesize.to_s }, body: html)
     sign_in_as(@member)
 
-    get artifact_bytes_path(org_slug: "acme", id: PAGE), headers: { "Sec-Fetch-Dest" => "iframe" }
+    get artifact_bytes_path(org_slug: "acme", id: PAGE, v: "2026-12-11T09:00:00.000Z"), headers: { "Sec-Fetch-Dest" => "iframe" }
 
     assert_response :ok
     assert_equal html, response.body.force_encoding(Encoding::UTF_8)
@@ -340,7 +340,7 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     assert_requested bytes, times: 1
   end
 
-  test "an open of an HTML page's bytes that is not in a frame goes to its Artifact page, also with an ETag, and EventStore is not asked" do
+  test "an open of an HTML page's bytes that is not in a frame goes to its Artifact page, also with an ETag or at the URL of a changed file, and EventStore is not asked" do
     artifact(PAGE, content_type: "text/html")
     bytes = stub_request(:get, content_url(PAGE))
     sign_in_as(@member)
@@ -352,6 +352,8 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
       assert_response :see_other, headers.inspect
       assert_redirected_to artifact_path(org_slug: "acme", id: PAGE)
     end
+    get artifact_bytes_path(org_slug: "acme", id: PAGE, v: "2026-12-11T09:00:00.000Z"), headers: { "Sec-Fetch-Dest" => "document" }
+    assert_redirected_to artifact_path(org_slug: "acme", id: PAGE)
     assert_not_requested bytes
   end
 
