@@ -279,6 +279,27 @@ func TestAKeptHomeWithALinkedClaudeFolderGivesTheShellWithANoteAndTheWrapperDoes
 	}
 }
 
+func TestADevEnvironmentDoesNotStartOnTheBootDiskOfAVMWhoseDataDiskIsNotMounted(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	env.Runner.NoDataDiskMount()
+	got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "local")
+	m := regexp.MustCompile(`(?m)^Dev environment (\S+) is queued`).FindStringSubmatch(got.Stdout)
+	if got.Code == 0 || m == nil {
+		t.Fatalf("solidtrace env start: exit %d, want a failure\n%s%s", got.Code, got.Stdout, got.Stderr)
+	}
+	run := getRun(t, ana, m[1])
+	want := regexp.MustCompile(`^the setup failed: the VM has no data disk: /\S+/workspace is not a mount point, and ` +
+		`the dev environment does not start on the boot disk, which the stop deletes\. The image of the dev pool's ` +
+		`instance template must have the unit factory-data-disk\.service, whose output is on the VM's serial console$`)
+	if run.State != dispatcherapi.StateStopped || !want.MatchString(run.Reason) {
+		t.Errorf("the dev environment is %s (%q), want stopped with the reason of a VM with no data disk", run.State,
+			run.Reason)
+	}
+	if entries, _ := os.ReadDir(env.Runner.Workspace(run.Executions[0].ID)); len(entries) != 0 {
+		t.Errorf("the wrapper wrote %v in the workspace on the boot disk", entries)
+	}
+}
+
 func TestTheSaveOfADevEnvironmentLeavesOutWhatThePersonsGlobalGitIgnoreHides(t *testing.T) {
 	env, ana := dataDiskEnv(t, "")
 	id, terminal := startEnvironment(t, env, ana)

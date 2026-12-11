@@ -31,6 +31,9 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 		}
 		return dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSetupFailed, Error: err.Error()}
 	}
+	if err := e.checkDataDisk(); err != nil {
+		return setupFailed(err)
+	}
 	kept, runSetup, err := e.keepCheckout(ctx, environ)
 	if err == nil && !kept {
 		runSetup = true
@@ -57,6 +60,33 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 	go e.checkpoints(checkpointing, e.cfg.clock())
 	return e.runShell(environ)
 }
+
+// checkDataDisk refuses a dev environment whose workspace or home is not a
+// mount point. On a dev VM, the unit factory-data-disk.service mounts the
+// data disk there; on the local stack, they are Docker volumes. Else the
+// work would go to the boot disk, which the delete of the VM deletes.
+func (e *execution) checkDataDisk() error {
+	b, err := os.ReadFile(e.cfg.machine.path("proc/self/mountinfo"))
+	if err != nil {
+		return fmt.Errorf("read the mounts of the VM: %w", err)
+	}
+	mounted := map[string]bool{}
+	for _, line := range strings.Split(string(b), "\n") {
+		if fields := strings.Fields(line); len(fields) > 4 {
+			mounted[mountinfoPath.Replace(fields[4])] = true
+		}
+	}
+	for _, dir := range []string{e.cfg.workspace, e.cfg.home} {
+		if !mounted[dir] {
+			return fmt.Errorf("the VM has no data disk: %s is not a mount point, and the dev environment does not "+
+				"start on the boot disk, which the stop deletes. The image of the dev pool's instance template must "+
+				"have the unit factory-data-disk.service, whose output is on the VM's serial console", dir)
+		}
+	}
+	return nil
+}
+
+var mountinfoPath = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
 const checkoutRunKey = "factory.run"
 

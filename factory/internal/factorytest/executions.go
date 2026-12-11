@@ -157,6 +157,40 @@ type Runner struct {
 	keepSessions bool
 	realHC       string
 	inAllocation []string
+	notMounted   bool
+}
+
+// NoDataDiskMount gives the wrappers of the next Executions a VM whose
+// workspace and home are not mount points, as on a dev VM whose data disk
+// is not mounted. Else the machine's mountinfo lists them, as a dev VM's
+// data disk does.
+func (r *Runner) NoDataDiskMount() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.notMounted = true
+}
+
+func (r *Runner) mount(dirs ...string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.notMounted {
+		dirs = nil
+	}
+	path := filepath.Join(r.MachineRoot(), "proc", "self", "mountinfo")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		if _, err := fmt.Fprintf(f, "1 1 0:1 / %s rw - ext4 /dev/data rw\n", dir); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	return f.Close()
 }
 
 func (r *Runner) InAllocation(execution string) {
@@ -486,6 +520,9 @@ func (r *Runner) startWrapper(ctx context.Context, x fakerunner.Execution) error
 		case strings.HasPrefix(kv, wrapper.EnvHome+"="):
 			x.Env[i] = wrapper.EnvHome + "=" + r.Home(x.ID)
 		}
+	}
+	if err := r.mount(r.Workspace(x.ID), r.Home(x.ID)); err != nil {
+		return err
 	}
 	path := filepath.Join(r.dir, "identity-"+x.ID+".jwt")
 	if err := os.WriteFile(path, []byte(r.Identity(Workload(x.ID))), 0o600); err != nil {
