@@ -361,7 +361,7 @@ A **Run** of the kind environment: a person's shell on a new VM of a dev pool, w
 _Avoid_: sandbox, dev box, dev VM, workspace
 
 **Data disk**:
-The persistent disk of a person's **Dev environments** of one **Project**, base branch and machine kind: the checkout, the home and the Docker data. Each VM of a dev environment has one data disk, read-write, and one data disk is on one VM at most. The **Dispatcher** gives a new VM the data disk of its Run's earlier VM, else the free data disk of the same person, Project, base branch and machine kind that was used last, else a new data disk; `--fresh` always gets a new one. At the delete of the VM, the data disk stays and is free. The Dispatcher deletes a free data disk 30 days after its last use (the operator can change the time). The Run page, `get_run` and `solidtrace env list` show it.
+The persistent disk of a person's **Dev environments** of one **Project**, base branch and machine kind: the checkout, the home and the Docker data. Each VM of a dev environment has one data disk, read-write, and one data disk is on one VM at most. The **Dispatcher** gives a new VM the data disk of its Run's earlier VM, else the data disk of the same person, Project, base branch and machine kind that was used last (when the VM of a dev environment that ended still has it, the create waits for the delete of that VM), else a new data disk; `--fresh` always gets a new one. At the delete of the last VM that has it, the data disk stays and is free. The Dispatcher deletes a free data disk 30 days after its last use (the operator can change the time), and a free data disk that no VM used at once. The Run page, `get_run` and `solidtrace env list` show it.
 _Avoid_: volume, snapshot
 
 **Personal Bitbucket token**:
