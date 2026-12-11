@@ -8,6 +8,7 @@ const row: FleetRow = {
   kind: 'agent_session', id: '0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41', title: 'Fix the cart', person: { id: 3, name: 'Ada' }, run: null,
   repository: 'github.com/acme/shop', folder: '', last: '2026-12-02T11:55:00Z',
 }
+const textOf = (markup: string) => markup.split(/<[^>]*>/).join('')
 const html = (view: Partial<FleetView>, factoryOn = true) => renderToStaticMarkup(createElement(FleetList, {
   view: { event_store: { available: true }, rows: [], more: false, questions_missing: false, ...view }, slug: 'acme', factoryOn, now: new Date('2026-12-02T12:00:00Z'),
 }))
@@ -42,13 +43,13 @@ describe('the Fleet list', () => {
       view: { event_store: { available }, rows, more: false, questions_missing: false }, factoryOn, now: new Date('2026-12-02T12:00:00Z'),
     })).replace(/<!-- -->/g, '')
     const markup = summary([run, row])
-    const text = markup.replace(/<[^>]*>/g, '')
+    const text = textOf(markup)
     expect(text).toContain('1 needs you')
     expect(text).toContain('1 working')
     expect(text).toContain('0 quiet')
     expect(markup).toContain('href="#fleet-needs_you"')
     expect(markup).not.toContain('href="#fleet-quiet"')
-    expect(summary([run, run]).replace(/<[^>]*>/g, '')).toContain('2 need you')
+    expect(textOf(summary([run, run]))).toContain('2 need you')
     expect(summary([row])).not.toContain('text-warning')
     expect(summary([row], true, false)).not.toContain('need you')
     expect(summary([])).toBe('')
