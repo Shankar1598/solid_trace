@@ -516,6 +516,24 @@ func TestTheVMOfAnEndedDevEnvironmentIsDeletedWhenNoEnvironmentKindIsLeft(t *tes
 	}
 }
 
+func TestAFreeDataDiskIsDeletedWhenNoEnvironmentKindAndNoVMIsLeft(t *testing.T) {
+	w := newVMWorldOf(t, []MachineKind{{Name: "standard", MemoryMB: 1024}}, "", "true", func(s *store, at time.Time) {
+		if _, err := s.db.Exec(`UPDATE runs SET state = 'stopped' WHERE id = 'r1'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`UPDATE vms SET created_at = 1, deleted_at = 2, data_disk = 'data-r1'
+			WHERE name = 'env-r1'`); err != nil {
+			t.Fatal(err)
+		}
+		insertDataDisk(t, s, dataDiskRow{name: "data-r1", run: "r1", person: ana.id, project: "42", branch: "main",
+			kind: "dev-us-east1", lastUsed: at.Add(-DefaultEnvironmentDiskKeep - time.Hour)})
+	})
+	if err := os.WriteFile(filepath.Join(w.dir, "disk-deletable"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diskDeleted(t, w.s, "data-r1")
+}
+
 func TestAVMCommandWithNoTemplateIsAnError(t *testing.T) {
 	c := Config{EnvironmentCreate: "make {vm}"}
 	vm := vmCommand{vm: "env-r1", machineKind: "dev-us-east1", dataDisk: "data-r1"}

@@ -230,6 +230,16 @@ func runShell(ctx context.Context, line string) error {
 	}
 }
 
+// vmWorkLeft says whether the VM loop has work with no environment kind: a
+// VM that is not deleted, or, when disks is true, a data disk that is not
+// deleted.
+func (s *store) vmWorkLeft(disks bool) (bool, error) {
+	var left bool
+	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM vms WHERE deleted_at IS NULL)
+		OR (? AND EXISTS (SELECT 1 FROM disks WHERE deleted_at IS NULL))`, disks).Scan(&left)
+	return left, err
+}
+
 func (s *store) runVMs() ([]runVM, error) {
 	rows, err := s.db.Query(`SELECT r.id, v.name, v.machine_kind,
 		r.state IN `+inList(len(endedStates))+` AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
