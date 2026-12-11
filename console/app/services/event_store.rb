@@ -385,23 +385,16 @@ class EventStore
 
     # EventStore's refusal of a change says what to do, as a Rejected.
     def artifact_write!(**request)
-      request = { headers: { content_type: "application/octet-stream", accept: :json }, open_timeout: 3, read_timeout: 60, **request }
-      JSON.parse(RestClient::Request.execute(**request).body)
-    rescue RestClient::BadRequest, RestClient::Conflict, RestClient::Gone, RestClient::PayloadTooLarge, RestClient::UnsupportedMediaType => e
-      raise Rejected, parse_body(e.response&.body)
-    rescue RestClient::NotFound => e
-      raise NotFound.new("EventStore error: 404 - #{e.response&.body}", body: parse_body(e.response&.body))
-    rescue RestClient::Exceptions::Timeout => e
-      raise Unavailable, timed_out_message(e, request)
-    rescue RestClient::ExceptionWithResponse => e
-      raise Unavailable, "EventStore error: #{e.response&.code} - #{e.response&.body}"
-    rescue StandardError => e
-      raise Unavailable, "EventStore connection error: #{e.message}"
+      execute!(
+        rejected: [ RestClient::Conflict, RestClient::Gone, RestClient::PayloadTooLarge, RestClient::UnsupportedMediaType ],
+        headers: { content_type: "application/octet-stream", accept: :json }, open_timeout: 3, read_timeout: 60, **request
+      )
     end
 
-    def execute!(sql: false, **request)
+    # A status in rejected is a refusal that says what to do, as a 400 is.
+    def execute!(sql: false, rejected: [], **request)
       JSON.parse(RestClient::Request.execute(**request).body)
-    rescue RestClient::BadRequest => e
+    rescue RestClient::BadRequest, *rejected => e
       raise Rejected, parse_body(e.response&.body)
     rescue RestClient::Forbidden => e
       raise SQLQueriesOff if sql
