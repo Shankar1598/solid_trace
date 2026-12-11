@@ -224,7 +224,7 @@ func orText(value, none string) string {
 }
 
 func connections(ctx context.Context, args []string, env Env) int {
-	const use = "solidtrace connections: give list, set NAME --kind bitbucket [--email EMAIL] with the token on stdin, " +
+	const use = "solidtrace connections: give list, set NAME --kind bitbucket|github [--email EMAIL] with the token on stdin, " +
 		"webhook-secret NAME with the webhook secret on stdin, " +
 		"or add linear NAME --client-id ID with the client secret on stdin"
 	if len(args) > 0 && args[0] == "add" {
@@ -240,7 +240,7 @@ func connections(ctx context.Context, args []string, env Env) int {
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
 	kind, email := dispatcherapi.ForgeBitbucket, ""
 	if verb == "set" {
-		flags.StringVar(&kind, "kind", dispatcherapi.ForgeBitbucket, "the kind of forge: bitbucket (Bitbucket Cloud)")
+		flags.StringVar(&kind, "kind", dispatcherapi.ForgeBitbucket, "the kind of forge: bitbucket (Bitbucket Cloud) or github (GitHub)")
 		flags.StringVar(&email, "email", "", "the email of the Atlassian account when the token is its API token "+
 			"(bitbucket only; none: the token is an access token)")
 	}

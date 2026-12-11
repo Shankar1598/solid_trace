@@ -83,7 +83,17 @@ func TestTheRepositorysHostChoosesItsForge(t *testing.T) {
 	if user := fg.GitUser(); user != forge.BitbucketTokenUser {
 		t.Errorf("the git user with no connection is %q", user)
 	}
-	if _, err := d.forgeOf("7", "gitlab.com/example/shop", ""); err == nil || !strings.Contains(err.Error(), "(bitbucket.org)") {
+	gh, err := d.forgeOf("7", "github.com/example/shop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if url, err := gh.CloneURL("github.com/example/shop"); err != nil || url != "https://github.com/example/shop.git" {
+		t.Errorf("the GitHub clone URL is %q, %v", url, err)
+	}
+	if user := gh.GitUser(); user != forge.GitHubTokenUser {
+		t.Errorf("the GitHub git user is %q", user)
+	}
+	if _, err := d.forgeOf("7", "gitlab.com/example/shop", ""); err == nil || !strings.Contains(err.Error(), "(bitbucket.org, github.com)") {
 		t.Errorf("a repository on an unknown host: %v; want the known hosts", err)
 	}
 }

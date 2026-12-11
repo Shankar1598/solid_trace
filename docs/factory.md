@@ -204,6 +204,17 @@ A connection holds one of two kinds of token:
 
 A save replaces the token and the email together: a save with no `--email` makes the token an access token again. `solidtrace connections list` shows the email of each connection that holds an API token.
 
+A repository on GitHub (`github.com/owner/name`) needs a connection of the kind `github`:
+
+```sh
+solidtrace connections set github-main --kind github < github-token-file
+solidtrace projects set my-project --repository github.com/owner/name --connection github-main
+```
+
+The token is a fine-grained personal access token. Make it in the GitHub settings of the repository's owner (Settings → Developer settings → Fine-grained tokens), with the repository's owner as its resource owner and access to only that one repository, with these permissions: Contents (read and write), Pull requests (read and write) and Metadata (read). The connection takes no `--email`. The PRs of the factory show the token's owner as their author. A fine-grained token has an expiry date: write it down, and set a new token before it. The agent of each task Run can read the token, so give it access to no other repository.
+
+The kind of the connection must be the forge of the repository: the Dispatcher refuses a GitHub repository with a Bitbucket connection, and the reverse. A comment on a GitHub PR does not continue a Run, because the factory has no GitHub webhooks yet: start Runs from the CLI, MCP or Console. Dev environments work only on Bitbucket Cloud repositories, because they clone with the person's Personal Bitbucket token. The Dispatcher refuses the start of a dev environment of a GitHub repository.
+
 The first Dispatcher verb needs `--dispatcher`. Later verbs use the same URL. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks, more hosts or [MCP servers](#mcp-servers-in-runs) ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
 
 ### 11. Start the first Run

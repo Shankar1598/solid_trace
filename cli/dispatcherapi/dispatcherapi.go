@@ -1240,8 +1240,11 @@ type ProjectList struct {
 	Projects []FactorySettings `json:"projects"`
 }
 
-// ForgeBitbucket is the kind of a Bitbucket Cloud connection.
-const ForgeBitbucket = "bitbucket"
+// The kinds of forge connections.
+const (
+	ForgeBitbucket = "bitbucket"
+	ForgeGitHub    = "github"
+)
 
 // Connection is a forge or tracker connection of the Organization. The
 // Dispatcher never gives its token or its webhook secret.

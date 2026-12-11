@@ -12,15 +12,20 @@ import (
 )
 
 type forgeKind struct {
-	kind, title string
-	build       func(Config, connection) forge.Forge
+	kind, title           string
+	clonesWithPersonToken bool
+	build                 func(Config, connection) forge.Forge
 }
 
 var forgeHosts = map[string]forgeKind{
-	forge.BitbucketHost: {kind: dispatcherapi.ForgeBitbucket, title: "Bitbucket Cloud",
+	forge.BitbucketHost: {kind: dispatcherapi.ForgeBitbucket, title: "Bitbucket Cloud", clonesWithPersonToken: true,
 		build: func(c Config, conn connection) forge.Forge {
 			return &forge.Bitbucket{APIURL: c.BitbucketAPIURL, GitURL: c.BitbucketGitURL,
 				Token: conn.token, Email: conn.email, WIPRefs: c.WIPRefs}
+		}},
+	forge.GitHubHost: {kind: dispatcherapi.ForgeGitHub, title: "GitHub",
+		build: func(c Config, conn connection) forge.Forge {
+			return &forge.GitHub{APIURL: c.GitHubAPIURL, GitURL: c.GitHubGitURL, Token: conn.token, WIPRefs: c.WIPRefs}
 		}},
 }
 
@@ -32,6 +37,19 @@ func forgeKindOf(repository string) (forgeKind, error) {
 			quote(repository), strings.Join(slices.Sorted(maps.Keys(forgeHosts)), ", "))
 	}
 	return k, nil
+}
+
+func environmentForgeProblem(settings storedSettings) string {
+	k, err := forgeKindOf(settings.Repository)
+	if err != nil {
+		return err.Error()
+	}
+	if !k.clonesWithPersonToken {
+		return "a dev environment clones and saves with your Personal Bitbucket token, so it works only on a " +
+			"Bitbucket Cloud repository, and the repository of the Project " + settings.Project + " is on " + k.title +
+			" (" + settings.Repository + "): start a task Run, or work on your own machine"
+	}
+	return ""
 }
 
 func isForgeKind(kind string) bool {

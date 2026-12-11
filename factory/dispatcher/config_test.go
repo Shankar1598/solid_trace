@@ -128,6 +128,8 @@ func TestTheConfigurationNamesTheOneWrongForgeSetting(t *testing.T) {
 		{dispatcher.EnvWIPRefs, "refs/tags/wip"},
 		{dispatcher.EnvBitbucketAPIURL, "api.bitbucket.example"},
 		{dispatcher.EnvBitbucketGitURL, "ftp://bitbucket.example"},
+		{dispatcher.EnvGitHubAPIURL, "api.github.example"},
+		{dispatcher.EnvGitHubGitURL, "ftp://github.example"},
 		{dispatcher.EnvNotionAPIURL, "api.notion.example"},
 		{dispatcher.EnvIngestURL, "ingest.example.com:4443"},
 	}
@@ -158,8 +160,9 @@ func TestTheConfigurationNamesTheOneWrongForgeSetting(t *testing.T) {
 		}
 	}
 	if c, err := dispatcher.LoadConfig("", func(k string) string { return valid[k] }); err != nil ||
-		c.NotionAPIURL != dispatcher.NotionAPIURL {
-		t.Errorf("the default Notion API is %q (%v), want %s", c.NotionAPIURL, err, dispatcher.NotionAPIURL)
+		c.NotionAPIURL != dispatcher.NotionAPIURL || c.GitHubAPIURL != forge.GitHubAPIURL || c.GitHubGitURL != forge.GitHubGitURL {
+		t.Errorf("the default Notion API is %q, GitHub API %q and GitHub git URL %q (%v)", c.NotionAPIURL,
+			c.GitHubAPIURL, c.GitHubGitURL, err)
 	}
 }
 
