@@ -137,6 +137,8 @@ For each file, the command prints one line: the link, the type and the size, for
 
 When a call exits with a code that is not 0, write no link for its file, and continue with the PR. In the final reply, give the file and the error that the command printed. For example, an old SolidTrace server says `this SolidTrace server is too old for Artifacts: ask the operator to upgrade it`.
 
+When you uploaded a wrong file, run `solidtrace artifact update LINK FILE`. It replaces the file and keeps the link, so the links in the body stay correct.
+
 End the body with the line `SolidTrace Review record · round 1`. It tells the reviewer the round, and `update-pr` reads it. It is plain text, because Bitbucket shows an HTML comment as text. Write the body to `$dir/body.md`.
 
 Then check its length: run the command of step 4.4 again with `--pr-body "$dir/body.md"`. When it refuses the body (exit 1, too many lines or characters), make the body shorter and run the command again. Cut words first, and keep each item of Blast Radius and each row of the table. When the CLI does not know `--pr-body`, skip the check.
