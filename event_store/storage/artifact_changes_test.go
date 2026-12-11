@@ -308,3 +308,24 @@ func TestADeleteAfterAChangeOfTheFileDeletesTheBytesOfTheKeyThatTheRowHasThen(t 
 		t.Errorf("Expected the bytes of %s deleted and only the first bytes left for the sweep, got %v", changed.StorageKey, keys)
 	}
 }
+
+func TestADeleteAnswersWhenTheBucketHangsAndLeavesTheBytesToTheSweep(t *testing.T) {
+	store := newMemoryStore()
+	e := newTestArtifacts(t, store, t.TempDir())
+	shot := addTestArtifact(t, e, artifactPNG(500), "")
+	defer func(limit time.Duration) { artifactCleanupTimeout = limit }(artifactCleanupTimeout)
+	artifactCleanupTimeout = 50 * time.Millisecond
+	store.blockDelete = true
+
+	start := time.Now()
+	deleted, err := e.Delete(context.Background(), shot.ID, 9, changeAt)
+	if err != nil || deleted.DeletedAt == nil {
+		t.Fatalf("Expected the row marked, got %+v (%v)", deleted, err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("Expected the delete to answer soon after the cleanup limit, it took %v", took)
+	}
+	if _, ok := store.objects[shot.StorageKey]; !ok {
+		t.Errorf("Expected the bytes left for the sweep, got %v", storedKeys(store))
+	}
+}

@@ -405,7 +405,11 @@ func (e *Artifacts) Delete(ctx context.Context, id uuid.UUID, byUserID int64, at
 	return file, err
 }
 
+var artifactCleanupTimeout = 10 * time.Second
+
 func (e *Artifacts) deleteBytesOrLeaveToTheSweep(ctx context.Context, id uuid.UUID, key string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), artifactCleanupTimeout)
+	defer cancel()
 	if err := e.deleteBytes(ctx, key); err != nil {
 		logger.L.Error("Failed to delete the bytes of an Artifact that no row names; the sweep deletes them later",
 			"id", id, "storage_key", key, "error", err)

@@ -110,12 +110,13 @@ func newTestArtifacts(t *testing.T, bucket ObjectStore, dir string) *Artifacts {
 }
 
 type memoryStore struct {
-	mu         sync.Mutex
-	objects    map[string][]byte
-	modified   map[string]time.Time
-	puts       int
-	onPut      func()
-	failDelete func(key string) error
+	mu          sync.Mutex
+	objects     map[string][]byte
+	modified    map[string]time.Time
+	puts        int
+	onPut       func()
+	failDelete  func(key string) error
+	blockDelete bool
 }
 
 func newMemoryStore() *memoryStore {
@@ -138,7 +139,11 @@ func (m *memoryStore) Put(_ context.Context, key, localPath string) error {
 	return nil
 }
 
-func (m *memoryStore) Delete(_ context.Context, key string) error {
+func (m *memoryStore) Delete(ctx context.Context, key string) error {
+	if m.blockDelete {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failDelete != nil {

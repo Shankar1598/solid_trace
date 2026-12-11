@@ -385,7 +385,7 @@ class EventStore
     def artifact_write!(**request)
       execute!(
         rejected: [ RestClient::Conflict, RestClient::Gone, RestClient::PayloadTooLarge, RestClient::UnsupportedMediaType ],
-        headers: { content_type: "application/octet-stream", accept: :json }, open_timeout: 3, read_timeout: 60, **request
+        headers: { content_type: "application/octet-stream", accept: :json }, open_timeout: 3, read_timeout: 45, **request
       )
     end
 
