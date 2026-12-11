@@ -18,7 +18,7 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
     @member = create(:user)
     @organization.organization_users.create!(user: @member, role: :member)
     @project = create(:project, organization: @organization, name: "Shop")
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
   end
 
   test "an Admin saves the repository, folder and default base branch, and the Dispatcher gets them" do
@@ -156,7 +156,7 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
   end
 
   test "with no Dispatcher URL, the section is absent and Console calls no Dispatcher" do
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @organization.update!(dispatcher_url: nil)
     calls = stub_request(:any, /:8080/)
     sign_in_as(@admin)
 

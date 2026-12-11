@@ -22,10 +22,10 @@ class RunsController < ApplicationController
       kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_artifacts_path(org_slug: slug, id: params[:id], path: value)
     end
     props[:list_path] = runs_path(org_slug: slug)
-    props[:stop] = { can: Dispatcher.on? && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
+    props[:stop] = { can: Dispatcher.on?(@current_org) && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
                      sent_state: flash[:run_state].presence }
     render inertia: "Runs/Show", props: { run: props,
-                                          run_memory: Dispatcher.on? ? InertiaRails.defer { memory(params[:id]) } : nil }
+                                          run_memory: Dispatcher.on?(@current_org) ? InertiaRails.defer { memory(params[:id]) } : nil }
   end
 
   def artifacts
@@ -48,7 +48,7 @@ class RunsController < ApplicationController
   end
 
   def stop
-    raise ActiveRecord::RecordNotFound unless Dispatcher.on?
+    raise ActiveRecord::RecordNotFound unless Dispatcher.on?(@current_org)
 
     answer = Dispatcher.new(user: current_user, organization: @current_org)
       .request(:post, "/api/v1/runs/#{ERB::Util.url_encode(params[:id])}/stop")

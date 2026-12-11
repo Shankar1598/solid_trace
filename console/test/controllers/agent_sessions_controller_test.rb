@@ -103,7 +103,7 @@ class AgentSessionsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the filters in the URL go to EventStore and come back on the page, with the choices of each" do
-    InstanceSetting.current.update!(dispatcher_url: "http://dispatcher.test")
+    @organization.update!(dispatcher_url: "http://dispatcher.test")
     project = turn_on
     create(:project, organization: @organization, name: "Blog", slug: "blog")
     asked = stub_agent_sessions(project, {
@@ -149,7 +149,7 @@ class AgentSessionsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "while the Factory is off, the Project and Run filters of a link are not sent" do
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @organization.update!(dispatcher_url: nil)
     project = turn_on
     stub_agent_sessions(project, {})
     sign_in_as(@member)

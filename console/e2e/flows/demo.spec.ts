@@ -16,8 +16,8 @@ const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails',
 }).toString().trim()
 
 const demoSettings = (): { console_url: string; dispatcher_url: string; tokens: number } => JSON.parse(rails(`
-  settings = InstanceSetting.current
-  print({ console_url: settings.console_url.to_s, dispatcher_url: settings.dispatcher_url.to_s,
+  print({ console_url: InstanceSetting.current.console_url.to_s,
+          dispatcher_url: Organization.find_by!(slug: ${JSON.stringify(ORG)}).dispatcher_url.to_s,
           tokens: ApiToken.where("name LIKE ?", "Factory demo:%").count }.to_json)
 `))
 

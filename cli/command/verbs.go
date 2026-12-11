@@ -342,17 +342,31 @@ solidtrace projects secrets delete [--dispatcher URL] PROJECT NAME
     List your Organization's connections (never their tokens or
     secrets), with the webhook URL of each connection that sends
     webhooks and the time of its last webhook.
-solidtrace connections set NAME [--kind bitbucket] [--email EMAIL] [--dispatcher URL] < TOKEN
+solidtrace connections set NAME [--kind bitbucket|github] [--email EMAIL] [--dispatcher URL] < TOKEN
     Save a connection with the token on stdin, or replace its token
-    (an Admin only). The Dispatcher keeps the token encrypted. With no
-    --email, the token is a Bitbucket access token (of a workspace, a
-    project or a repository). With --email, the token is the Atlassian
-    API token of the account with that email: use it when a repository
-    has submodules that are other repositories of the workspace, and
-    the workspace has no workspace or project access token. The agent
-    of each task Run can read the token, so give the account access
-    only to the repositories that the factory needs. A save with no
-    --email makes the token an access token again.
+    (an Admin only). The Dispatcher keeps the token encrypted. The kind
+    is bitbucket (the default) or github, and it must be the forge of
+    the repository of each Project that uses the connection.
+    bitbucket: with no --email, the token is a Bitbucket access token
+    (of a workspace, a project or a repository). With --email, the
+    token is the Atlassian API token of the account with that email:
+    use it when a repository has submodules that are other
+    repositories of the workspace, and the workspace has no workspace
+    or project access token. A save with no --email makes the token an
+    access token again.
+    github: the token is a fine-grained personal access token for one
+    repository, with Contents (read and write), Pull requests (read
+    and write) and Metadata (read). It takes no --email. The PRs show
+    the token's owner as their author. Set a new token before it
+    expires. With these permissions, a Run cannot push a change to
+    .github/workflows. Give the token Workflows (read and write) too
+    only by choice: then an agent's commit can change the CI.
+    The agent of each task Run can read the token, so give it access
+    only to the repositories that the factory needs. For github, add
+    rulesets that the token's account cannot bypass: on the default
+    branch, an approval of the most recent push before each merge; on
+    the release tags, no creation, update or deletion. Turn on
+    immutable releases. docs/factory.md gives the steps.
 solidtrace connections add linear NAME --client-id ID [--team KEY] [--port PORT]
         [--dispatcher URL] < CLIENT_SECRET
     Install the Linear OAuth app as the connection NAME (an Admin only),

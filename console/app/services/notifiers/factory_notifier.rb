@@ -12,18 +12,17 @@ module Notifiers
     MAX_ATTRIBUTE = 1024
     MAX_DEDUPE_KEY = 256
 
-    def initialize(integration, kind:, notification:, issues: [], message: nil, settings: InstanceSetting.current, **)
+    def initialize(integration, kind:, notification:, issues: [], message: nil, **)
       @integration = integration
       @kind = kind
       @notification = notification
       @issue = issues.first
       @message = message
-      @settings = settings
     end
 
     def call
       raise Skipped, "The Factory starts no Run for a Monitor's resolve." if kind == IntegrationNotification::MONITOR_RESOLVED
-      raise NotConfigured, "No Dispatcher URL in Settings → Instance" if base_url.blank?
+      raise NotConfigured, "No Dispatcher URL for the Organization in Settings → Instance" if base_url.blank?
       raise NotConfigured, "No sender at the Dispatcher" if integration.sender_id.blank? || integration.sender_secret.blank?
 
       body = payload.to_json
@@ -44,10 +43,11 @@ module Notifiers
 
     private
 
-    attr_reader :integration, :kind, :notification, :issue, :message, :settings
+    attr_reader :integration, :kind, :notification, :issue, :message
 
     def base_url
-      settings.dispatcher_webhook_url.presence || settings.dispatcher_url
+      organization = integration.organization
+      organization.dispatcher_webhook_url.presence || organization.dispatcher_url
     end
 
     def webhook_url

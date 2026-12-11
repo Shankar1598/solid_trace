@@ -69,7 +69,7 @@ class FleetView
 
   def answer
     event_store_answer("fleet") do
-      runs = Dispatcher.on? ? read_runs : { "runs" => [] }
+      runs = Dispatcher.on?(organization) ? read_runs : { "runs" => [] }
       active = runs["runs"].select { |run| run["active"] }
       sessions = read_sessions(active)
       {

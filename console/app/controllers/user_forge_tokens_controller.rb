@@ -2,7 +2,7 @@
 
 class UserForgeTokensController < ApplicationController
   before_action :set_current_org
-  before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on? }
+  before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on?(@current_org) }
 
   def update
     token = params[:token].to_s.strip

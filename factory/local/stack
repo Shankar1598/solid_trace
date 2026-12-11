@@ -184,7 +184,7 @@ dispatcher_start() {
   write_dispatcher_env "$(nomad_dispatcher_token)"
   compose --profile dispatcher up --detach dispatcher
   wait_for_dispatcher
-  rails factory_demo:dispatcher_url DEMO_DISPATCHER_URL="$(dispatcher_url)" >/dev/null
+  rails factory_demo:dispatcher_url DEMO_ORG="$org" DEMO_DISPATCHER_URL="$(dispatcher_url)" >/dev/null
   echo "stack: the Dispatcher at $(dispatcher_url), for $console_url"
 }
 

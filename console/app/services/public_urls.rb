@@ -72,4 +72,12 @@ module PublicUrls
   def clean(url)
     url.to_s.strip.sub(%r{/+\z}, "").presence
   end
+
+  def well_formed?(url, path:)
+    uri = URI.parse(url)
+    uri.is_a?(URI::HTTP) && uri.host.present? && uri.userinfo.nil? && uri.query.nil? && uri.fragment.nil? &&
+      (path || uri.path.empty?)
+  rescue URI::InvalidURIError
+    false
+  end
 end

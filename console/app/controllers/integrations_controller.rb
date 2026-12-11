@@ -69,7 +69,7 @@ class IntegrationsController < ApplicationController
   end
 
   def providers_to_make
-    providers = Integration.providers_to_make
+    providers = Integration.providers_to_make(@current_org)
     admin? ? providers : providers - [ Integration::FACTORY ]
   end
 
@@ -78,8 +78,8 @@ class IntegrationsController < ApplicationController
   end
 
   def make_factory_integration
-    unless Dispatcher.on?
-      return refuse_new(provider: [ "needs the Dispatcher URL, which an Instance admin sets in Settings → Instance" ])
+    unless Dispatcher.on?(@current_org)
+      return refuse_new(provider: [ "needs the Organization's Dispatcher URL, which an Instance admin sets in Settings → Instance" ])
     end
 
     sender = FactorySender.new(user: current_user, organization: @current_org)

@@ -22,14 +22,14 @@ class Dispatcher
   SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze
   STATUS_PATH = "/api/v1/status"
 
-  def self.on?(settings: InstanceSetting.current)
-    settings.dispatcher_url.present?
+  def self.on?(organization)
+    organization&.dispatcher_url.present?
   end
 
-  def initialize(user:, organization:, settings: InstanceSetting.current, limits: {})
+  def initialize(user:, organization:, limits: {})
     @user = user
     @organization = organization
-    @url = settings.dispatcher_url
+    @url = organization.dispatcher_url
     @limits = { open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT }.merge(limits)
   end
 
@@ -41,7 +41,7 @@ class Dispatcher
   end
 
   def status
-    code, parsed = call(:get, STATUS_PATH, nil)
+    code, parsed = call(:get, STATUS_PATH, nil, token: false)
     return parsed if [ 200, 503 ].include?(code) && parsed.is_a?(Hash) && parsed.key?("solidtrace")
 
     raise Refused.new(code, parsed)
@@ -49,12 +49,15 @@ class Dispatcher
 
   private
 
-  def call(method, path, body)
-    raise Unavailable, "No Dispatcher URL is set in Settings → Instance." if @url.blank?
+  def call(method, path, body, token: true)
+    if @url.blank?
+      raise Unavailable, "The Organization #{@organization.slug} has no Dispatcher URL. An Instance admin sets it in " \
+                         "Settings → Instance."
+    end
 
     uri = URI.join("#{@url.chomp("/")}/", path.delete_prefix("/"))
     request = Net::HTTP.const_get(method.to_s.capitalize).new(uri)
-    request["Authorization"] = "Bearer #{Oauth::ConsoleToken.issue(user: @user, organization: @organization)}"
+    request["Authorization"] = "Bearer #{Oauth::ConsoleToken.issue(user: @user, organization: @organization)}" if token
     request["Accept"] = "application/json"
     if body
       request["Content-Type"] = "application/json"

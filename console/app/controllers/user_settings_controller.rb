@@ -47,7 +47,7 @@ class UserSettingsController < ApplicationController
   end
 
   def forge_token_prop
-    return nil unless @current_org && Dispatcher.on?
+    return nil unless Dispatcher.on?(@current_org)
 
     path = user_forge_token_path(org_slug: @current_org.slug)
     { set_at: PersonForgeToken.new(user: current_user, organization: @current_org).set_at, path: path, error: nil }

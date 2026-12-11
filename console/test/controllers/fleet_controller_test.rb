@@ -24,7 +24,7 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
   end
 
   def turn_on(factory: true)
-    InstanceSetting.current.update!(dispatcher_url: "http://10.100.0.3:7600") if factory
+    @organization.update!(dispatcher_url: "http://10.100.0.3:7600") if factory
     AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
   end
 

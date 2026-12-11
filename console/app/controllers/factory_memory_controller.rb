@@ -7,7 +7,7 @@ class FactoryMemoryController < ApplicationController
   # browser's request. Each answer is a page or a redirect.
   before_action { request.format = :html }
   before_action :set_current_org
-  before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on? }
+  before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on?(@current_org) }
   before_action :set_project, except: :index
 
   def index
