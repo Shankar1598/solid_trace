@@ -17,6 +17,18 @@ class Dispatcher
     end
   end
 
+  # The answer of a read from the Dispatcher, or the error to show when the
+  # Dispatcher refused it or did not answer.
+  Result = Data.define(:answer, :error, :status) do
+    def self.of
+      new(answer: yield, error: nil, status: nil)
+    rescue Refused => e
+      new(answer: nil, error: FactorySettings.message(e), status: e.status)
+    rescue Unavailable => e
+      new(answer: nil, error: e.message, status: nil)
+    end
+  end
+
   OPEN_TIMEOUT = 3
   READ_TIMEOUT = 10
   SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze

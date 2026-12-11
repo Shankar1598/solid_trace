@@ -1,16 +1,6 @@
 # frozen_string_literal: true
 
 class FactoryMemory
-  Result = Data.define(:answer, :error, :status) do
-    def self.of
-      new(answer: yield, error: nil, status: nil)
-    rescue Dispatcher::Refused => e
-      new(answer: nil, error: FactorySettings.message(e), status: e.status)
-    rescue Dispatcher::Unavailable => e
-      new(answer: nil, error: e.message, status: nil)
-    end
-  end
-
   def initialize(user:, organization:)
     @user = user
     @organization = organization
