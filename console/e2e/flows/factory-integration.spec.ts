@@ -145,7 +145,7 @@ test('a Monitor with the Factory Integration starts one Run, with its cause repo
   await row.getByRole('link').first().click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/runs/${runId}`))
   await expect(page.getByRole('heading', { name: 'Cause report' })).toBeVisible()
-  await expect(page.getByText(MONITOR_CAUSE, { exact: true })).toBeVisible()
+  await expect(page.getByText(MONITOR_CAUSE, { exact: true }).first()).toBeVisible()
   await expect(page.getByText(INTEGRATION).first()).toBeVisible()
 
   expect(errors, flow.log()).toEqual([])
