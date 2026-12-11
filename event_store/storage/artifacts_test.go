@@ -87,7 +87,10 @@ CREATE TABLE artifacts (
 	uploaded_by_user_id INTEGER,
 	created_at DATETIME(6) NOT NULL,
 	deleted_at DATETIME(6),
-	chapters JSON
+	chapters JSON,
+	deleted_by_user_id INTEGER,
+	changed_at DATETIME(6),
+	changed_by_user_id INTEGER
 );
 CREATE UNIQUE INDEX index_artifacts_on_session_and_sha256 ON artifacts (organization_id, agent_session_id, sha256)
 	WHERE deleted_at IS NULL;
@@ -108,12 +111,13 @@ func newTestArtifacts(t *testing.T, bucket ObjectStore, dir string) *Artifacts {
 }
 
 type memoryStore struct {
-	mu         sync.Mutex
-	objects    map[string][]byte
-	modified   map[string]time.Time
-	puts       int
-	onPut      func()
-	failDelete func(key string) error
+	mu          sync.Mutex
+	objects     map[string][]byte
+	modified    map[string]time.Time
+	puts        int
+	onPut       func()
+	failDelete  func(key string) error
+	blockDelete bool
 }
 
 func newMemoryStore() *memoryStore {
@@ -136,7 +140,11 @@ func (m *memoryStore) Put(_ context.Context, key, localPath string) error {
 	return nil
 }
 
-func (m *memoryStore) Delete(_ context.Context, key string) error {
+func (m *memoryStore) Delete(ctx context.Context, key string) error {
+	if m.blockDelete {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failDelete != nil {
@@ -182,7 +190,7 @@ func artifactUpload(data []byte) ArtifactUpload {
 	contentType, _ := ArtifactContentType(data)
 	return ArtifactUpload{
 		OrganizationID: 1, AgentSessionID: uuid.MustParse("6b1f6c4e-2a3d-4e5f-8a9b-0c1d2e3f4a5b"), UserID: 7,
-		ContentType: contentType, Bytes: data, At: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC),
+		ArtifactFile: ArtifactFile{ContentType: contentType, Bytes: data}, At: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC),
 	}
 }
 

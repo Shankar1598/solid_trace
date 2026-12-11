@@ -35,7 +35,7 @@ class ArtifactBytesController < ApplicationController
 
   def keep_in_browser(file)
     response.headers["ETag"] = %("#{file.sha256}")
-    response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    response.headers["Cache-Control"] = "private, max-age=0, must-revalidate"
   end
 
   def stream_bytes(file)

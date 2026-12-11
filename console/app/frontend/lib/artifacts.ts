@@ -10,7 +10,9 @@ export interface Artifact {
   agent_session_id: string
   uploaded_by: string | null
   created_at: string
+  changed_at: string | null
   deleted_at: string | null
+  deleted_by: string | null
   chapters: Chapter[] | null
 }
 
@@ -72,7 +74,9 @@ export const artifactListPath = (slug: string, before?: string | null) =>
 
 export const artifactPath = (slug: string, id: string) => `/${slug}/artifacts/${id}`
 
-export const artifactBytesPath = (slug: string, id: string) => `${artifactPath(slug, id)}/file`
+// v0.30.1 let browsers keep the bytes of /file for a year, so a changed file needs a URL of its own.
+export const artifactBytesPath = (slug: string, id: string, changedAt: string | null) =>
+  changedAt ? `${artifactPath(slug, id)}/file?${new URLSearchParams({ v: changedAt })}` : `${artifactPath(slug, id)}/file`
 
 export type ArtifactKind = { kind: 'deleted'; deletedAt: string } | { kind: StoredKind }
 
@@ -95,8 +99,9 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 const DELETED_DAY = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
 
-export function artifactDeletedText(createdAt: string, deletedAt: string): string {
+export function artifactDeletedText(createdAt: string, deletedAt: string, deletedBy: string | null): string {
   const deleted = new Date(deletedAt)
+  if (deletedBy) return `This Artifact was deleted on ${DELETED_DAY.format(deleted)} by ${deletedBy}.`
   const days = Math.floor((deleted.getTime() - new Date(createdAt).getTime()) / DAY_MS)
   return `This Artifact was deleted on ${DELETED_DAY.format(deleted)} by Artifact Retention, ${days} ${days === 1 ? 'day' : 'days'} after its upload.`
 }

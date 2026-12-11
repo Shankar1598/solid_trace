@@ -13,11 +13,14 @@ import (
 )
 
 type Artifact struct {
-	ID          string
-	SessionID   string
-	Caption     string
-	ContentType string
-	Bytes       []byte
+	ID           string
+	Organization string
+	SessionID    string
+	Caption      string
+	ContentType  string
+	Bytes        []byte
+	Deleted      bool
+	Locked       bool
 }
 
 type artifactKind struct {
@@ -155,7 +158,7 @@ func (f *AgentAPI) addArtifact(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusCreated
 	file := f.artifacts[id]
 	if file == nil {
-		file = &Artifact{ID: id, SessionID: sessionID, Caption: caption, ContentType: kind.contentType, Bytes: body}
+		file = &Artifact{ID: id, Organization: org.Slug, SessionID: sessionID, Caption: caption, ContentType: kind.contentType, Bytes: body}
 		if f.artifacts == nil {
 			f.artifacts = map[string]*Artifact{}
 		}
@@ -170,6 +173,97 @@ func (f *AgentAPI) addArtifact(w http.ResponseWriter, r *http.Request) {
 		"content_type": file.ContentType,
 		"byte_size":    len(file.Bytes),
 	})
+}
+
+func (f *AgentAPI) changeArtifact(w http.ResponseWriter, r *http.Request) {
+	org := f.check(w, r)
+	if org == nil {
+		return
+	}
+	body, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	file := f.changeable(w, r, org)
+	if file == nil {
+		return
+	}
+	if file.Deleted {
+		writeJSON(w, http.StatusGone, map[string]any{"error": "This Artifact is deleted, so it cannot change."})
+		return
+	}
+	query := r.URL.Query()
+	if !query.Has("caption") && len(body) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Send a caption, a file as the body, or both."})
+		return
+	}
+	if len(body) > 0 {
+		kind, known := artifactType(body)
+		if !known {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{"error": "An Artifact is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, an HTML page in UTF-8, or a Markdown text file in UTF-8."})
+			return
+		}
+		for _, other := range f.artifacts {
+			if other != file && other.SessionID == file.SessionID && !other.Deleted && bytes.Equal(other.Bytes, body) {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "Another Artifact of this Agent session has the same file. Send another file, or use the link of that Artifact."})
+				return
+			}
+		}
+		file.Bytes, file.ContentType = body, kind.contentType
+	}
+	if query.Has("caption") {
+		file.Caption = query.Get("caption")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":           file.ID,
+		"url":          fmt.Sprintf("%s/%s/artifacts/%s", f.ConsoleURL, org.Slug, file.ID),
+		"caption":      file.Caption,
+		"content_type": file.ContentType,
+		"byte_size":    len(file.Bytes),
+	})
+}
+
+func (f *AgentAPI) deleteArtifact(w http.ResponseWriter, r *http.Request) {
+	org := f.check(w, r)
+	if org == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	file := f.changeable(w, r, org)
+	if file == nil {
+		return
+	}
+	file.Deleted = true
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":         file.ID,
+		"url":        fmt.Sprintf("%s/%s/artifacts/%s", f.ConsoleURL, org.Slug, file.ID),
+		"deleted_at": "2026-12-11T09:00:00Z",
+	})
+}
+
+func (f *AgentAPI) changeable(w http.ResponseWriter, r *http.Request, org *Organization) *Artifact {
+	if f.NoArtifacts {
+		http.NotFound(w, r)
+		return nil
+	}
+	id := r.PathValue("id")
+	file := f.artifacts[id]
+	if file == nil || file.Organization != org.Slug {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("No Artifact %s in %s.", id, org.Name)})
+		return nil
+	}
+	if file.Locked {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error": fmt.Sprintf("Only the person who uploaded Artifact %s, a token of its Run, or an Admin of %s can change or delete it.", id, org.Name)})
+		return nil
+	}
+	return file
+}
+
+func (f *AgentAPI) LockArtifact(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.artifacts[id].Locked = true
 }
 
 func artifactID(sessionID string, body []byte) string {

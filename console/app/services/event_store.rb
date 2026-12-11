@@ -203,6 +203,15 @@ class EventStore
       raise Unavailable, "EventStore connection error: #{e.message}"
     end
 
+    def change_artifact!(id:, user_id:, caption: nil, text: nil)
+      params = { user_id: user_id, caption: caption, text: (1 unless text.nil?) }.compact
+      artifact_write!(method: :patch, url: "#{artifact_url(id)}?#{URI.encode_www_form(params)}", payload: text.to_s)
+    end
+
+    def delete_artifact!(id:, user_id:)
+      artifact_write!(method: :delete, url: "#{artifact_url(id)}?#{URI.encode_www_form(user_id: user_id)}")
+    end
+
     def transaction!(project_id:, name:, from:, to:, environment: nil, read_timeout: 10)
       body = { name: name, from: utc(from), to: utc(to), environment: environment.to_s }
       post!("#{base_url}/api/#{project_id}/transaction", body, read_timeout: read_timeout, open_timeout: 3)
@@ -369,9 +378,20 @@ class EventStore
       execute!(method: :get, url: url, headers: { accept: :json, params: params })
     end
 
-    def execute!(sql: false, **request)
+    def artifact_url(id)
+      "#{base_url}/artifacts/#{ERB::Util.url_encode(id)}"
+    end
+
+    def artifact_write!(**request)
+      execute!(
+        rejected: [ RestClient::Conflict, RestClient::Gone, RestClient::PayloadTooLarge, RestClient::UnsupportedMediaType ],
+        headers: { content_type: "application/octet-stream", accept: :json }, open_timeout: 3, read_timeout: 45, **request
+      )
+    end
+
+    def execute!(sql: false, rejected: [], **request)
       JSON.parse(RestClient::Request.execute(**request).body)
-    rescue RestClient::BadRequest => e
+    rescue RestClient::BadRequest, *rejected => e
       raise Rejected, parse_body(e.response&.body)
     rescue RestClient::Forbidden => e
       raise SQLQueriesOff if sql

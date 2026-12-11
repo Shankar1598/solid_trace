@@ -261,6 +261,34 @@ func (c *Client) AddArtifact(ctx context.Context, sessionID, caption string, dat
 	return answer, err
 }
 
+// ChangeArtifact changes the caption (nil: keep; "": remove), the file
+// (nil: keep), or both, of an Artifact. The id and the link stay. The
+// token's user must have uploaded it or be an Admin, or the token is of
+// the Run of its Agent session.
+func (c *Client) ChangeArtifact(ctx context.Context, id string, caption *string, data []byte) (Artifact, error) {
+	path := "/artifacts/" + url.PathEscape(id)
+	if caption != nil {
+		path += "?" + url.Values{"caption": {*caption}}.Encode()
+	}
+	ctx, cancel, hc := c.uploadClient(ctx, len(data))
+	defer cancel()
+	var body *requestBody
+	if data != nil {
+		body = &requestBody{data: data}
+	}
+	var answer Artifact
+	err := c.callWith(ctx, hc, http.MethodPatch, path, body, &answer)
+	return answer, err
+}
+
+// DeleteArtifact deletes an Artifact, by the same rule as ChangeArtifact.
+// A delete of a deleted Artifact answers it again.
+func (c *Client) DeleteArtifact(ctx context.Context, id string) (Artifact, error) {
+	var answer Artifact
+	err := c.callWith(ctx, c.HTTP, http.MethodDelete, "/artifacts/"+url.PathEscape(id), nil, &answer)
+	return answer, err
+}
+
 type requestBody struct {
 	data     []byte
 	encoding string
