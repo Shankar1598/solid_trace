@@ -60,6 +60,9 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 			s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 			at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 			environmentRun(t, s, at, c.started)
+			if err := s.setPlace("e1", place{vm: "env-r1"}, ""); err != nil {
+				t.Fatal(err)
+			}
 			if c.started {
 				readyShell(t, s, "e1", at)
 			}
@@ -76,7 +79,14 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 			if cmds := vmCommands([]runVM{vmOf(t, s)}, true); len(cmds) != 1 || cmds[0].op != vmCreate {
 				t.Errorf("the VM commands are %+v: the VM that is lost is not deleted", cmds)
 			}
-			run := nextExecution(t, s, "e2", at.Add(time.Hour+time.Second), true)
+			nextExecution(t, s, "e2", at.Add(time.Hour+time.Second), false)
+			if err := s.setPlace("e2", place{vm: "env-r1"}, ""); err != nil {
+				t.Fatal(err)
+			}
+			run, err := s.startExecution("e2", at.Add(time.Hour+time.Second), defaultLimits, logsStart{})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-r1" {
 				t.Errorf("the next Execution goes to the node %q (%v), want env-r1", c.vm, err)
 			}
@@ -356,10 +366,13 @@ func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
 	}
 }
 
-func TestTheNextExecutionOnTheNewVMRestoresTheRunsOwnSave(t *testing.T) {
+func TestALostVMPastTheReturnWaitGetsANewVMThatTheNextExecutionKnowsIsNew(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	environmentRun(t, s, at, false)
+	if err := s.setPlace("e1", place{vm: "env-r1"}, ""); err != nil {
+		t.Fatal(err)
+	}
 	lost := at.Add(time.Hour)
 	lostAndWaiting(t, s, at, lost)
 	wait := DefaultEnvironmentReturnWait
@@ -382,14 +395,21 @@ func TestTheNextExecutionOnTheNewVMRestoresTheRunsOwnSave(t *testing.T) {
 	if got := vmCommands(vms, false); !slices.Equal(got, want) {
 		t.Errorf("the VM commands are %+v, want %+v", got, want)
 	}
-	run := nextExecution(t, s, "e3", lost.Add(wait), true)
+	nextExecution(t, s, "e3", lost.Add(wait), false)
+	if err := s.setPlace("e3", place{vm: "env-r1-2"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.startExecution("e3", lost.Add(wait), defaultLimits, logsStart{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-r1-2" {
 		t.Errorf("the next Execution goes to the node %q (%v), want env-r1-2", c.vm, err)
 	}
 	if run.restore == nil || run.restore.Run != "" || !slices.Equal(run.restore.Executions, []string{"e1"}) {
 		t.Errorf("the Restore on the new VM is %+v, want the Run's own save of e1", run.restore)
 	}
-	wantLost := dispatcherapi.LostMachine{Reason: dispatcherapi.MachineLost, At: lost}
+	wantLost := dispatcherapi.LostMachine{Reason: dispatcherapi.MachineLost, At: lost, NewVM: true}
 	if run.lostMachine == nil || *run.lostMachine != wantLost {
 		t.Errorf("the lost machine on the new VM is %+v, want %+v", run.lostMachine, wantLost)
 	}

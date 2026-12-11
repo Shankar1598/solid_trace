@@ -107,8 +107,13 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (kept, r
 		e.workDir, runSetup = checkout, false
 	}
 	if markedRun == e.task.RunID {
-		e.addShellNote(cameBackNote(e.task.LostMachine, runSetup && e.task.Setup != ""))
-		fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
+		lost := e.task.LostMachine
+		e.addShellNote(cameBackNote(lost, runSetup && e.task.Setup != ""))
+		went := "the VM came back"
+		if lost != nil && lost.NewVM {
+			went = "a new VM has the data disk of the lost VM"
+		}
+		fmt.Fprintf(e.log, "wrapper: %s: the wrapper keeps the checkout %s and the home of the Run %s\n", went,
 			checkout, markedRun)
 	} else {
 		e.addShellNote(earlierRunNote(markedRun))
@@ -137,12 +142,21 @@ func (e *execution) checkoutMark(ctx context.Context, environ []string, checkout
 	return run
 }
 
+// cameBackNote tells the person that the Run's VM was lost, and that its
+// disk is back: on the same VM, or on a new VM when the lost VM did not come
+// back.
 func cameBackNote(l *dispatcherapi.LostMachine, setupRan bool) string {
-	went := "this VM was lost"
+	why := ""
 	if l != nil && l.Reason != "" {
-		went = fmt.Sprintf("this VM was lost (%s at %s)", l.Reason, l.At.UTC().Format("15:04 MST"))
+		why = fmt.Sprintf(" (%s at %s)", l.Reason, l.At.UTC().Format("15:04 MST"))
 	}
-	note := went + " and came back with its disk: your checkout, your home and the Docker volumes are as they were"
+	note := "this VM was lost" + why + " and came back with its disk: your checkout, your home and the Docker " +
+		"volumes are as they were"
+	if l != nil && l.NewVM {
+		note = "the VM of this dev environment was lost" + why + " and did not come back. This new VM has its data " +
+			"disk: your checkout, your home and the Docker data are as they were, but what you changed outside " +
+			"them on the old VM is gone"
+	}
 	if setupRan {
 		note += ", and the setup command ran again"
 	}

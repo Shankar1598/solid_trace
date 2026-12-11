@@ -476,6 +476,17 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 }
 
 func (r *Runner) startWrapper(ctx context.Context, x fakerunner.Execution) error {
+	// As on Nomad, a held Execution gets the machine of its node when it
+	// starts: a new VM's create gives the node its data disk after the
+	// dispatch.
+	for i, kv := range x.Env {
+		switch {
+		case strings.HasPrefix(kv, wrapper.EnvWorkspace+"="):
+			x.Env[i] = wrapper.EnvWorkspace + "=" + r.Workspace(x.ID)
+		case strings.HasPrefix(kv, wrapper.EnvHome+"="):
+			x.Env[i] = wrapper.EnvHome + "=" + r.Home(x.ID)
+		}
+	}
 	path := filepath.Join(r.dir, "identity-"+x.ID+".jwt")
 	if err := os.WriteFile(path, []byte(r.Identity(Workload(x.ID))), 0o600); err != nil {
 		return err
@@ -592,7 +603,11 @@ func (r *Runner) Workload(_ context.Context, identity dispatcher.Identity) (disp
 	if _, known := r.Fake.State(execution); !known {
 		return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 	}
-	return dispatcher.Workload{Name: identity.Subject, VM: VM(execution), Zone: Zone}, nil
+	// As on Nomad, the VM is the node of the Execution, when it has one.
+	r.mu.Lock()
+	vm := cmp.Or(r.nodes[execution], VM(execution))
+	r.mu.Unlock()
+	return dispatcher.Workload{Name: identity.Subject, VM: vm, Zone: Zone}, nil
 }
 
 func (r *Runner) Stop(ctx context.Context, workload string) error {

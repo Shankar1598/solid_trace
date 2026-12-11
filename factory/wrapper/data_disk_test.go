@@ -13,11 +13,12 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-func dataDiskEnv(t *testing.T, factoryFile string) (*factorytest.Env, *factorytest.Person) {
+func dataDiskEnv(t *testing.T, factoryFile string, options ...factorytest.Option) (*factorytest.Env,
+	*factorytest.Person) {
 	t.Helper()
-	env, ana := environmentEnv(t, factoryFile, func(e *factorytest.Env) {
+	env, ana := environmentEnv(t, factoryFile, append([]factorytest.Option{func(e *factorytest.Env) {
 		e.Config.EnvironmentCreate = e.Runner.DataDiskCreate()
-	})
+	}}, options...)...)
 	env.Forge.Push("example/shop", "main", map[string]string{".gitignore": "local.log\n", "app.rb": "old\n"},
 		"Files of the shop")
 	return env, ana
@@ -197,5 +198,58 @@ func TestAKeptCheckoutThatTheWrapperCannotUseWellStillGetsTheShell(t *testing.T)
 	if out := env.Runner.Fake.Output(execution); !strings.Contains(out, "wrapper: warning: mark the checkout of the Run") ||
 		!strings.Contains(out, "the checkout keeps the mark of the Run "+first) {
 		t.Errorf("the wrapper does not warn that the mark of the kept checkout failed:\n%s", out)
+	}
+}
+
+func TestANewVMOfTheSameRunKeepsTheCheckoutAndTheHomeOfTheDataDisk(t *testing.T) {
+	env, ana := dataDiskEnv(t, "[environment]\n"+`setup = "echo run >> \"$HOME/setups.txt\""`+"\n",
+		func(e *factorytest.Env) { e.Config.EnvironmentReturnWait = time.Minute })
+	id, terminal := startEnvironment(t, env, ana)
+	first := getRun(t, ana, id).Executions[0]
+	typeLine(t, env, terminal, `echo new > app.rb && echo home > "$HOME/notes.txt" && echo done-$((1+1))`, "done-2")
+
+	env.Runner.HoldMachines()
+	if err := env.Runner.Fake.LoseMachine(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitForRun := func(what string, ok func(dispatcherapi.Run) bool) dispatcherapi.Run {
+		t.Helper()
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if run := getRun(t, ana, id); ok(run) {
+				return run
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no %s after 30 s\n%s", what, env.Logs())
+			}
+		}
+	}
+	waitForRun("Execution that waits for the lost VM", func(r dispatcherapi.Run) bool { return len(r.Executions) == 2 })
+	env.Clock.Advance(2 * time.Minute)
+	run := waitForRun("Execution on a new VM", func(r dispatcherapi.Run) bool {
+		return len(r.Executions) == 3 && len(env.Runner.Waiting()) == 2
+	})
+	env.Runner.GiveMachines()
+	terminal, err := env.Runner.TakeOver.WaitForTerminal(2, 30*time.Second)
+	if err != nil {
+		t.Fatalf("no shell on the new VM: %v\n%s", err, env.Logs())
+	}
+	next := getRun(t, ana, id).Executions[2]
+	if next.ID != run.Executions[2].ID || next.VM == first.VM {
+		t.Errorf("the third Execution %s is on the VM %s, want a new VM, not %s", next.ID, next.VM, first.VM)
+	}
+	want := "SolidTrace: the VM of this dev environment was lost (machine lost at "
+	wantEnd := ") and did not come back. This new VM has its data disk: your checkout, your home and the Docker " +
+		"data are as they were, but what you changed outside them on the old VM is gone, and the setup command " +
+		"ran again."
+	if line := shellLine(t, env, terminal); !strings.HasPrefix(line, want) || !strings.HasSuffix(line, wantEnd) {
+		t.Errorf("the shell's line is %q, want the line of a new VM", line)
+	}
+	typeLine(t, env, terminal, `cat app.rb "$HOME/notes.txt" "$HOME/setups.txt"; echo read-$((1+2))`, "read-3")
+	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "new\nhome\nrun\nrun\nread-3") {
+		t.Errorf("the new VM does not have the checkout and the home of the lost VM:\n%s", screen)
+	}
+	if out := env.Runner.Fake.Output(next.ID); !strings.Contains(out,
+		"a new VM has the data disk of the lost VM: the wrapper keeps the checkout") {
+		t.Errorf("the wrapper on the new VM did not keep the checkout:\n%s", out)
 	}
 }

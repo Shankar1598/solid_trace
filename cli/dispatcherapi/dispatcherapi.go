@@ -538,6 +538,10 @@ type LostMachine struct {
 	// Reason is EndPreempted, EndMachineStopped or MachineLost.
 	Reason string    `json:"reason"`
 	At     time.Time `json:"at"`
+	// NewVM is true when the lost VM did not come back, and this Execution
+	// runs on another VM: the new VM of the Run, with the lost VM's data
+	// disk when the dev pool has data disks.
+	NewVM bool `json:"new_vm,omitempty"`
 }
 
 // Restore tells a new Execution that the machine of the Run's last

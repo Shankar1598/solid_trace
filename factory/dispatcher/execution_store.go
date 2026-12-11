@@ -268,7 +268,7 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	if run.restore, err = restoreOf(tx, runID, id); err != nil {
 		return run, err
 	}
-	if run.lostMachine, err = lastLostMachine(tx, runID); err != nil {
+	if run.lostMachine, err = lastLostMachine(tx, runID, id); err != nil {
 		return run, err
 	}
 	run.startedAt = time.UnixMicro(started).UTC()

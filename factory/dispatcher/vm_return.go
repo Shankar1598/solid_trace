@@ -59,12 +59,17 @@ func waitForVMReturn(tx *sql.Tx, runID, id, lost string, started bool, at time.T
 	return r, markRestarted(tx, id)
 }
 
-func lastLostMachine(tx *sql.Tx, runID string) (*dispatcherapi.LostMachine, error) {
+// lastLostMachine is the last lost machine of a dev environment's Run, for
+// the Execution id. Its VM is new when the two Executions have other VMs.
+func lastLostMachine(tx *sql.Tx, runID, id string) (*dispatcherapi.LostMachine, error) {
 	var l dispatcherapi.LostMachine
 	var at int64
-	err := tx.QueryRow(`SELECT e.machine_lost, e.ended_at FROM executions e JOIN runs r ON r.id = e.run_id
+	err := tx.QueryRow(`SELECT e.machine_lost, e.ended_at,
+		e.vm != '' AND me.vm != '' AND e.vm != me.vm
+		FROM executions e JOIN runs r ON r.id = e.run_id JOIN executions me ON me.id = ?
 		WHERE e.run_id = ? AND r.kind = ? AND e.machine_lost != '' AND e.ended_at IS NOT NULL
-		ORDER BY e.ended_at DESC, e.rowid DESC LIMIT 1`, runID, dispatcherapi.RunEnvironment).Scan(&l.Reason, &at)
+		ORDER BY e.ended_at DESC, e.rowid DESC LIMIT 1`, id, runID, dispatcherapi.RunEnvironment).
+		Scan(&l.Reason, &at, &l.NewVM)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
