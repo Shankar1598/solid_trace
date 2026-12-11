@@ -21,8 +21,7 @@
 # pd-balanced, and FACTORY_ENVIRONMENT_DATA_DISK_SIZE in GB, default 100). The group's
 # stateful policy has the boot disk with the delete rule ON_PERMANENT_INSTANCE_DELETION: the
 # delete of the VM deletes its boot disk. The Dispatcher deletes a data disk after its keep
-# time with delete-disk. delete-disk deletes the disk of that name in the region: a data disk,
-# or a disk with the name of a VM, which is an old kept disk.
+# time with delete-disk, which deletes the disk of that name in the region.
 #
 # When Google does not make the VM in the disk's zone in about 2 minutes, or its last try has
 # only errors that say the zone has no capacity (see capacity), the group keeps the VM and
