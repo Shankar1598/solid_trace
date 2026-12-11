@@ -463,7 +463,7 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
   expect(errors).toEqual([])
 })
 
-test('the next dev environment of a branch restores the work that the last one did not commit, mounts no kept disk, and --fresh does not', async ({ browser }) => {
+test('the next dev environment of a branch gets the data disk of the last one and restores its save, and --fresh gets a new disk and does not', async ({ browser }) => {
   test.setTimeout(240_000)
   const memberPage = await signedInPage(browser, MEMBER)
   const errors = watchErrors(memberPage)
@@ -479,13 +479,22 @@ test('the next dev environment of a branch restores the work that the last one d
     const n = (await control('GET', '/terminals')).terminals.length
     return (await control('POST', `/terminals/${n}/type`, { shell: true, line, want })).screen
   }
+  const disk = (id: string) => `data-${id.toLowerCase().replace(/[^a-z0-9]/g, '-')}`
+  const dataDisk = memberPage.locator('[data-environment="data-disk"]')
   const stop = async (id: string) => {
     const stopped = solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
     expect(stopped.code, stopped.out + stopped.err).toBe(0)
     await expect(async () => {
       await memberPage.goto(`/${ORG}/runs/${id}`)
       await expect(memberPage.locator('[data-section="events"] [data-event="execution_ended"]')).toHaveCount(1, { timeout: 1_000 })
+      await expect(dataDisk.locator('[data-data-disk-state]')).toContainText('free: deleted', { timeout: 1_000 })
     }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
+  }
+  const showsDisk = async (id: string, name: string, origin: string) => {
+    await memberPage.goto(`/${ORG}/runs/${id}`)
+    await expect(dataDisk.locator(`[data-data-disk="${name}"]`)).toBeVisible()
+    await expect(dataDisk.locator('[data-data-disk-origin]')).toContainText(origin)
+    await expect(dataDisk.locator('[data-data-disk-state]')).toHaveText('a VM has it')
   }
 
   try {
@@ -497,7 +506,8 @@ test('the next dev environment of a branch restores the work that the last one d
     await card.locator('[data-action="set-forge-token"]').click()
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
 
-    const first = start()
+    const first = start('--fresh')
+    await showsDisk(first, disk(first), 'new: this Run made it')
     await typeInShell(`echo work-${RUN} > restore.txt && echo saved-$((1+1))`, 'saved-2')
     await stop(first)
 
@@ -505,13 +515,13 @@ test('the next dev environment of a branch restores the work that the last one d
     const screen = await typeInShell('cat restore.txt && echo read-$((1+2))', 'read-3')
     expect(screen).toContain(`SolidTrace: restored the work that was not committed from ${first} (`)
     expect(screen).toContain(`work-${RUN}\nread-3`)
-    const home = await typeInShell('test -e ~/previous || echo no-previous-$((2+3))', 'no-previous-5')
-    expect(home).not.toContain('are at ~/previous')
+    await showsDisk(second, disk(first), `reused: made by Run ${first}`)
     await stop(second)
 
-    start('--fresh')
-    const fresh = await typeInShell('test -e restore.txt || echo clean-$((1+3))', 'clean-4')
-    expect(fresh).not.toContain('SolidTrace: restored')
+    const fresh = start('--fresh')
+    const clean = await typeInShell('test -e restore.txt || echo clean-$((1+3))', 'clean-4')
+    expect(clean).not.toContain('SolidTrace: restored')
+    await showsDisk(fresh, disk(fresh), 'new: this Run made it')
   } finally {
     for (const id of started) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
   }
