@@ -29,18 +29,18 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 		}
 		return dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSetupFailed, Error: err.Error()}
 	}
-	kept, err := e.keepCheckout(ctx, environ)
+	kept, runSetup, err := e.keepCheckout(ctx, environ)
 	if err == nil && !kept {
-		err = e.checkoutRun(ctx, environ)
-	}
-	if err == nil {
-		err = e.markCheckout(ctx, environ)
+		runSetup = true
+		if err = e.checkoutRun(ctx, environ); err == nil {
+			err = e.markCheckout(ctx, environ)
+		}
 	}
 	if err != nil {
 		return setupFailed(err)
 	}
 	e.reportStep(dispatcherapi.StepCloned)
-	if e.task.Setup != "" {
+	if e.task.Setup != "" && runSetup {
 		if err := e.runSetupCommand(ctx, environ); err != nil {
 			return setupFailed(err)
 		}
@@ -62,45 +62,52 @@ func (e *execution) markCheckout(ctx context.Context, environ []string) error {
 	return nil
 }
 
-func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, error) {
+// keepCheckout keeps the checkout and the home on the disk when the checkout
+// has the mark of a Run. It never deletes a checkout that it cannot use well:
+// the person gets the shell, with a note. runSetup is false when the checkout
+// has no Project's folder, the folder of the setup command.
+func (e *execution) keepCheckout(ctx context.Context, environ []string) (kept, runSetup bool, err error) {
 	repository, err := checkRepository(e.task.Repository)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	folder, err := checkFolder(e.task.Folder)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	checkout := e.cfg.checkout(repository)
 	markedRun := e.checkoutMark(ctx, environ, checkout)
 	if markedRun == "" {
-		return false, nil
+		return false, false, nil
 	}
 	e.restoring.Store(false)
 	e.checkout = checkout
 	if err := e.renewSecrets(); err != nil {
-		return false, err
+		return false, false, err
 	}
 	if err := e.makeRunUserDirs(); err != nil {
-		return false, err
+		return false, false, err
 	}
 	if err := e.uploads.prepare(e.runUser); err != nil {
-		return false, fmt.Errorf("make the project directory: %w", err)
+		return false, false, fmt.Errorf("make the project directory: %w", err)
 	}
 	if err := e.memory.restore(ctx); err != nil {
-		return false, err
+		return false, false, err
 	}
-	tip, _, err := e.git(ctx, environ, checkout, "rev-parse", "HEAD")
-	if err != nil {
-		return false, fmt.Errorf("find the HEAD of the checkout: %w", err)
+	if err := e.markCheckout(ctx, environ); err != nil {
+		fmt.Fprintf(e.log, "wrapper: warning: %v: the checkout keeps the mark of the Run %s\n", err, markedRun)
 	}
-	e.remoteTip.Store(strings.TrimSpace(tip))
-	e.workDir = filepath.Join(checkout, folder)
+	if tip, _, err := e.git(ctx, environ, checkout, "rev-parse", "HEAD"); err != nil {
+		fmt.Fprintf(e.log, "wrapper: warning: find the HEAD of the checkout: %v\n", err)
+	} else {
+		e.remoteTip.Store(strings.TrimSpace(tip))
+	}
+	e.workDir, runSetup = filepath.Join(checkout, folder), true
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
-		return false, fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
+		e.workDir, runSetup = checkout, false
 	}
 	if markedRun == e.task.RunID {
-		e.addShellNote(cameBackNote(e.task.LostMachine))
+		e.addShellNote(cameBackNote(e.task.LostMachine, runSetup && e.task.Setup != ""))
 		fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
 			checkout, markedRun)
 	} else {
@@ -108,7 +115,12 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 		fmt.Fprintf(e.log, "wrapper: the data disk has the checkout %s and the home of the Run %s: the wrapper keeps "+
 			"them, with no clone and no restore\n", checkout, markedRun)
 	}
-	return true, nil
+	if !runSetup {
+		e.addShellNote(noFolderNote(folder, e.task.Setup != ""))
+		fmt.Fprintf(e.log, "wrapper: the kept checkout has no folder %s, the Project's folder: the shell starts in %s, "+
+			"with no setup command\n", folder, checkout)
+	}
+	return true, runSetup, nil
 }
 
 // checkoutMark is the Run that made the checkout on the disk, from the mark
@@ -127,17 +139,29 @@ func (e *execution) checkoutMark(ctx context.Context, environ []string, checkout
 	return run
 }
 
-func cameBackNote(l *dispatcherapi.LostMachine) string {
+func cameBackNote(l *dispatcherapi.LostMachine, setupRan bool) string {
 	went := "this VM was lost"
 	if l != nil && l.Reason != "" {
 		went = fmt.Sprintf("this VM was lost (%s at %s)", l.Reason, l.At.UTC().Format("15:04 MST"))
 	}
-	return went + " and came back with its disk: your checkout, your home and the Docker volumes are as they were, " +
-		"and the setup command ran again."
+	note := went + " and came back with its disk: your checkout, your home and the Docker volumes are as they were"
+	if setupRan {
+		note += ", and the setup command ran again"
+	}
+	return note + "."
 }
 
 func earlierRunNote(markedRun string) string {
 	return fmt.Sprintf("your checkout, home and Docker data from %s are on this VM as you left them.", markedRun)
+}
+
+func noFolderNote(folder string, setup bool) string {
+	note := "the checkout has no folder " + folder + ", the Project's folder (for example, the branch that you " +
+		"checked out does not have it), so the shell starts in the checkout's root"
+	if setup {
+		note += ", and the setup command did not run"
+	}
+	return note + "."
 }
 
 func (e *execution) addShellNote(line string) {
