@@ -62,6 +62,27 @@ func TestAChangeOfTheCaptionOnlyKeepsTheFileAndItsKey(t *testing.T) {
 	}
 }
 
+func TestAChangeRecordsItsPersonAndALaterChangeRecordsTheLaterPerson(t *testing.T) {
+	e := newTestArtifacts(t, newMemoryStore(), t.TempDir())
+	shot := addTestArtifact(t, e, artifactPNG(500), "Before")
+
+	changed, err := e.Change(context.Background(), shot.ID, ArtifactChange{Caption: caption("By the Admin"), ByUserID: 9, At: changeAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, _, _ := e.Artifact(context.Background(), shot.ID); row.ChangedByUserID != 9 || changed.ChangedByUserID != 9 || row.UploadedByUserID != shot.UploadedByUserID {
+		t.Errorf("Expected changed by user 9 and the same uploader, got the row %d by %d and the answer by %d",
+			row.UploadedByUserID, row.ChangedByUserID, changed.ChangedByUserID)
+	}
+
+	if _, err := e.Change(context.Background(), shot.ID, ArtifactChange{File: artifactFileOf([]byte("# Report\n")), ByUserID: 10, At: changeAt.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if row, _, _ := e.Artifact(context.Background(), shot.ID); row.ChangedByUserID != 10 {
+		t.Errorf("Expected changed by user 10, got %d", row.ChangedByUserID)
+	}
+}
+
 var replacedKey = regexp.MustCompile(`^evidence/org=1/([0-9a-f-]{36})\.[0-9a-f]{16}\.md$`)
 
 func TestAChangeOfTheFileStoresItAtANewKeyDeletesTheOldBytesAndKeepsTheIdCaptionAndUploadTime(t *testing.T) {

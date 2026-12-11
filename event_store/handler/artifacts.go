@@ -183,6 +183,7 @@ func artifactRow(file storage.Artifact) fiber.Map {
 		"deleted_at":          file.DeletedAt,
 		"deleted_by_user_id":  nil,
 		"changed_at":          file.ChangedAt,
+		"changed_by_user_id":  nil,
 	}
 	if file.Caption != "" {
 		answer["caption"] = file.Caption
@@ -192,6 +193,9 @@ func artifactRow(file storage.Artifact) fiber.Map {
 	}
 	if file.DeletedByUserID != 0 {
 		answer["deleted_by_user_id"] = file.DeletedByUserID
+	}
+	if file.ChangedByUserID != 0 {
+		answer["changed_by_user_id"] = file.ChangedByUserID
 	}
 	return answer
 }

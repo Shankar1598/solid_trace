@@ -11,7 +11,8 @@ module McpTools
       Reads one Artifact of an Organization, and links to its page. artifact has id, caption, content_type,
       byte_size, agent_session_id (the Agent session that uploaded it), chapters (the chapter markers of an MP4 video: start_ms
       and title of each, in order; null when it has none), uploaded_by, created_at (the upload time),
-      changed_at (the time of the last change of its caption or file with update_artifact or the CLI; null when none), deleted_at (the time
+      changed_at (the time of the last change of its caption or file with update_artifact or the CLI; null when none), changed_by
+      (the person who made the last change, or whose Run did; null when none), deleted_at (the time
       Artifact Retention or a person deleted it; null when it is not deleted) and deleted_by (the person who deleted it; null when
       Artifact Retention deleted it). A Markdown file (text/markdown)
       or an HTML page (text/html, its HTML source) that is not deleted also has its text, in pages of at most #{TEXT_CHARS} characters, from the character at text_from

@@ -41,6 +41,7 @@ type Artifact struct {
 	DeletedAt        *time.Time
 	DeletedByUserID  int64
 	ChangedAt        *time.Time
+	ChangedByUserID  int64
 	Chapters         []Chapter
 }
 
@@ -50,9 +51,10 @@ type ArtifactFile struct {
 }
 
 type ArtifactChange struct {
-	Caption *string
-	File    *ArtifactFile
-	At      time.Time
+	Caption  *string
+	File     *ArtifactFile
+	ByUserID int64
+	At       time.Time
 }
 
 var (
@@ -339,7 +341,7 @@ func (e *Artifacts) Change(ctx context.Context, id uuid.UUID, change ArtifactCha
 	}
 	file := old
 	at := change.At.UTC()
-	file.ChangedAt = &at
+	file.ChangedAt, file.ChangedByUserID = &at, change.ByUserID
 	newBytes := false
 	if change.File != nil {
 		sum := sha256.Sum256(change.File.Bytes)
@@ -373,8 +375,9 @@ func (e *Artifacts) Change(ctx context.Context, id uuid.UUID, change ArtifactCha
 }
 
 func (e *Artifacts) update(ctx context.Context, file Artifact, oldKey string, caption *string, newBytes bool) (string, error) {
-	query := "UPDATE artifacts SET changed_at = ?"
-	args := []any{file.ChangedAt.Format(railsTimeLayout)}
+	query := "UPDATE artifacts SET changed_at = ?, changed_by_user_id = ?"
+	args := []any{file.ChangedAt.Format(railsTimeLayout),
+		sql.NullInt64{Int64: file.ChangedByUserID, Valid: file.ChangedByUserID != 0}}
 	if caption != nil {
 		query += ", caption = ?"
 		args = append(args, sql.NullString{String: *caption, Valid: *caption != ""})
@@ -451,7 +454,7 @@ func (e *Artifacts) insert(ctx context.Context, file Artifact) (bool, error) {
 }
 
 const artifactColumns = `id, organization_id, agent_session_id, sha256, caption, content_type, byte_size, storage_key,
-	uploaded_by_user_id, created_at, deleted_at, deleted_by_user_id, changed_at`
+	uploaded_by_user_id, created_at, deleted_at, deleted_by_user_id, changed_at, changed_by_user_id`
 
 func (e *Artifacts) find(ctx context.Context, organizationID int64, sessionID uuid.UUID, hash string) (Artifact, bool, error) {
 	return scanArtifact(e.db.QueryRowContext(ctx, "SELECT "+artifactColumns+` FROM artifacts
@@ -482,9 +485,9 @@ func scanArtifact(row *sql.Row) (Artifact, bool, error) {
 	var file Artifact
 	var id, sessionID, createdAt string
 	var caption, deletedAt, changedAt sql.NullString
-	var userID, deletedBy sql.NullInt64
+	var userID, deletedBy, changedBy sql.NullInt64
 	err := row.Scan(&id, &file.OrganizationID, &sessionID, &file.SHA256, &caption, &file.ContentType, &file.ByteSize,
-		&file.StorageKey, &userID, &createdAt, &deletedAt, &deletedBy, &changedAt)
+		&file.StorageKey, &userID, &createdAt, &deletedAt, &deletedBy, &changedAt, &changedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Artifact{}, false, nil
 	}
@@ -500,6 +503,7 @@ func scanArtifact(row *sql.Row) (Artifact, bool, error) {
 	file.Caption = caption.String
 	file.UploadedByUserID = userID.Int64
 	file.DeletedByUserID = deletedBy.Int64
+	file.ChangedByUserID = changedBy.Int64
 	if file.CreatedAt, err = parseRailsTime(createdAt); err != nil {
 		return Artifact{}, false, fmt.Errorf("created_at of Artifact %s: %w", id, err)
 	}

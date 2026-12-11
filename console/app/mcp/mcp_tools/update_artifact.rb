@@ -10,7 +10,7 @@ module McpTools
       else with a Markdown file: a Markdown file is at most 1 MiB and an HTML page at most 8 MiB. To replace the file with an
       image or a video, run solidtrace artifact update LINK FILE. Only the person who uploaded the Artifact and the Admins of
       the Organization can change it. A deleted Artifact cannot change. The answer is the Artifact as get_artifact gives it,
-      with changed_at (the time of this change), and its link.
+      with changed_at (the time of this change) and changed_by (you), and its link.
     TEXT
     writes!
     takes_organization
@@ -27,7 +27,7 @@ module McpTools
       file = changeable_artifact
       raise ToolError, "This Artifact is deleted, so it cannot change." if file.deleted?
 
-      EventStore.change_artifact!(id: file.id, caption: arguments[:caption], text: arguments[:text])
+      EventStore.change_artifact!(id: file.id, user_id: user.id, caption: arguments[:caption], text: arguments[:text])
       artifact_answer(file)
     end
   end

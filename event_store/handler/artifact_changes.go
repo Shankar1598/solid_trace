@@ -14,8 +14,8 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-func changeArtifact(c *fiber.Ctx, files Artifacts, id uuid.UUID, at time.Time, typeOf artifactTyping) (storage.Artifact, bool, error) {
-	change := storage.ArtifactChange{At: at}
+func changeArtifact(c *fiber.Ctx, files Artifacts, id uuid.UUID, byUserID int64, at time.Time, typeOf artifactTyping) (storage.Artifact, bool, error) {
+	change := storage.ArtifactChange{ByUserID: byUserID, At: at}
 	if c.Context().QueryArgs().Has("caption") {
 		caption, ok, err := artifactCaption(c)
 		if !ok {
@@ -76,7 +76,7 @@ func (h *AgentHandler) ChangeArtifact(c *fiber.Ctx) error {
 	if !ok {
 		return err
 	}
-	if file, ok, err = changeArtifact(c, h.artifacts, file.ID, h.clock.Now(), storage.ArtifactContentType); !ok {
+	if file, ok, err = changeArtifact(c, h.artifacts, file.ID, token.UserID, h.clock.Now(), storage.ArtifactContentType); !ok {
 		return err
 	}
 	link, ok, err := h.artifactLink(c, token, file.ID)
@@ -152,11 +152,15 @@ func (h *ArtifactsHandler) Change(c *fiber.Ctx) error {
 	if err != nil {
 		return answerNoArtifact(c, nil)
 	}
+	userID, ok, err := artifactUserID(c, "changes")
+	if !ok {
+		return err
+	}
 	typeOf := storage.ArtifactContentType
 	if c.QueryBool("text") {
 		typeOf = storage.TextArtifactContentType
 	}
-	file, ok, err := changeArtifact(c, h.files, id, h.clock.Now(), typeOf)
+	file, ok, err := changeArtifact(c, h.files, id, userID, h.clock.Now(), typeOf)
 	if !ok {
 		return err
 	}
@@ -168,13 +172,22 @@ func (h *ArtifactsHandler) Delete(c *fiber.Ctx) error {
 	if err != nil {
 		return answerNoArtifact(c, nil)
 	}
-	userID, err := strconv.ParseInt(c.Query("user_id"), 10, 64)
-	if err != nil || userID < 1 {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Send user_id, the id of the person who deletes the Artifact."})
+	userID, ok, err := artifactUserID(c, "deletes")
+	if !ok {
+		return err
 	}
 	file, ok, err := deleteArtifact(c, h.files, id, userID, h.clock.Now())
 	if !ok {
 		return err
 	}
 	return c.JSON(artifactRow(file))
+}
+
+func artifactUserID(c *fiber.Ctx, verb string) (int64, bool, error) {
+	userID, err := strconv.ParseInt(c.Query("user_id"), 10, 64)
+	if err != nil || userID < 1 {
+		return 0, false, c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": fmt.Sprintf("Send user_id, the id of the person who %s the Artifact.", verb)})
+	}
+	return userID, true, nil
 }

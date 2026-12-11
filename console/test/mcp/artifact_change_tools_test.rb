@@ -28,8 +28,9 @@ class McpArtifactChangeToolsTest < ActiveSupport::TestCase
 
   test "the uploader replaces the file with Markdown and the caption, and the answer is the changed Artifact with its link" do
     text = "# Flow report\n\nAll passed.\n"
-    change = stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}?caption=Flow%20report&text=1").with(body: text).to_return do
-      Artifact.where(id: SHOT).update_all(caption: "Flow report", content_type: "text/markdown", byte_size: text.bytesize, changed_at: Time.utc(2026, 12, 11, 9))
+    change = stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}?user_id=#{@uploader.id}&caption=Flow%20report&text=1").with(body: text).to_return do
+      Artifact.where(id: SHOT).update_all(caption: "Flow report", content_type: "text/markdown", byte_size: text.bytesize, changed_at: Time.utc(2026, 12, 11, 9),
+                                          changed_by_user_id: @uploader.id)
       { status: 200, headers: { "Content-Type" => "application/json" }, body: "{}" }
     end
 
@@ -37,18 +38,22 @@ class McpArtifactChangeToolsTest < ActiveSupport::TestCase
 
     assert_not got.error?, got.text
     assert_requested change
-    assert_equal [ SHOT, "Flow report", "text/markdown", "2026-12-11T09:00:00.000Z" ], got.json["artifact"].values_at("id", "caption", "content_type", "changed_at")
+    assert_equal [ SHOT, "Flow report", "text/markdown", "2026-12-11T09:00:00.000Z", "Bob" ],
+                 got.json["artifact"].values_at("id", "caption", "content_type", "changed_at", "changed_by")
     assert_equal "http://console.test/acme/artifacts/#{SHOT}", got.link
   end
 
-  test "an Admin changes the caption of another person's Artifact, and EventStore gets no body" do
-    change = stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}?caption=").with(body: "")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: "{}")
+  test "an Admin changes the caption of another person's Artifact, as the person EventStore records, and EventStore gets no body" do
+    change = stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}?user_id=#{@admin.id}&caption=").with(body: "").to_return do
+      Artifact.where(id: SHOT).update_all(caption: nil, changed_at: Time.utc(2026, 12, 11, 9), changed_by_user_id: @admin.id)
+      { status: 200, headers: { "Content-Type" => "application/json" }, body: "{}" }
+    end
 
     got = call_tool(:update_artifact, user: @admin, organization: "acme", id: SHOT, caption: "")
 
     assert_not got.error?, got.text
     assert_requested change
+    assert_equal [ "Bob", "Ada" ], got.json["artifact"].values_at("uploaded_by", "changed_by")
   end
 
   test "another member cannot change or delete the Artifact, and EventStore is not asked" do
@@ -85,7 +90,7 @@ class McpArtifactChangeToolsTest < ActiveSupport::TestCase
   end
 
   test "update_artifact gives EventStore's refusal" do
-    stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}?text=1").to_return(status: 409, body: { error: "Another Artifact of this Agent session has the same file. Send another file, or use the link of that Artifact." }.to_json)
+    stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}?user_id=#{@uploader.id}&text=1").to_return(status: 409, body: { error: "Another Artifact of this Agent session has the same file. Send another file, or use the link of that Artifact." }.to_json)
 
     got = call_tool(:update_artifact, user: @uploader, organization: "acme", id: SHOT, text: "# Same\n")
 

@@ -98,9 +98,12 @@ func TestArtifactChangesOverTheAgentAPI(t *testing.T) {
 	t.Run("an Admin and a token of the Run of the Artifact's Agent session change it", func(t *testing.T) {
 		id := upload("", artifactOf(pngBytes, 510))
 		expectStatus(t, callArtifact(t, env.App, "PATCH", agentArtifactPath(id, "By the Admin"), adminSecret, nil), 200)
+		if row := artifactRowOf(t, env, id); row["changed_by_user_id"] != float64(admin) || row["uploaded_by_user_id"] != float64(o.user) {
+			t.Errorf("Expected changed by the Admin %d and uploaded by %d, got %v", admin, o.user, row)
+		}
 		expectStatus(t, callArtifact(t, env.App, "PATCH", agentArtifactPath(id, "By the Run"), runOfTheSession, nil), 200)
-		if row := artifactRowOf(t, env, id); row["caption"] != "By the Run" {
-			t.Errorf("Expected the Run's caption, got %v", row["caption"])
+		if row := artifactRowOf(t, env, id); row["caption"] != "By the Run" || row["changed_by_user_id"] != float64(o.otherUser) {
+			t.Errorf("Expected the Run's caption, changed by the Run's person %d, got %v", o.otherUser, row)
 		}
 	})
 
@@ -177,29 +180,32 @@ func TestArtifactChangesOverTheInternalAPI(t *testing.T) {
 	expectStatus(t, answer, 201)
 	id := answer.body["id"].(string)
 
-	changed := callArtifact(t, env.QueryApp, "PATCH", "/artifacts/"+id+"?caption=After", "", []byte("<!doctype html><title>Flow report</title>"))
+	page := []byte("<!doctype html><title>Flow report</title>")
+	expectStatus(t, callArtifact(t, env.QueryApp, "PATCH", "/artifacts/"+id+"?caption=After", "", page), 400)
+	changed := callArtifact(t, env.QueryApp, "PATCH", fmt.Sprintf("/artifacts/%s?caption=After&user_id=%d", id, o.otherUser), "", page)
 	expectStatus(t, changed, 200)
-	if changed.body["caption"] != "After" || changed.body["content_type"] != "text/html" || changed.body["changed_at"] == nil {
+	if changed.body["caption"] != "After" || changed.body["content_type"] != "text/html" || changed.body["changed_at"] == nil ||
+		changed.body["changed_by_user_id"] != float64(o.otherUser) {
 		t.Errorf("Expected the changed row, got %s", changed.raw)
 	}
-	page := append([]byte("<!doctype html><title>Big flow report</title>"), bytes.Repeat([]byte("<p>step</p>\n"), 5<<20/12)...)
-	big := callArtifact(t, env.QueryApp, "PATCH", "/artifacts/"+id, "", page)
+	bigPage := append([]byte("<!doctype html><title>Big flow report</title>"), bytes.Repeat([]byte("<p>step</p>\n"), 5<<20/12)...)
+	big := callArtifact(t, env.QueryApp, "PATCH", fmt.Sprintf("/artifacts/%s?user_id=%d", id, o.user), "", bigPage)
 	expectStatus(t, big, 200)
-	if big.body["byte_size"] != float64(len(page)) {
-		t.Errorf("Expected an HTML page of %d bytes, over Fiber's default limit of 4 MiB, got %s", len(page), big.raw)
+	if big.body["byte_size"] != float64(len(bigPage)) {
+		t.Errorf("Expected an HTML page of %d bytes, over Fiber's default limit of 4 MiB, got %s", len(bigPage), big.raw)
 	}
 	gifText := "GIF89a and GIF87a are the two GIF headers.\n\nThis report checks both.\n"
-	text := callArtifact(t, env.QueryApp, "PATCH", "/artifacts/"+id+"?text=1", "", []byte(gifText))
+	text := callArtifact(t, env.QueryApp, "PATCH", fmt.Sprintf("/artifacts/%s?text=1&user_id=%d", id, o.user), "", []byte(gifText))
 	expectStatus(t, text, 200)
 	if text.body["content_type"] != "text/markdown" {
 		t.Errorf("Expected text that starts with GIF89a, sent as text, to be Markdown, got %s", text.raw)
 	}
-	expectStatus(t, callArtifact(t, env.QueryApp, "PATCH", "/artifacts/"+id+"?text=1", "", []byte("# Text\x00")), 415)
+	expectStatus(t, callArtifact(t, env.QueryApp, "PATCH", fmt.Sprintf("/artifacts/%s?text=1&user_id=%d", id, o.user), "", []byte("# Text\x00")), 415)
 	expectStatus(t, callArtifact(t, env.QueryApp, "DELETE", "/artifacts/"+id, "", nil), 400)
 	deleted := callArtifact(t, env.QueryApp, "DELETE", fmt.Sprintf("/artifacts/%s?user_id=%d", id, o.otherUser), "", nil)
 	expectStatus(t, deleted, 200)
 	if deleted.body["deleted_by_user_id"] != float64(o.otherUser) || deleted.body["deleted_at"] == nil {
 		t.Errorf("Expected the row deleted by %d, got %s", o.otherUser, deleted.raw)
 	}
-	expectStatus(t, callArtifact(t, env.QueryApp, "PATCH", "/artifacts/"+id+"?caption=Again", "", nil), 410)
+	expectStatus(t, callArtifact(t, env.QueryApp, "PATCH", fmt.Sprintf("/artifacts/%s?caption=Again&user_id=%d", id, o.user), "", nil), 410)
 }
