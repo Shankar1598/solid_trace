@@ -119,8 +119,8 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 		t.Errorf("the start steps are %v", names)
 	}
 	list := ana.CLI("env", "list")
-	if list.Code != 0 || !strings.Contains(list.Stdout, "environments[1]{id,kind,branch,state,ready}:\n  "+id+
-		",dev-local,main,taken_over,yes\n") {
+	if list.Code != 0 || !strings.Contains(list.Stdout, "environments[1]{id,kind,branch,state,ready,data_disk}:\n  "+
+		id+",dev-local,main,taken_over,yes,data-"+id+"\n") {
 		t.Errorf("solidtrace env list: exit %d\n%s%s", list.Code, list.Stdout, list.Stderr)
 	}
 
