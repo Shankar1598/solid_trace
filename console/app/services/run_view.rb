@@ -49,8 +49,8 @@ class RunView
     disk = dispatcher_run["data_disk"]
     return nil unless disk.is_a?(Hash)
 
-    { name: disk["name"], run: disk["run"], new: disk["new"] == true, deletes_at: disk["deletes_at"],
-      deleted_at: disk["deleted_at"] }
+    { name: disk["name"], run: disk["run"], new: disk["new"] == true, used: disk["used"] == true, next: disk["next"] == true,
+      deletes_at: disk["deletes_at"], deleted_at: disk["deleted_at"] }
   end
 
   def self.start_steps(events)

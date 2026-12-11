@@ -247,11 +247,8 @@ function DataDisk({ answer, listPath }: { answer: RunDataDiskAnswer; listPath: s
             </span>
             {' · '}
             <span className="text-muted-foreground" data-data-disk-state>{dataDiskStateText(view.disk, when)}</span>
-            {view.holdsData && (
-              <p className="mt-1 text-xs text-muted-foreground" data-data-disk-holds>
-                The checkout, the home and the Docker data stay on it. The next dev environment of the same Project, branch and machine kind gets it.
-                {view.disk.deletes_at && ' A free data disk is deleted at its delete time, unless a dev environment gets it before.'}
-              </p>
+            {view.notes.length > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground" data-data-disk-holds>{view.notes.join(' ')}</p>
             )}
           </>
         )}

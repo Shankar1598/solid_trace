@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actorText, checkText, dataDiskStateText, dataDiskView, durationText, eventDetailText, eventKindText, executionDurationText, runsSearch, startStepText, stateText, stateTone, waitingOnPersonFilters } from './runs'
+import { actorText, checkText, dataDiskStateText, dataDiskView, durationText, eventDetailText, eventKindText, executionDurationText, runsSearch, startStepText, stateText, stateTone, waitingOnPersonFilters, type RunDataDisk } from './runs'
 
 describe('dataDiskStateText', () => {
   const time = (at: string) => `<${at}>`
@@ -12,7 +12,14 @@ describe('dataDiskStateText', () => {
 })
 
 describe('dataDiskView', () => {
-  const disk = { name: 'data-r1', run: 'r1', new: true, deletes_at: null, deleted_at: null }
+  const disk: RunDataDisk = { name: 'data-r1', run: 'r1', new: true, used: true, next: false, deletes_at: null, deleted_at: null }
+  const stays = 'The checkout, the home and the Docker data stay on it.'
+  const next = 'The next dev environment of the same Project, branch and machine kind gets it.'
+  const deletes = 'A free data disk is deleted at its delete time, unless a dev environment gets it before.'
+  const notes = (d: RunDataDisk) => {
+    const view = dataDiskView({ disk: d, error: null })
+    return view.kind === 'disk' ? view.notes : null
+  }
 
   it('shows the error of the Dispatcher, and no disk', () => {
     expect(dataDiskView({ disk: null, error: 'The Dispatcher is down' })).toEqual({ kind: 'error', error: 'The Dispatcher is down' })
@@ -22,12 +29,17 @@ describe('dataDiskView', () => {
     expect(dataDiskView({ disk: null, error: null })).toEqual({ kind: 'none' })
   })
 
-  it('says that a disk holds the data only while it is not deleted', () => {
-    expect(dataDiskView({ disk, error: null })).toEqual({ kind: 'disk', disk, holdsData: true })
-    const free = { ...disk, deletes_at: '2027-01-10T09:00:00Z' }
-    expect(dataDiskView({ disk: free, error: null })).toEqual({ kind: 'disk', disk: free, holdsData: true })
-    const deleted = { ...disk, deleted_at: '2027-01-10T09:01:00Z' }
-    expect(dataDiskView({ disk: deleted, error: null })).toEqual({ kind: 'disk', disk: deleted, holdsData: false })
+  it('says that a used disk holds the data, and that the next dev environment gets it only when the Dispatcher says so', () => {
+    expect(dataDiskView({ disk, error: null })).toEqual({ kind: 'disk', disk, notes: [stays] })
+    expect(notes({ ...disk, next: true, deletes_at: '2027-01-10T09:00:00Z' })).toEqual([stays, next, deletes])
+    expect(notes({ ...disk, deletes_at: '2027-01-10T09:00:00Z' })).toEqual([stays, deletes])
+  })
+
+  it('says that a free disk that no VM used holds no data, and claims nothing for a deleted disk', () => {
+    expect(notes({ ...disk, used: false, deletes_at: '2027-01-09T10:00:00Z' }))
+      .toEqual(['No VM used it: it holds no data, and no dev environment gets it.'])
+    expect(notes({ ...disk, used: false })).toEqual([])
+    expect(notes({ ...disk, next: true, deleted_at: '2027-01-10T09:01:00Z' })).toEqual([])
   })
 })
 

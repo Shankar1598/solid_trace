@@ -17,8 +17,11 @@ module McpTools
       the time it ended and its seconds from the step before. While the Factory is on, it has data_disk: the
       persistent disk of the person's dev environments of the same Project, base branch and machine kind, with the
       checkout, the home and the Docker data. data_disk has name, run (the Run that made it), new (true when this Run
-      made it, false when it took the disk of an earlier Run), deletes_at (when the Dispatcher deletes it, while no VM
-      has it; a dev environment that takes it first keeps it) and deleted_at (null before its delete). data_disk is
+      made it, false when it took the disk of an earlier Run), used (true when a VM used it; a disk that no VM used holds
+      no data, no dev environment gets it, and the Dispatcher deletes it soon after the delete of its VM), next (true
+      when the next dev environment of the same Project, base branch and machine kind gets it now), deletes_at (when
+      the Dispatcher deletes it, while no VM has it; a dev environment that takes it first keeps it) and deleted_at
+      (null before its delete). data_disk is
       null before the create of the first VM, and null with data_disk_error when the Dispatcher does not answer.
       executions lists each Execution in order: started_at, ended_at, duration_seconds, the reason it ended,
       exit_code, account, VM, the actor who started it, its form (headless, or interactive for a take-over) and,

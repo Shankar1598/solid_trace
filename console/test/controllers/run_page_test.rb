@@ -217,7 +217,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal({ "stop" => "solidtrace stop run_1", "environments" => "solidtrace env list" }, view["commands"])
   end
 
-  test "a dev environment shows its data disk from the Dispatcher after the page: the Run that made it, new or reused, and its delete time while it is free" do
+  test "a dev environment shows its data disk from the Dispatcher after the page: the Run that made it, new or reused, used, next, and its delete time while it is free" do
     @organization.update!(dispatcher_url: DISPATCHER)
     stub_run([ event(1, "2026-10-03T10:00:00Z", "created", "queued"), event(2, "2026-10-03T11:00:00Z", "stop", "stopped") ],
       pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
@@ -231,9 +231,13 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal [ "run_data_disk" ], response.parsed_body.dig("deferredProps", "default"), "an environment has no Factory memory"
     assert_not page["environment"].key?("disks")
 
-    dispatcher.call({ name: "data-run_0", run: "run_0", new: false, deletes_at: "2026-11-02T11:00:00Z" })
-    assert_equal({ "disk" => { "name" => "data-run_0", "run" => "run_0", "new" => false, "deletes_at" => "2026-11-02T11:00:00Z",
-                               "deleted_at" => nil }, "error" => nil }, deferred("run_data_disk"))
+    dispatcher.call({ name: "data-run_0", run: "run_0", new: false, used: true, next: true, deletes_at: "2026-11-02T11:00:00Z" })
+    assert_equal({ "disk" => { "name" => "data-run_0", "run" => "run_0", "new" => false, "used" => true, "next" => true,
+                               "deletes_at" => "2026-11-02T11:00:00Z", "deleted_at" => nil }, "error" => nil }, deferred("run_data_disk"))
+
+    dispatcher.call({ name: "data-run_1", run: "run_1", new: true, deletes_at: "2026-10-03T11:00:00Z" })
+    assert_equal [ false, false ], deferred("run_data_disk")["disk"].values_at("used", "next"),
+      "a disk that no VM used, and that the next dev environment does not get"
 
     dispatcher.call({ name: "data-run_1", run: "run_1", new: true })
     assert_equal [ "data-run_1", true, nil, nil ], deferred("run_data_disk")["disk"].values_at("name", "new", "deletes_at", "deleted_at"),

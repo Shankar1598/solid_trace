@@ -295,16 +295,18 @@ class McpRunToolsTest < ActiveSupport::TestCase
     run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1")
     stub_run("r1", run, [ event(1, "2026-11-15T10:00:00Z", "queued") ])
     read = stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
-      body: { id: "r1", data_disk: { name: "data-r0", run: "r0", new: false, deletes_at: "2026-12-15T11:00:00Z" } }.to_json)
+      body: { id: "r1", data_disk: { name: "data-r0", run: "r0", new: false, used: true, next: true,
+                                     deletes_at: "2026-12-15T11:00:00Z" } }.to_json)
 
     got = call_tool(:get_run, user: @user, run: "r1").json
 
     assert_equal %w[attach ready start_steps data_disk run], got.keys.first(5)
-    assert_equal({ "name" => "data-r0", "run" => "r0", "new" => false, "deletes_at" => "2026-12-15T11:00:00Z", "deleted_at" => nil },
-      got["data_disk"])
+    assert_equal({ "name" => "data-r0", "run" => "r0", "new" => false, "used" => true, "next" => true,
+                   "deletes_at" => "2026-12-15T11:00:00Z", "deleted_at" => nil }, got["data_disk"])
     assert_equal [], got["memory"]
     assert_requested read, times: 1
     assert_match "data_disk has name, run (the Run that made it), new", McpTools::GetRun.description
+    assert_match(/used \(true when a VM used it.*next \(true\s+when the next dev environment/m, McpTools::GetRun.description)
 
     stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_timeout
     silent = call_tool(:get_run, user: @user, run: "r1")

@@ -66,6 +66,8 @@ export interface RunDataDisk {
   name: string
   run: string
   new: boolean
+  used: boolean
+  next: boolean
   deletes_at: string | null
   deleted_at: string | null
 }
@@ -208,12 +210,22 @@ export function dataDiskStateText(disk: Pick<RunDataDisk, 'deletes_at' | 'delete
 export type DataDiskView =
   | { kind: 'error'; error: string }
   | { kind: 'none' }
-  | { kind: 'disk'; disk: RunDataDisk; holdsData: boolean }
+  | { kind: 'disk'; disk: RunDataDisk; notes: string[] }
 
 export function dataDiskView(answer: { disk: RunDataDisk | null; error: string | null }): DataDiskView {
   if (answer.error) return { kind: 'error', error: answer.error }
   if (!answer.disk) return { kind: 'none' }
-  return { kind: 'disk', disk: answer.disk, holdsData: !answer.disk.deleted_at }
+  return { kind: 'disk', disk: answer.disk, notes: dataDiskNotes(answer.disk) }
+}
+
+function dataDiskNotes({ used, next, deletes_at, deleted_at }: RunDataDisk): string[] {
+  if (deleted_at) return []
+  if (!used) return deletes_at ? ['No VM used it: it holds no data, and no dev environment gets it.'] : []
+  return [
+    'The checkout, the home and the Docker data stay on it.',
+    ...(next ? ['The next dev environment of the same Project, branch and machine kind gets it.'] : []),
+    ...(deletes_at ? ['A free data disk is deleted at its delete time, unless a dev environment gets it before.'] : []),
+  ]
 }
 
 export function checkText(check: Pick<RunCheck, 'passed' | 'exit_status'>): string {
