@@ -124,6 +124,8 @@ test('a member opens Artifacts after sign-in, plays the video at 0.5x, and finds
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Screenshot: Cart page')
   const img = page.locator('img[data-artifact="image"]')
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0)
+  await expect(page.locator('[data-section="artifact-facts"]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Details' }).click()
   await expect(page.locator('[data-section="artifact-facts"]')).toContainText('Admin User')
   await shot(page, 'artifact-image-page')
 
