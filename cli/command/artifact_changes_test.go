@@ -90,6 +90,25 @@ func TestArtifactUpdateAndDeleteGiveTheServersRefusal(t *testing.T) {
 	}
 }
 
+func TestArtifactUpdateAndAddOfAnEmptyFileExit1BeforeTheyCallTheServer(t *testing.T) {
+	w := newArtifactWorld(t)
+	empty := w.artifact("empty.md", "", 0)
+	w.agent.Down = true
+
+	for _, args := range [][]string{
+		{"update", "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f", empty, "--caption", "Flow report"},
+		{"add", empty},
+	} {
+		w.stderr = &syncBuffer{}
+		if code := w.run(append([]string{"artifact"}, args...)...); code != 1 {
+			t.Errorf("%v: exit %d, want 1", args, code)
+		}
+		if got, want := w.stderr.String(), "solidtrace artifact "+args[0]+": "+empty+": the file is empty\n"; got != want {
+			t.Errorf("%v: stderr %q, want %q", args, got, want)
+		}
+	}
+}
+
 func TestArtifactDeleteDeletesEachLinkPrintsItAndAnUpdateAfterIsRefusedWith410(t *testing.T) {
 	w := newArtifactWorld(t)
 	shot := w.addedArtifact(w.artifact("shot.png", pngHead, 100))

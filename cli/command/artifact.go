@@ -226,6 +226,9 @@ func readArtifactFile(file string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("not a file")
 	}
+	if info.Size() == 0 {
+		return nil, errors.New("the file is empty")
+	}
 	if info.Size() > agentapi.MaxArtifactBytes {
 		return nil, fmt.Errorf("an Artifact is at most %s; this one has %d bytes", artifactLimit, info.Size())
 	}
