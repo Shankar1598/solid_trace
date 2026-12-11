@@ -244,6 +244,22 @@ func TestEnvStartWithNoAttachWaitsUntilTheShellIsReadyAndPrintsTheCommand(t *tes
 	}
 }
 
+func TestEnvStartSaysWhatFreshDoesAndThatTheDataDiskStaysAfterTheEnd(t *testing.T) {
+	_, help, _ := cli(t, "env", "start", "--help")
+	if help = strings.Join(strings.Fields(help), " "); !strings.Contains(help, "With --fresh, it starts on a new "+
+		"empty data disk and restores nothing; the old data disk stays until its delete time.") {
+		t.Errorf("solidtrace env start --help does not say what --fresh does:\n%s", help)
+	}
+	f := fakeRun{posted: dispatcherapi.Run{State: dispatcherapi.StateQueued, Kind: dispatcherapi.RunEnvironment,
+		MachineKind: "env-asia-south1"}, reads: []dispatcherapi.Run{shell(dispatcherapi.ExecutionRunning, true)}}
+	got := f.run(t, exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1", "--no-attach")
+	if out := strings.Join(strings.Fields(got.stdout), " "); got.code != 0 || !strings.Contains(out,
+		"Run `solidtrace stop r1` to end it: the work that you did not commit is saved, and the checkout, the home "+
+			"and the Docker data stay on its data disk") {
+		t.Errorf("exit %d\nstdout:\n%s\nwant the line that the data disk stays", got.code, got.stdout)
+	}
+}
+
 func TestAttachWithNoAttachPrintsTheCommandAtOnceOrSaysThatItIsNotKnownYet(t *testing.T) {
 	for _, c := range []struct {
 		name string
