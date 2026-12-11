@@ -338,6 +338,33 @@ func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
 	}
 }
 
+func TestTheReasonsOfALostDevEnvironmentSayThatItKeepsItsDataDisk(t *testing.T) {
+	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	environmentRun(t, s, at, false)
+	choose(t, s, "env-r1", at)
+	lostAndWaiting(t, s, at, at)
+	waiting := runState(t, s, "r1").Reason
+	if _, err := s.replaceVM("r1", DefaultEnvironmentReturnWait, at.Add(DefaultEnvironmentReturnWait)); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, `SELECT count(*) FROM vms WHERE name = 'env-r1-2' AND data_disk = 'data-r1'`); n != 1 {
+		t.Fatal("the new VM env-r1-2 does not have the data disk data-r1 of env-r1")
+	}
+	for _, c := range []struct{ when, reason, want string }{
+		{"while the Run waits for its VM", waiting, "a new VM continues the dev environment with the same data disk"},
+		{"after the replacement", runState(t, s, "r1").Reason,
+			"a new VM, env-r1-2, continues the dev environment with the same data disk"},
+		{"after 4 lost VMs before the shell", reasonLostBeforeShell(4),
+			"its data disk stays for the next dev environment of the branch"},
+	} {
+		if !strings.HasSuffix(c.reason, c.want) || strings.Contains(c.reason, "save") {
+			t.Errorf("%s, the reason is %q, want that it ends with %q: the data disk stays, and no save comes back",
+				c.when, c.reason, c.want)
+		}
+	}
+}
+
 func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
 	w := newVMWorld(t, "echo create {vm} {data_disk} >>LOG", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
 		file, err := encodeFactoryFile(factoryFile{Path: FactoryFileName})

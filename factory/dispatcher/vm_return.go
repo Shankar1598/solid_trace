@@ -17,12 +17,12 @@ const maxLostBeforeShell = 3
 
 func reasonWaitingForVMReturn(lost string) string {
 	return "waiting for the VM to come back (" + lost + "): after the wait limit, a new VM continues the dev " +
-		"environment with its last save"
+		"environment with the same data disk"
 }
 
 func reasonLostBeforeShell(n int) string {
 	return fmt.Sprintf("the VM was lost %d times in a row before the shell was ready: the dev environment ended, "+
-		"and its last save comes back in the next dev environment of the branch", n)
+		"and its data disk stays for the next dev environment of the branch", n)
 }
 
 type vmReturn struct {
@@ -299,7 +299,7 @@ func (s *store) replaceVM(runID string, wait time.Duration, at time.Time) (repla
 		return r, err
 	}
 	if _, err := tx.Exec(`UPDATE runs SET vm_lost_at = NULL, reason = ? WHERE id = ?`,
-		reason+": a new VM, "+r.vm+", continues the dev environment with its last save", runID); err != nil {
+		reason+": a new VM, "+r.vm+", continues the dev environment with the same data disk", runID); err != nil {
 		return r, err
 	}
 	details := dispatcherActor.details()
