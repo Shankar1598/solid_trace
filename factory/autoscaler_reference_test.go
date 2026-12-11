@@ -38,14 +38,7 @@ func skipAutoscaler(t *testing.T, format string, args ...any) {
 // Nomad), and gives its debug log when the log has want lines (or after 30 seconds).
 func autoscalerLogs(t *testing.T, config string, policies map[string]string, want func(log string) bool) string {
 	t.Helper()
-	if _, err := exec.LookPath("docker"); err != nil {
-		skipAutoscaler(t, "docker is not available")
-	}
-	if err := exec.Command("docker", "image", "inspect", autoscalerImage).Run(); err != nil {
-		if out, err := exec.Command("docker", "pull", autoscalerImage).CombinedOutput(); err != nil {
-			skipAutoscaler(t, "the image %s is not pulled, and docker pull fails: %v: %s", autoscalerImage, err, out)
-		}
-	}
+	pulled(t, autoscalerImage)
 	dir := t.TempDir()
 	must(t, os.MkdirAll(filepath.Join(dir, "policies"), 0o755))
 	// The gce-mig target needs credentials when it loads. On the server VM it finds them at the
@@ -74,6 +67,18 @@ func autoscalerLogs(t *testing.T, config string, policies map[string]string, wan
 			return string(log)
 		}
 		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func pulled(t *testing.T, image string) {
+	t.Helper()
+	if _, err := exec.LookPath("docker"); err != nil {
+		skipAutoscaler(t, "docker is not available")
+	}
+	if err := exec.Command("docker", "image", "inspect", image).Run(); err != nil {
+		if out, err := exec.Command("docker", "pull", image).CombinedOutput(); err != nil {
+			skipAutoscaler(t, "the image %s is not pulled, and docker pull fails: %v: %s", image, err, out)
+		}
 	}
 }
 
@@ -122,14 +127,14 @@ func TestTheReferenceScalingPolicyPassesTheAutoscalersOwnValidation(t *testing.T
 	}
 }
 
-func TestTheFallbackScalingPolicyPassesTheAutoscalersOwnValidation(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("reference", "autoscaler", "fallback", "*.hcl"))
+func TestThePrometheusScalingPolicyPassesTheAutoscalersOwnValidation(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("reference", "autoscaler", "prometheus", "*.hcl"))
 	if err != nil || len(files) == 0 {
-		t.Fatalf("no fallback policy: %v", err)
+		t.Fatalf("no Prometheus policy: %v", err)
 	}
 	policies := map[string]string{}
 	for _, f := range files {
-		policies[filepath.Base(f)] = reference(t, "autoscaler", "fallback", filepath.Base(f))
+		policies[filepath.Base(f)] = reference(t, "autoscaler", "prometheus", filepath.Base(f))
 	}
 	checkPolicies(t, reference(t, "autoscaler", "autoscaler.hcl")+prometheusBlock, policies)
 
@@ -149,5 +154,27 @@ func TestTheAutoscalersValidationRefusesAMinimumOverTheMaximum(t *testing.T) {
 
 	if !strings.Contains(log, "policy Min must not be greater Max") || handlers(log) != 0 {
 		t.Errorf("the Autoscaler did not refuse a minimum of 11 with a maximum of 10:\n%s", log)
+	}
+}
+
+func TestTheReferencePrometheusFilePassesPromtool(t *testing.T) {
+	image := ""
+	for _, line := range strings.Split(reference(t, "autoscaler", "docker-compose.yml"), "\n") {
+		if tag, ok := strings.CutPrefix(strings.TrimSpace(line), "image: prom/prometheus:"); ok {
+			image = "prom/prometheus:" + tag
+		}
+	}
+	if !strings.Contains(image, "@sha256:") {
+		t.Fatalf("the Compose file has no Prometheus image pinned by digest: %q", image)
+	}
+	pulled(t, image)
+	file := filepath.Join(t.TempDir(), "prometheus.yml")
+	must(t, os.WriteFile(file, []byte(reference(t, "autoscaler", "prometheus.yml")), 0o644))
+
+	out, err := exec.Command("docker", "run", "--rm", "--network", "none", "--memory", "256m", "--entrypoint", "promtool",
+		"-v", file+":/prometheus.yml:ro", image, "check", "config", "/prometheus.yml").CombinedOutput()
+
+	if err != nil || !strings.Contains(string(out), "SUCCESS") {
+		t.Errorf("promtool check config: %v\n%s", err, out)
 	}
 }
