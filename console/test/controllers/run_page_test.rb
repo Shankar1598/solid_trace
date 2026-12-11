@@ -87,10 +87,14 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   def run_memory
+    deferred("run_memory")
+  end
+
+  def deferred(prop)
     get run_path(org_slug: "acme", id: "run_1"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest,
-      "X-Inertia-Partial-Component" => "Runs/Show", "X-Inertia-Partial-Data" => "run_memory" }
+      "X-Inertia-Partial-Component" => "Runs/Show", "X-Inertia-Partial-Data" => prop }
     assert_response :success
-    response.parsed_body.dig("props", "run_memory")
+    response.parsed_body.dig("props", prop)
   end
 
   test "a member sees each field of the Run from its events" do
@@ -208,23 +212,47 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal [ attach, true ], view["environment"].values_at("attach", "ready")
     assert_equal [ [ "queued", nil ], [ "VM ready", 125 ], [ "cloned", 15 ], [ "setup returned", 1 ], [ "shell ready", 1 ] ],
       view.dig("environment", "start_steps").map { |s| s.values_at("name", "seconds") }
-    assert_equal [], view.dig("environment", "disks"), "the VM is not deleted: no disk is kept"
     assert_nil view["take_over"], "the dev environment's section has the attach command"
     assert_nil view["report"]
     assert_equal({ "stop" => "solidtrace stop run_1", "environments" => "solidtrace env list" }, view["commands"])
   end
 
-  test "a dev environment shows the kept disk of its deleted VM and when the Dispatcher deletes it" do
-    list = [
-      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
-      event(2, "2026-10-03T11:00:00Z", "stop", "stopped"),
-      event(3, "2026-10-03T11:01:00Z", "disk_kept", "stopped", "disk.name" => "env-run_1", "disk.deletes_at" => "2026-10-10T11:01:00Z")
-    ]
-    stub_run(list, pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+  test "a dev environment shows its data disk from the Dispatcher after the page: the Run that made it, new or reused, used, next, and its delete time while it is free" do
+    @organization.update!(dispatcher_url: DISPATCHER)
+    stub_run([ event(1, "2026-10-03T10:00:00Z", "created", "queued"), event(2, "2026-10-03T11:00:00Z", "stop", "stopped") ],
+      pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+    dispatcher = ->(disk) do
+      stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
+        body: { id: "run_1", data_disk: disk }.compact.to_json)
+    end
     sign_in_as(@member)
 
-    assert_equal [ { "name" => "env-run_1", "deletes_at" => "2026-10-10T11:01:00Z", "deleted_at" => nil } ],
-      page.dig("environment", "disks")
+    page
+    assert_equal [ "run_data_disk" ], response.parsed_body.dig("deferredProps", "default"), "an environment has no Factory memory"
+    assert_not page["environment"].key?("disks")
+
+    dispatcher.call({ name: "data-run_0", run: "run_0", new: false, used: true, next: true, deletes_at: "2026-11-02T11:00:00Z" })
+    assert_equal({ "disk" => { "name" => "data-run_0", "run" => "run_0", "new" => false, "used" => true, "next" => true,
+                               "deletes_at" => "2026-11-02T11:00:00Z", "deleted_at" => nil }, "error" => nil }, deferred("run_data_disk"))
+
+    dispatcher.call({ name: "data-run_1", run: "run_1", new: true, deletes_at: "2026-10-03T11:00:00Z" })
+    assert_equal [ false, false ], deferred("run_data_disk")["disk"].values_at("used", "next"),
+      "a disk that no VM used, and that the next dev environment does not get"
+
+    dispatcher.call({ name: "data-run_1", run: "run_1", new: true })
+    assert_equal [ "data-run_1", true, nil, nil ], deferred("run_data_disk")["disk"].values_at("name", "new", "deletes_at", "deleted_at"),
+      "a VM has the disk: no delete time"
+
+    dispatcher.call({ name: "data-run_1", run: "run_1", new: true, deleted_at: "2026-11-02T11:01:00Z" })
+    assert_equal "2026-11-02T11:01:00Z", deferred("run_data_disk").dig("disk", "deleted_at")
+
+    dispatcher.call(nil)
+    assert_equal({ "disk" => nil, "error" => nil }, deferred("run_data_disk"), "no VM create yet")
+
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
+    answer = deferred("run_data_disk")
+    assert_nil answer["disk"]
+    assert_match "did not answer in time", answer["error"]
   end
 
   test "an Execution that has not ended has no end and no duration" do

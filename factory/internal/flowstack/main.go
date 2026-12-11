@@ -82,7 +82,8 @@ func withVector(e *factorytest.Env) {
 func withEnvironmentKind(e *factorytest.Env) {
 	e.Config.MachineKinds = append(slices.Clone(factorytest.MachineKinds),
 		dispatcher.MachineKind{Name: "dev-local", MemoryMB: 1024, Purpose: dispatcher.PurposeEnvironment, Max: 2})
-	e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true", "true", "true"
+	e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true {data_disk}", "true",
+		"true"
 }
 
 func controlAPI(env *factorytest.Env, children *childTokens) http.Handler {

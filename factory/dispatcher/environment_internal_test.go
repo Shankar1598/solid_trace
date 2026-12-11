@@ -22,7 +22,7 @@ func environmentRun(t *testing.T, s *store, at time.Time, started bool) {
 	t.Helper()
 	run := storedRun{Run: dispatcherapi.Run{ID: "r1", Organization: "example", Project: "shop",
 		State: dispatcherapi.StateQueued, StartedBy: dispatcherapi.Person{ID: ana.id, Name: ana.name}, CreatedAt: at},
-		organizationID: "7", projectID: "42"}
+		organizationID: "7", projectID: "42", baseBranch: "main"}
 	run.asEnvironment(MachineKind{Name: "dev-us-east1", Purpose: PurposeEnvironment, Max: 15},
 		person{id: ana.id, email: ana.name}, false)
 	if err := s.insertEnvironmentRun(run, 15); err != nil {

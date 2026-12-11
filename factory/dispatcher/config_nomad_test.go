@@ -16,7 +16,7 @@ func nomadEnv(changes map[string]string) func(string) string {
 		dispatcher.EnvNomadAddress:          "http://127.0.0.1:4646",
 		dispatcher.EnvMachineKinds:          "standard=12288, large=28672",
 		dispatcher.EnvWrapperURL:            "http://10.100.0.3:7600",
-		dispatcher.EnvEnvironmentCreate:     "environment-vm create {vm} {kind}",
+		dispatcher.EnvEnvironmentCreate:     "environment-vm create {vm} {kind} {data_disk}",
 		dispatcher.EnvEnvironmentDelete:     "environment-vm delete {vm} {kind}",
 		dispatcher.EnvEnvironmentDiskDelete: "environment-vm delete-disk {disk} {kind}",
 	}
@@ -101,11 +101,25 @@ func TestAnEnvironmentKindNeedsTheCommandsOfItsVMs(t *testing.T) {
 		t.Errorf("with no environment kind and no commands: %v", err)
 	}
 	c, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvMachineKinds: kinds}))
-	if err != nil || c.EnvironmentCreate != "environment-vm create {vm} {kind}" ||
+	if err != nil || c.EnvironmentCreate != "environment-vm create {vm} {kind} {data_disk}" ||
 		c.EnvironmentDelete != "environment-vm delete {vm} {kind}" ||
 		c.EnvironmentDiskDelete != "environment-vm delete-disk {disk} {kind}" {
 		t.Errorf("the commands are %q, %q and %q (%v)", c.EnvironmentCreate, c.EnvironmentDelete,
 			c.EnvironmentDiskDelete, err)
+	}
+}
+
+func TestTheDispatcherRefusesACreateCommandWithNoDataDisk(t *testing.T) {
+	old := "environment-vm create {vm} {kind}"
+	_, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{
+		dispatcher.EnvMachineKinds: "standard=12288,dev-us-east1=30000:environment:15", dispatcher.EnvEnvironmentCreate: old}))
+	if err == nil || !strings.Contains(err.Error(), dispatcher.EnvEnvironmentCreate+" does not name {data_disk}") ||
+		!strings.Contains(err.Error(), "upgrade note") || !strings.Contains(err.Error(), "dev-us-east1") {
+		t.Errorf("an environment kind with the create command %q: %v, want an error that names the setting, "+
+			"{data_disk}, the kind and the upgrade note", old, err)
+	}
+	if _, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvEnvironmentCreate: old})); err != nil {
+		t.Errorf("no environment kind, and a create command with no {data_disk}: %v, want no error", err)
 	}
 }
 

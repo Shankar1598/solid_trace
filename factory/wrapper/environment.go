@@ -2,8 +2,10 @@ package wrapper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -29,20 +31,30 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 		}
 		return dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSetupFailed, Error: err.Error()}
 	}
-	kept, err := e.keepCheckout(ctx, environ)
+	if err := e.checkDataDisk(); err != nil {
+		return setupFailed(err)
+	}
+	kept, runSetup, err := e.keepCheckout(ctx, environ)
 	if err == nil && !kept {
+		runSetup = true
 		if err = e.checkoutRun(ctx, environ); err == nil {
 			err = e.markCheckout(ctx, environ)
 		}
 	}
 	if err != nil {
+		if e.movedAside != "" {
+			err = fmt.Errorf("%w; the checkout on the data disk had no mark of a Run, so it is now in %s", err,
+				e.movedAside)
+		}
 		return setupFailed(err)
 	}
-	e.mountPreviousDisk()
 	e.reportStep(dispatcherapi.StepCloned)
-	if e.task.Setup != "" {
+	if e.task.Setup != "" && runSetup {
 		if err := e.runSetupCommand(ctx, environ); err != nil {
-			return setupFailed(err)
+			if end, ok := e.endedEarly(); ok {
+				return end
+			}
+			e.setupFailedNote(err)
 		}
 	}
 	e.reportStep(dispatcherapi.StepSetup)
@@ -51,6 +63,25 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 	defer stopCheckpoints()
 	go e.checkpoints(checkpointing, e.cfg.clock())
 	return e.runShell(environ)
+}
+
+// checkDataDisk refuses a dev environment whose workspace or home is not a
+// mount point. On a dev VM, the unit factory-data-disk.service mounts the
+// data disk there; on the local stack, they are Docker volumes. Else the
+// work would go to the boot disk, which the delete of the VM deletes.
+func (e *execution) checkDataDisk() error {
+	mounted, err := mountPoints(e.cfg.machine.path("proc/self/mountinfo"))
+	if err != nil {
+		return fmt.Errorf("read the mounts of the VM: %w", err)
+	}
+	for _, dir := range []string{e.cfg.workspace, e.cfg.home} {
+		if !mounted[dir] {
+			return fmt.Errorf("the VM has no data disk: %s is not a mount point. The dev environment does not start "+
+				"on the boot disk, because the stop deletes that disk. The image of the dev pool's instance template "+
+				"must have the unit factory-data-disk.service. The VM's serial console shows the output of the unit", dir)
+		}
+	}
+	return nil
 }
 
 const checkoutRunKey = "factory.run"
@@ -62,65 +93,140 @@ func (e *execution) markCheckout(ctx context.Context, environ []string) error {
 	return nil
 }
 
-func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, error) {
+func (e *execution) keepCheckout(ctx context.Context, environ []string) (kept, runSetup bool, err error) {
 	repository, err := checkRepository(e.task.Repository)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	folder, err := checkFolder(e.task.Folder)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	checkout := e.cfg.checkout(repository)
-	if !e.hasCompleteCheckout(ctx, environ, checkout) {
-		return false, nil
+	markedRun := e.checkoutMark(ctx, environ, checkout)
+	if markedRun == "" {
+		return false, false, nil
 	}
 	e.restoring.Store(false)
 	e.checkout = checkout
-	if err := e.renewSecrets(); err != nil {
-		return false, err
+	if err := e.renewSecrets(ctx, environ); err != nil {
+		return false, false, err
 	}
-	if err := e.uploads.prepare(e.runUser); err != nil {
-		return false, fmt.Errorf("make the project directory: %w", err)
+	if err := e.makeRunUserDirs(); err != nil {
+		return false, false, err
 	}
-	if err := e.memory.restore(ctx); err != nil {
-		return false, err
+	if err := e.prepareHome(ctx); err != nil {
+		return false, false, err
 	}
-	tip, _, err := e.git(ctx, environ, checkout, "rev-parse", "HEAD")
-	if err != nil {
-		return false, fmt.Errorf("find the HEAD of the checkout: %w", err)
+	if err := e.markCheckout(ctx, environ); err != nil {
+		fmt.Fprintf(e.log, "wrapper: warning: %v: the checkout keeps the mark of the Run %s\n", err, markedRun)
 	}
-	e.remoteTip.Store(strings.TrimSpace(tip))
-	e.workDir = filepath.Join(checkout, folder)
+	if tip, _, err := e.git(ctx, environ, checkout, "rev-parse", "HEAD"); err != nil {
+		fmt.Fprintf(e.log, "wrapper: warning: find the HEAD of the checkout: %v\n", err)
+	} else {
+		e.remoteTip.Store(strings.TrimSpace(tip))
+	}
+	e.workDir, runSetup = filepath.Join(checkout, folder), true
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
-		return false, fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
+		e.workDir, runSetup = checkout, false
 	}
-	e.addShellNote(cameBackNote(e.task.LostMachine))
-	fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
-		checkout, e.task.RunID)
-	return true, nil
+	if markedRun == e.task.RunID {
+		lost := e.task.LostMachine
+		e.addShellNote(cameBackNote(lost, runSetup && e.task.Setup != ""))
+		went := "the VM came back"
+		if lost != nil && lost.NewVM {
+			went = "a new VM has the data disk of the lost VM"
+		}
+		fmt.Fprintf(e.log, "wrapper: %s: the wrapper keeps the checkout %s and the home of the Run %s\n", went,
+			checkout, markedRun)
+	} else {
+		e.addShellNote(earlierRunNote(markedRun))
+		fmt.Fprintf(e.log, "wrapper: the data disk has the checkout %s and the home of the Run %s: the wrapper keeps "+
+			"them, with no clone and no restore\n", checkout, markedRun)
+	}
+	if !runSetup {
+		e.addShellNote(noFolderNote(folder, e.task.Setup != ""))
+		fmt.Fprintf(e.log, "wrapper: the kept checkout has no folder %s, the Project's folder: the shell starts in %s, "+
+			"with no setup command\n", folder, checkout)
+	}
+	return true, runSetup, nil
 }
 
-func (e *execution) hasCompleteCheckout(ctx context.Context, environ []string, checkout string) bool {
+// prepareHome makes the harness's project directory in the home and, for a
+// task Run, restores the Factory memory. The kept home of a dev environment
+// is the person's: a part that the wrapper cannot prepare, such as ~/.claude
+// as a link, which root does not follow, gives a note in the shell and does
+// not end the dev environment. A dev environment has no harness to read the
+// Factory memory, so the wrapper does not restore it: the restore replaces
+// ~/factory-memory, which in a kept home has the person's files.
+func (e *execution) prepareHome(ctx context.Context) error {
+	if err := e.uploads.prepare(e.runUser); err != nil {
+		err = fmt.Errorf("make the project directory: %w", err)
+		if !e.environment() {
+			return err
+		}
+		fmt.Fprintf(e.log, "wrapper: %v: the shell starts, with no upload of Agent sessions\n", err)
+		e.addShellNote("the wrapper could not " + err.Error() + ". The wrapper does not follow a link in your " +
+			"home, so this dev environment sends no Agent session to SolidTrace. To repair it, make that path a " +
+			"folder (you can link the files in it), then start a new dev environment.")
+	}
+	if e.environment() {
+		return nil
+	}
+	return e.memory.restore(ctx)
+}
+
+func (e *execution) checkoutMark(ctx context.Context, environ []string, checkout string) string {
 	if info, err := os.Lstat(filepath.Join(checkout, ".git")); err != nil || !info.IsDir() {
-		return false
+		return ""
 	}
 	run, _, err := e.git(ctx, environ, checkout, "config", "--local", "--get", checkoutRunKey)
-	if err != nil || strings.TrimSpace(run) != e.task.RunID {
-		fmt.Fprintf(e.log, "wrapper: the disk has no complete checkout of the Run %s: the setup clones again\n",
-			e.task.RunID)
-		return false
+	if run = strings.TrimSpace(run); err != nil || !plainRunID.MatchString(run) {
+		return ""
 	}
-	return true
+	return run
 }
 
-func cameBackNote(l *dispatcherapi.LostMachine) string {
-	went := "this VM was lost"
+func cameBackNote(l *dispatcherapi.LostMachine, setupRan bool) string {
+	why := ""
 	if l != nil && l.Reason != "" {
-		went = fmt.Sprintf("this VM was lost (%s at %s)", l.Reason, l.At.UTC().Format("15:04 MST"))
+		why = fmt.Sprintf(" (%s at %s)", l.Reason, l.At.UTC().Format("15:04 MST"))
 	}
-	return went + " and came back with its disk: your checkout, your home and the Docker volumes are as they were, " +
-		"and the setup command ran again."
+	note := "this VM was lost" + why + " and came back with its disk: your checkout, your home and the Docker " +
+		"volumes are as they were"
+	if l != nil && l.NewVM {
+		note = "the VM of this dev environment was lost" + why + " and did not come back. This new VM has its data " +
+			"disk: your checkout, your home and the Docker data are as they were, but what you changed outside " +
+			"them on the old VM is gone"
+	}
+	if setupRan {
+		note += ", and the setup command ran again"
+	}
+	return note + "."
+}
+
+func earlierRunNote(markedRun string) string {
+	return fmt.Sprintf("your checkout, home and Docker data from %s are on this VM as you left them.", markedRun)
+}
+
+func noFolderNote(folder string, setup bool) string {
+	note := "the checkout has no folder " + folder + ", the Project's folder (for example, the branch that you " +
+		"checked out does not have it), so the shell starts in the checkout's root"
+	if setup {
+		note += ", and the setup command did not run"
+	}
+	return note + "."
+}
+
+func (e *execution) setupFailedNote(err error) {
+	fmt.Fprintf(e.log, "wrapper: %v: the shell starts, with a note\n", err)
+	note := "SolidTrace: the setup command failed: " + err.Error() + "."
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		note = fmt.Sprintf("SolidTrace: the setup command failed (%v). Its output is in %s.", exit,
+			e.cfg.environmentSetupLog())
+	}
+	e.shellNote = strings.TrimSuffix(note+"\n"+e.shellNote, "\n")
 }
 
 func (e *execution) addShellNote(line string) {
@@ -215,12 +321,16 @@ func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 }
 
 func (e *execution) startShell(shell string) error {
+	dir := e.terminalDir()
+	if dir != e.workDir {
+		e.addShellNote(e.workDir + " is not there, so the shell starts in " + dir + ".")
+	}
 	argv := []string{shell, "-l"}
 	if e.shellNote != "" {
 		argv = []string{"/bin/sh", "-c", `printf '%s\n' "$1"; exec "$2" -l`, "sh", e.shellNote, shell}
 		e.shellNote = ""
 	}
-	address, err := e.startTerminal(shellName, argv...)
+	address, err := e.startTerminal(shellName, dir, argv...)
 	if err != nil {
 		return err
 	}

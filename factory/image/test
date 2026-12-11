@@ -178,7 +178,10 @@ parts_are_roots_and_the_run_user_cannot_change_them() {
   for path in /usr/local/bin/claude /usr/local/bin/herdr-core /usr/local/bin/vector /usr/local/bin/factory-wrapper /usr/local/bin/solidtrace \
     /etc/claude-code /etc/claude-code/managed-settings.json /etc/factory /etc/factory/claude.json /etc/factory/proxy.env \
     /etc/factory/image-recipe /etc/sudoers.d/factory-take-over /etc/nomad.d/factory.hcl \
-    /etc/systemd/system/docker.service.d/factory-proxy.conf /etc/systemd/system/nomad.service.d/factory-proxy.conf; do
+    /etc/systemd/system/docker.service.d/factory-proxy.conf /etc/systemd/system/nomad.service.d/factory-proxy.conf \
+    /usr/local/sbin/factory-data-disk /etc/systemd/system/factory-data-disk.service \
+    /etc/systemd/system/nomad.service.d/factory-data-disk.conf /etc/systemd/system/docker.service.d/factory-data-disk.conf \
+    /etc/systemd/system/containerd.service.d/factory-data-disk.conf; do
     owner="$(as root stat -c '%U:%G' "$path")" || want "$path"
     [ "$owner" = root:root ] || want "root:root for $path, got: $owner"
     ! as agent test -w "$path" || want "$path not writable by the run user"
@@ -314,7 +317,30 @@ nomad_client_settings_are_in_place() {
   [[ $got == *'plugin "raw_exec" { config { enabled = true } }'* ]] || want "raw_exec on, got: $got"
 }
 
+data_disk_unit_starts_at_boot_before_containerd_docker_and_nomad() {
+  local got unit
+  got="$(as root grep -v -e '^#' -e '^Description=' -e '^$' /etc/systemd/system/factory-data-disk.service)"
+  [ "$got" = "$(printf '%s\n' '[Unit]' 'Wants=network-online.target' \
+    'After=local-fs.target systemd-udevd.service network-online.target' \
+    'Before=containerd.service docker.service nomad.service' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' \
+    'ExecStart=/usr/local/sbin/factory-data-disk' 'StandardOutput=journal+console' 'StandardError=journal+console' \
+    '[Install]' 'WantedBy=multi-user.target')" ] ||
+    want "a oneshot unit that stays active, after the network and before containerd, Docker and Nomad, with its errors on the console, that multi-user.target wants, got: $got"
+  [ "$(as root readlink /etc/systemd/system/multi-user.target.wants/factory-data-disk.service)" = \
+    /etc/systemd/system/factory-data-disk.service ] || want "the unit enabled in multi-user.target"
+  for unit in containerd docker; do
+    got="$(as root grep -v '^#' "/etc/systemd/system/$unit.service.d/factory-data-disk.conf")"
+    [ "$got" = "$(printf '[Unit]\nWants=factory-data-disk.service\nAfter=factory-data-disk.service')" ] ||
+      want "$unit's drop-in that wants the data disk unit and starts after it, got: $got"
+  done
+  got="$(as root grep -v '^#' /etc/systemd/system/nomad.service.d/factory-data-disk.conf)"
+  [ "$got" = "$(printf '[Unit]\nRequires=factory-data-disk.service\nAfter=factory-data-disk.service')" ] ||
+    want "Nomad's drop-in that requires the data disk unit, got: $got"
+  as root test -x /usr/local/sbin/factory-data-disk || want "the data disk's boot script"
+}
+
 check "the proxy settings apply to a login, to the Docker daemon and to the Nomad client" proxy_settings_apply_to_tools_and_the_docker_daemon
+check "the data disk's boot unit starts at boot before containerd, Docker and Nomad; they want it, and Nomad requires it" data_disk_unit_starts_at_boot_before_containerd_docker_and_nomad
 check "git has no credential helper of the system, and git over ssh goes over HTTPS" git_has_no_credential_helper_and_uses_https
 check "the Nomad client's settings for the Runner's job are in place" nomad_client_settings_are_in_place
 

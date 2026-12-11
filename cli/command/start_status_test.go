@@ -48,7 +48,7 @@ func queuedEnv(reason string) dispatcherapi.Run {
 const (
 	envHeader     = "Dev environment r1 on env-asia-south1 (Ctrl-C stops the wait, not the dev environment)"
 	runHeader     = "Run r1 (Ctrl-C stops the wait, not the Run)"
-	noCapacity    = "waiting for a VM: its create command failed, and the Dispatcher tries it again each minute: no capacity in dev-region-1-a"
+	noCapacity    = "waiting for a VM: waiting for Spot capacity in dev-region-1-a"
 	notPlaced     = "waiting for a VM: the Runner has not placed the Execution on a machine yet"
 	envQueuedLine = "Dev environment r1 is queued on env-asia-south1.\n" + queuedRunURL + "\n"
 )

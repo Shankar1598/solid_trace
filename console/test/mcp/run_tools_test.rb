@@ -278,7 +278,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
       events + [ ready, event(8, "2026-11-15T11:00:00Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "stopped") ])
     ended = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal %w[attach ready start_steps disks run], got.keys.first(5), "the attach command comes first"
+    assert_equal %w[attach ready start_steps run], got.keys.first(4), "the attach command comes first"
     assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
     assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", true ], got.values_at("attach", "ready")
     assert_equal [ [ "queued", "2026-11-15T10:00:00Z", nil ], [ "VM ready", "2026-11-15T10:01:30Z", 90 ], [ "cloned", "2026-11-15T10:01:40Z", 10 ],
@@ -287,23 +287,32 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [ "environment", "dev-us-east1", "env-r1" ], got["run"].values_at("run_kind", "machine_kind", "vm")
     assert_not got["run"].key?("kind"), "the kind of the last event is not a field of the Run"
     assert_equal [ nil, false ], ended.values_at("attach", "ready"), "an ended dev environment has no attach command"
-    assert_equal [], got["disks"], "a VM that is not deleted has no kept disk"
+    assert_not got.key?("data_disk"), "with the Factory off, no data disk"
   end
 
-  test "get_run gives the kept disks of a dev environment's VMs and when they are deleted" do
-    run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1-2")
-    stub_run("r1", run, [
-      event(1, "2026-11-15T10:00:00Z", "queued"),
-      event(2, "2026-11-15T10:30:00Z", "disk_kept", "disk.name" => "env-r1", "disk.deletes_at" => "2026-11-22T10:30:00Z"),
-      event(3, "2026-11-15T11:00:00Z", "disk_kept", "disk.name" => "env-r1-2", "disk.deletes_at" => "2026-11-22T11:00:00Z"),
-      event(4, "2026-11-22T10:31:00Z", "disk_deleted", "disk.name" => "env-r1")
-    ])
+  test "get_run gives a dev environment's data disk as the Dispatcher gives it, from one read with the memory" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1")
+    stub_run("r1", run, [ event(1, "2026-11-15T10:00:00Z", "queued") ])
+    read = stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
+      body: { id: "r1", data_disk: { name: "data-r0", run: "r0", new: false, used: true, next: true,
+                                     deletes_at: "2026-12-15T11:00:00Z" } }.to_json)
 
     got = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal [ [ "env-r1", "2026-11-22T10:30:00Z", "2026-11-22T10:31:00Z" ], [ "env-r1-2", "2026-11-22T11:00:00Z", nil ] ],
-      got["disks"].map { |d| d.values_at("name", "deletes_at", "deleted_at") }
-    assert_match "disks lists the disks of its VMs that the delete of each VM kept", McpTools::GetRun.description
+    assert_equal %w[attach ready start_steps data_disk run], got.keys.first(5)
+    assert_equal({ "name" => "data-r0", "run" => "r0", "new" => false, "used" => true, "next" => true,
+                   "deletes_at" => "2026-12-15T11:00:00Z", "deleted_at" => nil }, got["data_disk"])
+    assert_equal [], got["memory"]
+    assert_requested read, times: 1
+    assert_match "data_disk has name, run (the Run that made it), new", McpTools::GetRun.description
+    assert_match(/used \(true when a VM used it.*next \(true\s+when the next dev environment/m, McpTools::GetRun.description)
+
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_timeout
+    silent = call_tool(:get_run, user: @user, run: "r1")
+    assert_not silent.error?
+    assert_nil silent.json["data_disk"]
+    assert_match "did not answer in time", silent.json["data_disk_error"]
   end
 
   test "get_run gives no attach command for a Closed dev environment, also when its last state is taken_over" do

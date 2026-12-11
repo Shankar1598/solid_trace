@@ -12,10 +12,14 @@ module McpTools
       works on the prompt there. When that Execution runs, the Run is taken_over, and get_run gives the Execution's
       form (interactive) and attach, the command that attaches to the terminal. A dev environment is always so: get_run
       gives its attach command first, and ready true when its shell is ready, after a new VM, the clone and the
-      setup command. stop_run ends it: the work that is not committed is saved, and the database state is lost. The
-      next dev environment of the same owner, Project and branch restores that work, unless fresh is true. When the
-      branch has commits that came after the save, the work comes back on top of them with a 3-way merge, and a
-      conflict keeps it in the new Run's WIP ref with -kept at its end. The tool refuses a Project that has no
+      setup command. Its checkout, home and Docker data are on its data disk. stop_run ends it: the work that is not
+      committed is saved, the VM is deleted, and the data disk stays free (30 days by default). The next dev environment
+      of the same owner, Project, branch and machine_kind gets that disk, with the checkout, the home and the Docker
+      data as they were, unless fresh is true. A dev environment on a new data disk (the first one, or a second one at
+      the same time) clones the repository and restores the last saved work. When the branch has commits that came
+      after the save, the work comes back on top of them with a 3-way merge, and a conflict keeps it in the new Run's
+      WIP ref with -kept at its end. With fresh, it starts on a new empty data disk, restores nothing, and the old data
+      disk stays until its delete time. The tool refuses a Project that has no
       Factory settings, a task with no prompt or with machine_kind or fresh, a dev environment with a prompt, a
       machine_kind that is not an environment machine kind, a full machine kind, a prompt over 64 KiB, and a branch
       that is not a branch name.
@@ -33,8 +37,8 @@ module McpTools
     argument :branch, { type: "string", description: "The base branch of the Run: a dev environment's branch starts from it. " \
                                                      "With none, the Project's default base branch, else the repository's default branch." }
     argument :interactive, { type: "boolean", description: "Start a task Run in a terminal that you attach to. Default false." }
-    argument :fresh, { type: "boolean", description: "Only for a dev environment: start with a clean checkout, and do not restore " \
-                                                     "the work that your last dev environment of the same Project and branch did not commit. Default false." }
+    argument :fresh, { type: "boolean", description: "Only for a dev environment: start on a new empty data disk with a clean checkout, " \
+                                                     "and restore no saved work. The old data disk stays until its delete time. Default false." }
 
     def run
       body = { project: project.slug, prompt: arguments[:prompt].to_s.presence, branch: arguments[:branch].to_s.presence,

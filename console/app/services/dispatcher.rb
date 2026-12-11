@@ -17,6 +17,16 @@ class Dispatcher
     end
   end
 
+  Result = Data.define(:answer, :error, :status) do
+    def self.of
+      new(answer: yield, error: nil, status: nil)
+    rescue Refused => e
+      new(answer: nil, error: FactorySettings.message(e), status: e.status)
+    rescue Unavailable => e
+      new(answer: nil, error: e.message, status: nil)
+    end
+  end
+
   OPEN_TIMEOUT = 3
   READ_TIMEOUT = 10
   SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze
@@ -38,6 +48,14 @@ class Dispatcher
     raise Refused.new(status, parsed) unless status.between?(200, 299)
 
     parsed
+  end
+
+  def run(id)
+    request(:get, "/api/v1/runs/#{ERB::Util.url_encode(id)}")
+  rescue Refused => e
+    raise unless e.status == 404
+
+    nil
   end
 
   def status

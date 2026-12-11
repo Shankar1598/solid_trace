@@ -109,10 +109,10 @@ class DispatcherTest < ActiveSupport::TestCase
     end
   end
 
-  test "the read of a Run's Factory memory gives up after the short limits" do
+  test "the read of a Run for its page and get_run gives up after the short limits" do
     with_silent_dispatcher do |sent|
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      assert_raises(Dispatcher::Unavailable) { FactoryMemory.new(user: @user, organization: @organization).run_versions("r-1") }
+      assert_raises(Dispatcher::Unavailable) { RunView.dispatcher_run(user: @user, organization: @organization, id: "r-1") }
       assert_in_delta Dispatcher::SHORT[:read_timeout], Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, 1
       assert_equal %w[GET], sent.call
     end

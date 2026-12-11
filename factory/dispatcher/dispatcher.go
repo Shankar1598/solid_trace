@@ -61,7 +61,6 @@ type Dispatcher struct {
 	allowlist   *allowlist
 	dispatching sync.Map
 	retries     dispatchRetries
-	branchReads branchReads
 	prLocks     runLocks
 	wake        chan struct{}
 
@@ -234,11 +233,11 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		go func() { defer d.loops.Done(); d.dispatchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.watchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.executionBackstopLoop(ctx) }()
-		vms, err := d.store.runVMs()
+		left, err := d.store.vmWorkLeft(config.EnvironmentDiskDelete != "")
 		if err != nil {
-			d.log.Error("could not read the VMs of the dev environments", "error", err)
+			d.log.Error("could not read the VMs and data disks of the dev environments", "error", err)
 		}
-		if len(config.machineKindNames(PurposeEnvironment)) > 0 || len(vms) > 0 || err != nil {
+		if len(config.machineKindNames(PurposeEnvironment)) > 0 || left || err != nil {
 			d.loops.Add(1)
 			go func() { defer d.loops.Done(); d.vmLoop(ctx, cmp.Or(options.VMRetryEvery, vmRetryEvery)) }()
 		}
@@ -446,7 +445,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 }
 
 func (d *Dispatcher) getRun(w http.ResponseWriter, r *http.Request, p person) {
-	run, err := d.store.runWithExecutions(p.organization.id, r.PathValue("id"))
+	run, err := d.store.runWithExecutions(p.organization.id, r.PathValue("id"), d.now())
 	if errors.Is(err, errNotFound) {
 		writeProblem(w, http.StatusNotFound, "no Run "+r.PathValue("id")+" in this Organization")
 		return

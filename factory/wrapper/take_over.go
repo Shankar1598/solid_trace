@@ -43,7 +43,7 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 		}
 		return e.setup(ctx, environ)
 	}
-	if err := e.renewSecrets(); err != nil {
+	if err := e.renewSecrets(ctx, environ); err != nil {
 		return err
 	}
 	if err := e.writeMCP(); err != nil {
@@ -72,7 +72,7 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 	return nil
 }
 
-func (e *execution) renewSecrets() error {
+func (e *execution) renewSecrets(ctx context.Context, environ []string) error {
 	secrets := e.cfg.secrets()
 	if strings.ContainsAny(secrets, "'\n") {
 		return fmt.Errorf("the secrets directory %q has a quote or a new line", secrets)
@@ -83,10 +83,7 @@ func (e *execution) renewSecrets() error {
 	if err := e.makeSecrets(); err != nil {
 		return err
 	}
-	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("replace the git configuration: %w", err)
-	}
-	return e.writeGitConfig(secrets)
+	return e.writeGitConfig(ctx, environ, secrets)
 }
 
 func (e *execution) interactiveArgs() []string {
@@ -134,7 +131,7 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	}
 	e.mu.Unlock()
 	argv := append([]string{program, HarnessEnvCommand, envFile, e.cfg.claudeTemplate, "--", e.cfg.harness}, e.interactiveArgs()...)
-	address, err := e.startTerminal(dispatcherapi.TerminalTakeOver, argv...)
+	address, err := e.startTerminal(dispatcherapi.TerminalTakeOver, e.terminalDir(), argv...)
 	if err != nil {
 		return failed(err)
 	}
@@ -165,8 +162,20 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	return e.terminalEnded(e.waitForTerminal(address), dispatcherapi.EndSessionEnded, "")
 }
 
-func (e *execution) startTerminal(name string, argv ...string) (string, error) {
-	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", name, "--cwd", e.workDir, "--"},
+// terminalDir is the folder of a new terminal: the Project's folder, else
+// the checkout's root, else the home. The person can delete the Project's
+// folder, for example with a checkout of a branch that does not have it.
+func (e *execution) terminalDir() string {
+	for _, dir := range []string{e.workDir, e.checkout} {
+		if info, err := os.Stat(dir); dir != "" && err == nil && info.IsDir() {
+			return dir
+		}
+	}
+	return e.cfg.home
+}
+
+func (e *execution) startTerminal(name, dir string, argv ...string) (string, error) {
+	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", name, "--cwd", dir, "--"},
 		argv...)...)
 	if err != nil {
 		return "", fmt.Errorf("hc run: %v: %s", err, lastLines(out, 5))
@@ -366,7 +375,10 @@ func (e *execution) hc(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.cfg.hc, args...)
-	cmd.Dir = e.workDir
+	// Not e.workDir: the person can delete the Project's folder in the
+	// terminal, and then each hc call fails, and the terminal seems gone.
+	// "hc run" gets the terminal's folder with --cwd.
+	cmd.Dir = "/"
 	cmd.Env = e.coreEnv
 	e.runUser.start(cmd)
 	var out bytes.Buffer

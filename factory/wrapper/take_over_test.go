@@ -292,6 +292,27 @@ func TestATakeOverOfAPersonsRunGetsTheFactoryFilesMCPServers(t *testing.T) {
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 }
 
+func TestTheTakeOversTerminalStartsInTheProjectsFolder(t *testing.T) {
+	env, ana := newEnv(t)
+	saveSettings(t, env, "apps/shop", "")
+	env.Forge.Push("example/shop", "main", map[string]string{"apps/shop/app.rb": "app"}, "The shop app")
+	id := inToolCallRun(t, env, ana)
+
+	takeOverCLI(t, env, ana, id)
+	_, terminal := takeOverTerminal(t, env, ana, id)
+
+	cwd, err := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "cwd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join("bitbucket.org", "example", "shop", "apps", "shop"); !strings.HasSuffix(string(cwd),
+		string(filepath.Separator)+want) {
+		t.Errorf("the take-over's terminal starts in %s, want the Project's folder %s of the checkout", cwd, want)
+	}
+	leave(t, env, terminal)
+	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
+}
+
 func TestTheTakeOversHarnessEnvironmentFileIsForTheRunUserOnly(t *testing.T) {
 	env, ana := newEnv(t)
 	id := inToolCallRun(t, env, ana)

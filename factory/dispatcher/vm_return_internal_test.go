@@ -60,6 +60,9 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 			s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 			at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 			environmentRun(t, s, at, c.started)
+			if err := s.setPlace("e1", place{vm: "env-r1"}, ""); err != nil {
+				t.Fatal(err)
+			}
 			if c.started {
 				readyShell(t, s, "e1", at)
 			}
@@ -76,7 +79,14 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 			if cmds := vmCommands([]runVM{vmOf(t, s)}, true); len(cmds) != 1 || cmds[0].op != vmCreate {
 				t.Errorf("the VM commands are %+v: the VM that is lost is not deleted", cmds)
 			}
-			run := nextExecution(t, s, "e2", at.Add(time.Hour+time.Second), true)
+			nextExecution(t, s, "e2", at.Add(time.Hour+time.Second), false)
+			if err := s.setPlace("e2", place{vm: "env-r1"}, ""); err != nil {
+				t.Fatal(err)
+			}
+			run, err := s.startExecution("e2", at.Add(time.Hour+time.Second), defaultLimits, logsStart{})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-r1" {
 				t.Errorf("the next Execution goes to the node %q (%v), want env-r1", c.vm, err)
 			}
@@ -299,12 +309,12 @@ func lostAndWaiting(t *testing.T, s *store, at, lost time.Time) {
 }
 
 func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
-	w := newVMWorld(t, "echo create {vm} >>LOG; exit 1", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
+	w := newVMWorld(t, "echo create {vm} {data_disk} >>LOG; exit 1", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
 		lostAndWaiting(t, s, at, at.Add(-DefaultEnvironmentReturnWait-time.Second))
 	})
 	got := w.log(t, 3)
 	if !slices.Contains(got, "stop w2") || !slices.Contains(got, "delete env-r1") ||
-		!slices.Contains(got, "create env-r1-2") {
+		!slices.Contains(got, "create env-r1-2 data-r1") {
 		t.Fatalf("the commands are %q, want the stop of w2, the delete of env-r1 and the create of env-r1-2", got)
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM executions WHERE id = 'e2' AND state = ? AND end_reason = ?`,
@@ -328,8 +338,35 @@ func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
 	}
 }
 
+func TestTheReasonsOfALostDevEnvironmentSayThatItKeepsItsDataDisk(t *testing.T) {
+	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	environmentRun(t, s, at, false)
+	choose(t, s, "env-r1", at)
+	lostAndWaiting(t, s, at, at)
+	waiting := runState(t, s, "r1").Reason
+	if _, err := s.replaceVM("r1", DefaultEnvironmentReturnWait, at.Add(DefaultEnvironmentReturnWait)); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, `SELECT count(*) FROM vms WHERE name = 'env-r1-2' AND data_disk = 'data-r1'`); n != 1 {
+		t.Fatal("the new VM env-r1-2 does not have the data disk data-r1 of env-r1")
+	}
+	for _, c := range []struct{ when, reason, want string }{
+		{"while the Run waits for its VM", waiting, "a new VM continues the dev environment with the same data disk"},
+		{"after the replacement", runState(t, s, "r1").Reason,
+			"a new VM, env-r1-2, continues the dev environment with the same data disk"},
+		{"after 4 lost VMs before the shell", reasonLostBeforeShell(4),
+			"its data disk stays for the next dev environment of the branch"},
+	} {
+		if !strings.HasSuffix(c.reason, c.want) || strings.Contains(c.reason, "save") {
+			t.Errorf("%s, the reason is %q, want that it ends with %q: the data disk stays, and no save comes back",
+				c.when, c.reason, c.want)
+		}
+	}
+}
+
 func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
-	w := newVMWorld(t, "echo create {vm} >>LOG", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
+	w := newVMWorld(t, "echo create {vm} {data_disk} >>LOG", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
 		file, err := encodeFactoryFile(factoryFile{Path: FactoryFileName})
 		if err == nil {
 			err = s.setFactoryFile("e1", file)
@@ -351,15 +388,18 @@ func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	got := w.log(t, 3)
 	slices.Sort(got)
-	if want := []string{"create env-r1-2", "delete env-r1", "stop w2"}; !slices.Equal(got, want) {
+	if want := []string{"create env-r1-2 data-r1", "delete env-r1", "stop w2"}; !slices.Equal(got, want) {
 		t.Errorf("the commands are %q, want %q", got, want)
 	}
 }
 
-func TestTheNextExecutionOnTheNewVMRestoresTheRunsOwnSave(t *testing.T) {
+func TestALostVMPastTheReturnWaitGetsANewVMThatTheNextExecutionKnowsIsNew(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	environmentRun(t, s, at, false)
+	if err := s.setPlace("e1", place{vm: "env-r1"}, ""); err != nil {
+		t.Fatal(err)
+	}
 	lost := at.Add(time.Hour)
 	lostAndWaiting(t, s, at, lost)
 	wait := DefaultEnvironmentReturnWait
@@ -382,14 +422,21 @@ func TestTheNextExecutionOnTheNewVMRestoresTheRunsOwnSave(t *testing.T) {
 	if got := vmCommands(vms, false); !slices.Equal(got, want) {
 		t.Errorf("the VM commands are %+v, want %+v", got, want)
 	}
-	run := nextExecution(t, s, "e3", lost.Add(wait), true)
+	nextExecution(t, s, "e3", lost.Add(wait), false)
+	if err := s.setPlace("e3", place{vm: "env-r1-2"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.startExecution("e3", lost.Add(wait), defaultLimits, logsStart{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-r1-2" {
 		t.Errorf("the next Execution goes to the node %q (%v), want env-r1-2", c.vm, err)
 	}
 	if run.restore == nil || run.restore.Run != "" || !slices.Equal(run.restore.Executions, []string{"e1"}) {
 		t.Errorf("the Restore on the new VM is %+v, want the Run's own save of e1", run.restore)
 	}
-	wantLost := dispatcherapi.LostMachine{Reason: dispatcherapi.MachineLost, At: lost}
+	wantLost := dispatcherapi.LostMachine{Reason: dispatcherapi.MachineLost, At: lost, NewVM: true}
 	if run.lostMachine == nil || *run.lostMachine != wantLost {
 		t.Errorf("the lost machine on the new VM is %+v, want %+v", run.lostMachine, wantLost)
 	}

@@ -17,12 +17,12 @@ const maxLostBeforeShell = 3
 
 func reasonWaitingForVMReturn(lost string) string {
 	return "waiting for the VM to come back (" + lost + "): after the wait limit, a new VM continues the dev " +
-		"environment with its last save"
+		"environment with the same data disk"
 }
 
 func reasonLostBeforeShell(n int) string {
 	return fmt.Sprintf("the VM was lost %d times in a row before the shell was ready: the dev environment ended, "+
-		"and its last save comes back in the next dev environment of the branch", n)
+		"and its data disk stays for the next dev environment of the branch", n)
 }
 
 type vmReturn struct {
@@ -59,12 +59,15 @@ func waitForVMReturn(tx *sql.Tx, runID, id, lost string, started bool, at time.T
 	return r, markRestarted(tx, id)
 }
 
-func lastLostMachine(tx *sql.Tx, runID string) (*dispatcherapi.LostMachine, error) {
+func lastLostMachine(tx *sql.Tx, runID, id string) (*dispatcherapi.LostMachine, error) {
 	var l dispatcherapi.LostMachine
 	var at int64
-	err := tx.QueryRow(`SELECT e.machine_lost, e.ended_at FROM executions e JOIN runs r ON r.id = e.run_id
+	err := tx.QueryRow(`SELECT e.machine_lost, e.ended_at,
+		e.vm != '' AND me.vm != '' AND e.vm != me.vm
+		FROM executions e JOIN runs r ON r.id = e.run_id JOIN executions me ON me.id = ?
 		WHERE e.run_id = ? AND r.kind = ? AND e.machine_lost != '' AND e.ended_at IS NOT NULL
-		ORDER BY e.ended_at DESC, e.rowid DESC LIMIT 1`, runID, dispatcherapi.RunEnvironment).Scan(&l.Reason, &at)
+		ORDER BY e.ended_at DESC, e.rowid DESC LIMIT 1`, id, runID, dispatcherapi.RunEnvironment).
+		Scan(&l.Reason, &at, &l.NewVM)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -292,8 +295,11 @@ func (s *store) replaceVM(runID string, wait time.Duration, at time.Time) (repla
 	if err := setRunVM(tx, runID, r.vm); err != nil {
 		return r, err
 	}
+	if err := moveDataDisk(tx, r.old, r.vm, at); err != nil {
+		return r, err
+	}
 	if _, err := tx.Exec(`UPDATE runs SET vm_lost_at = NULL, reason = ? WHERE id = ?`,
-		reason+": a new VM, "+r.vm+", continues the dev environment with its last save", runID); err != nil {
+		reason+": a new VM, "+r.vm+", continues the dev environment with the same data disk", runID); err != nil {
 		return r, err
 	}
 	details := dispatcherActor.details()

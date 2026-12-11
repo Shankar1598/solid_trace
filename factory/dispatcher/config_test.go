@@ -105,10 +105,10 @@ func TestTheOperatorSetsTheKeepTimeOfADevVMsDisk(t *testing.T) {
 		t.Errorf("72h: %v, %v", c.EnvironmentDiskKeep, err)
 	}
 	if c, err := load(""); err != nil || c.EnvironmentDiskKeep != 0 {
-		t.Errorf("no value: %v, %v, want 0 (the default, 7 days)", c.EnvironmentDiskKeep, err)
+		t.Errorf("no value: %v, %v, want 0 (the default, 30 days)", c.EnvironmentDiskKeep, err)
 	}
-	if dispatcher.DefaultEnvironmentDiskKeep != 7*24*time.Hour {
-		t.Errorf("the default keep time is %v, want 7 days", dispatcher.DefaultEnvironmentDiskKeep)
+	if dispatcher.DefaultEnvironmentDiskKeep != 30*24*time.Hour {
+		t.Errorf("the default keep time is %v, want 30 days", dispatcher.DefaultEnvironmentDiskKeep)
 	}
 	for _, wrong := range []string{"7d", "-1h", "0"} {
 		if _, err := load(wrong); err == nil || !strings.Contains(err.Error(), dispatcher.EnvEnvironmentDiskKeep) {

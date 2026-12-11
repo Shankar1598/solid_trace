@@ -144,7 +144,9 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 		return
 	}
 	if run.kind == dispatcherapi.RunEnvironment && run.baseBranch == "" {
-		d.keepDefaultBranch(ctx, runID, run)
+		if err := d.keepDefaultBranch(ctx, runID, run); err != nil {
+			d.log.Warn("could not keep the default branch of a dev environment", "run", runID, "error", err)
+		}
 	}
 	workload, err := d.runner.Dispatch(ctx, RunnerExecution{Run: runID, Execution: id,
 		MachineKind: run.dispatchKind(file), Node: run.vm})
@@ -175,19 +177,18 @@ func (d *Dispatcher) checkoutForge(run checkoutOfRun) (forge.Forge, string, erro
 	return f, repository, err
 }
 
-func (d *Dispatcher) keepDefaultBranch(ctx context.Context, runID string, run checkoutOfRun) {
+func (d *Dispatcher) keepDefaultBranch(ctx context.Context, runID string, run checkoutOfRun) error {
 	f, repository, err := d.checkoutForge(run)
-	if err == nil {
-		ctx, cancel := context.WithTimeout(ctx, factoryFileWait)
-		defer cancel()
-		var branch string
-		if branch, err = f.DefaultBranch(ctx, repository); err == nil && branch != "" {
-			err = d.store.setBaseBranch(runID, branch)
-		}
-	}
 	if err != nil {
-		d.log.Warn("could not keep the default branch of a dev environment", "run", runID, "error", err)
+		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, factoryFileWait)
+	defer cancel()
+	branch, err := f.DefaultBranch(ctx, repository)
+	if err != nil || branch == "" {
+		return err
+	}
+	return d.store.setBaseBranch(runID, branch)
 }
 
 func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun, executionID string) (factoryFile, error) {

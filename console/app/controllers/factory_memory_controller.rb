@@ -12,7 +12,7 @@ class FactoryMemoryController < ApplicationController
 
   def index
     project = @current_org.factory_projects.find_by!(slug: params[:project]) if params[:project].present?
-    read = FactoryMemory::Result.of { memory.list(project: project&.slug) }
+    read = Dispatcher::Result.of { memory.list(project: project&.slug) }
     files = Array(read.answer&.dig("files"))
     render inertia: "FactoryMemory/Index", props: { factory_memory: {
       projects: @current_org.factory_project_choices, filter: project&.slug, index: read.answer&.dig("index"),
@@ -22,7 +22,7 @@ class FactoryMemoryController < ApplicationController
   end
 
   def show
-    read = FactoryMemory::Result.of { memory.file(@project.slug, params[:name]) }
+    read = Dispatcher::Result.of { memory.file(@project.slug, params[:name]) }
     raise ActiveRecord::RecordNotFound if read.status == 404
 
     history = Array(read.answer&.dig("history")).map { |v| v.merge("path" => file_path(params[:name], version: v["version"])) }

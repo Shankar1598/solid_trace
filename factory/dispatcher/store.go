@@ -425,6 +425,35 @@ var migrations = []string{
 	`ALTER TABLE executions ADD COLUMN cloned_at INTEGER;
 	ALTER TABLE executions ADD COLUMN setup_at INTEGER;
 	ALTER TABLE runs ADD COLUMN start_queued_at INTEGER;`,
+
+	`ALTER TABLE vms DROP COLUMN previous_disk;
+	ALTER TABLE vms DROP COLUMN previous_failures;
+	ALTER TABLE vms DROP COLUMN previous_wait_since;
+	ALTER TABLE vms DROP COLUMN previous_error;
+	ALTER TABLE vms DROP COLUMN previous_skipped;`,
+
+	`DROP TABLE disks;
+	CREATE TABLE disks (
+		name TEXT PRIMARY KEY,
+		run_id TEXT NOT NULL,
+		organization_id TEXT NOT NULL,
+		project_id TEXT NOT NULL,
+		started_by_kind TEXT NOT NULL,
+		started_by_id TEXT NOT NULL,
+		base_branch TEXT NOT NULL,
+		machine_kind TEXT NOT NULL,
+		vm TEXT NOT NULL DEFAULT '',
+		last_used_at INTEGER NOT NULL,
+		attached_at INTEGER,
+		deleted_at INTEGER,
+		delete_error TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX disks_not_deleted ON disks (run_id) WHERE deleted_at IS NULL;
+	CREATE UNIQUE INDEX disks_by_vm ON disks (vm) WHERE vm != '';
+	CREATE INDEX disks_free ON disks (organization_id, project_id, started_by_kind, started_by_id, base_branch,
+		machine_kind, last_used_at) WHERE vm = '' AND deleted_at IS NULL;
+	ALTER TABLE vms ADD COLUMN data_disk TEXT NOT NULL DEFAULT '';
+	CREATE INDEX vms_by_data_disk ON vms (data_disk) WHERE data_disk != '';`,
 }
 
 type store struct {
@@ -612,7 +641,7 @@ func (s *store) run(organizationID, id string) (dispatcherapi.Run, error) {
 	return r, err
 }
 
-func (s *store) runWithExecutions(organizationID, id string) (dispatcherapi.Run, error) {
+func (s *store) runWithExecutions(organizationID, id string, at time.Time) (dispatcherapi.Run, error) {
 	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
@@ -636,7 +665,10 @@ func (s *store) runWithExecutions(organizationID, id string) (dispatcherapi.Run,
 	if r.Executions, err = executionsIn(ctx, conn, r.ID); err != nil {
 		return r, err
 	}
-	r.StartSteps, err = startStepsIn(ctx, conn, r)
+	if r.StartSteps, err = startStepsIn(ctx, conn, r); err != nil {
+		return r, err
+	}
+	r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, at, s.keep())
 	return r, err
 }
 

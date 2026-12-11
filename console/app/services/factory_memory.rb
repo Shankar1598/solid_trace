@@ -1,16 +1,6 @@
 # frozen_string_literal: true
 
 class FactoryMemory
-  Result = Data.define(:answer, :error, :status) do
-    def self.of
-      new(answer: yield, error: nil, status: nil)
-    rescue Dispatcher::Refused => e
-      new(answer: nil, error: FactorySettings.message(e), status: e.status)
-    rescue Dispatcher::Unavailable => e
-      new(answer: nil, error: e.message, status: nil)
-    end
-  end
-
   def initialize(user:, organization:)
     @user = user
     @organization = organization
@@ -41,16 +31,6 @@ class FactoryMemory
 
   def delete(project, name)
     call(:delete, path(project, name))
-  end
-
-  def run_versions(run_id)
-    answer = Dispatcher.new(user: @user, organization: @organization, limits: Dispatcher::SHORT)
-      .request(:get, "/api/v1/runs/#{ERB::Util.url_encode(run_id)}")
-    Array(answer.is_a?(Hash) ? answer["memory"] : nil)
-  rescue Dispatcher::Refused => e
-    raise unless e.status == 404
-
-    []
   end
 
   private

@@ -3,16 +3,21 @@ set -eu
 
 docker=/opt/docker/bin/docker
 project="${FACTORY_STACK_PROJECT:?FACTORY_STACK_PROJECT}"
-op="${1:?create or delete}"
-vm="${2:?the VM}"
-machine="$project-$vm"
-firewall="$project-$vm-firewall"
+op="${1:?create, delete or delete-disk}"
 label="factory-local.environment-of=$project"
+
+case "$op" in
+create | delete)
+  vm="${2:?the VM}"
+  machine="$project-$vm"
+  firewall="$project-$vm-firewall"
+  ;;
+esac
 
 case "$op" in
 create)
   kind="${3:?the machine kind}"
-  previous="${4:-}"
+  data="${4:?the data disk}"
   if [ "$($docker inspect -f '{{.State.Running}}' "$firewall" 2>/dev/null)" = true ] &&
     [ "$($docker inspect -f '{{.State.Running}}' "$machine" 2>/dev/null)" = true ] &&
     $docker exec "$machine" test -s /var/lib/nomad/client/intro_token.jwt; then
@@ -27,25 +32,14 @@ create)
   done
   [ "$($docker inspect -f '{{.State.Health.Status}}' "$firewall")" = healthy ] ||
     { echo "environment-vm: the firewall of $vm is not ready in 30 seconds" >&2; exit 1; }
-  # The VM's disk: the workspace and the run user's home. Docker fills a new volume from the
-  # image.
   for part in workspace home; do
-    $docker volume create --label "$label" "$project-$vm-$part" >/dev/null
+    $docker volume create --label "$label" "$project-$data-$part" >/dev/null
   done
-  set --
-  if [ -n "$previous" ]; then
-    for part in workspace home; do
-      $docker volume inspect "$project-$previous-$part" >/dev/null 2>&1 ||
-        { echo "environment-vm: there is no kept disk $previous" >&2; exit 1; }
-    done
-    set -- --volume "$project-$previous-workspace:/mnt/previous-disk/workspace:ro" \
-      --volume "$project-$previous-home:/mnt/previous-disk/home/agent:ro"
-  fi
   $docker run --detach --name "$machine" --label "$label" --network "container:$firewall" \
     --cap-add SYS_ADMIN --security-opt apparmor=unconfined --cgroupns private \
     --volume "${project}_nomad-bin:/opt/nomad/bin:ro" --memory 1536m --cpus 2 --pids-limit 2048 \
-    --volume "$project-$vm-workspace:/workspace" --volume "$project-$vm-home:/home/agent" "$@" \
-    --env WRAPPER_PREVIOUS_DISK=/mnt/previous-disk factory-local/agent-machine:dev >/dev/null
+    --volume "$project-$data-workspace:/workspace" --volume "$project-$data-home:/home/agent" \
+    factory-local/agent-machine:dev >/dev/null
   # The node's name and pool, before the Nomad client starts: it waits for its introduction
   # token.
   printf 'name = "%s"\n\nclient {\n  node_pool = "%s"\n}\n' "$vm" "$kind" |
@@ -56,14 +50,14 @@ create)
     cat >/var/lib/nomad/client/intro_token.jwt.new && mv /var/lib/nomad/client/intro_token.jwt.new /var/lib/nomad/client/intro_token.jwt'
   ;;
 delete)
-  # docker rm -f of a container that is not there exits 0. The VM's volumes stay: they are
-  # its kept disk.
+  # docker rm -f of a container that is not there exits 0.
   $docker rm -f "$machine" "$firewall" >/dev/null
   ;;
 delete-disk)
-  # docker volume rm -f of a volume that is not there exits 0. A volume that a VM mounts is a
-  # failure.
-  $docker volume rm -f "$project-$vm-workspace" "$project-$vm-home" >/dev/null
+  # docker volume rm -f of a volume that is not there exits 0, and of a volume that a container
+  # mounts fails.
+  disk="${2:?the disk}"
+  $docker volume rm -f "$project-$disk-workspace" "$project-$disk-home" >/dev/null
   ;;
 *)
   echo "environment-vm: the command is create, delete or delete-disk, not $op" >&2

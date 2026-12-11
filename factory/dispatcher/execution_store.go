@@ -88,8 +88,9 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 			return false, tx.Commit()
 		}
 	}
-	if _, err := tx.Exec(`UPDATE runs SET reason = `+vmWaitReason+` WHERE id = ? AND vm_lost_at IS NULL`,
-		vmCreateFailed, reasonWaitingForVM, runID); err != nil {
+	reason, args := vmWaitReason()
+	if _, err := tx.Exec(`UPDATE runs SET reason = `+reason+` WHERE id = ? AND vm_lost_at IS NULL`,
+		append(args, runID)...); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`UPDATE runs SET next_account = '' WHERE id = ?`, runID); err != nil {
@@ -186,7 +187,6 @@ type startedRun struct {
 	cause                                   runCause
 	restore                                 *dispatcherapi.Restore
 	lostMachine                             *dispatcherapi.LostMachine
-	previousDisk                            *dispatcherapi.PreviousDisk
 }
 
 // setPlace keeps a VM and a zone only when they are dispatcherapi.PlaceName
@@ -269,10 +269,7 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	if run.restore, err = restoreOf(tx, runID, id); err != nil {
 		return run, err
 	}
-	if run.lostMachine, err = lastLostMachine(tx, runID); err != nil {
-		return run, err
-	}
-	if run.previousDisk, err = previousDiskOf(tx, runID, s.keep()); err != nil {
+	if run.lostMachine, err = lastLostMachine(tx, runID, id); err != nil {
 		return run, err
 	}
 	run.startedAt = time.UnixMicro(started).UTC()

@@ -205,8 +205,35 @@ type Run struct {
 	// Memory are the versions of the Factory memory that the Run wrote,
 	// oldest first, with no text. Only the read of one Run gives them.
 	Memory []MemoryVersion `json:"memory,omitempty"`
+	// DataDisk is the data disk of a dev environment's last VM (nil for a
+	// task Run, and before the create of its first VM).
+	DataDisk *DataDisk `json:"data_disk,omitempty"`
 	// URL is the Run's page in Console.
 	URL string `json:"url"`
+}
+
+// DataDisk is the persistent disk of a person's dev environments of one
+// Project, base branch and machine kind: the workspace, the home and the
+// Docker data.
+type DataDisk struct {
+	Name string `json:"name"`
+	// Run is the Run that made the disk.
+	Run string `json:"run"`
+	// New is true when this Run made the disk, and false when it reused
+	// the disk of an earlier Run.
+	New bool `json:"new"`
+	// Used is true when a VM used the disk. A disk that no VM used holds
+	// no data, and no dev environment gets it.
+	Used bool `json:"used"`
+	// Next is true when the next dev environment of the same person,
+	// Project, base branch and machine kind gets the disk now.
+	Next bool `json:"next"`
+	// DeletesAt is when the Dispatcher deletes the disk, while no VM has
+	// it (nil while a VM has it). A disk that no VM used is deleted soon
+	// after the delete of its VM.
+	DeletesAt *time.Time `json:"deletes_at,omitempty"`
+	// DeletedAt is when the Dispatcher deleted the disk (nil before).
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 
 // The flags of a done Run.
@@ -506,35 +533,10 @@ type Task struct {
 	// came back says why and when the VM went. Restore can be of another
 	// Run: it does not say it.
 	LostMachine *LostMachine `json:"lost_machine,omitempty"`
-	// PreviousDisk is the kept disk of an earlier dev environment's VM that the dev
-	// environment's VM has read only (nil: none). The wrapper mounts it at
-	// ~/previous, and the first shell says whose files are there.
-	PreviousDisk *PreviousDisk `json:"previous_disk,omitempty"`
 	// TaskList is the Run's value of the Project's switch of the same
 	// name: the first message tells the agent to keep its Agent tasks
 	// (CommandsNote).
 	TaskList bool `json:"task_list,omitempty"`
-}
-
-// PreviousDisk is the kept disk of an earlier VM of a dev environment: of the newest ended
-// dev environment of the same person, Project and base branch, or of the
-// Run's own VM that a new VM replaced.
-type PreviousDisk struct {
-	// Disk is the disk's name: the name of its VM.
-	Disk string `json:"disk"`
-	// Run is the dev environment whose VM had the disk.
-	Run string `json:"run"`
-	// KeptUntil is when the keep time of the disk ends. The Dispatcher
-	// deletes it then, or after the VM that mounts it, when that is later.
-	KeptUntil time.Time `json:"kept_until"`
-	// NotMounted is why the VM does not have the disk ("": it has it, as
-	// the device previous).
-	NotMounted string `json:"not_mounted,omitempty"`
-	// Skipped is a sentence for the first shell: which disk of an earlier
-	// VM this VM does not mount, because the delete of that VM did not end
-	// in the Dispatcher's wait, and why ("": none). With Skipped, Disk can
-	// be "": the VM mounts no disk.
-	Skipped string `json:"skipped,omitempty"`
 }
 
 // LostMachine is a machine of a Run that went: why, and when the
@@ -543,6 +545,10 @@ type LostMachine struct {
 	// Reason is EndPreempted, EndMachineStopped or MachineLost.
 	Reason string    `json:"reason"`
 	At     time.Time `json:"at"`
+	// NewVM is true when the lost VM did not come back, and this Execution
+	// runs on another VM: the new VM of the Run, with the lost VM's data
+	// disk when the dev pool has data disks.
+	NewVM bool `json:"new_vm,omitempty"`
 }
 
 // Restore tells a new Execution that the machine of the Run's last
@@ -1091,7 +1097,8 @@ type ExecutionEnd struct {
 	BackgroundTasksKilled int `json:"background_tasks_killed,omitempty"`
 	// ContainerStep is what the end's container step did: "skipped" with
 	// the cause (no Docker program on the machine), "no container ran",
-	// "killed N containers", or "failed" with the cause.
+	// "killed N containers" (a task Run), "stopped N containers ..." (a dev
+	// environment: docker stop), or "failed" with the cause.
 	ContainerStep string `json:"container_step,omitempty"`
 	// Preemption is what the preemption handler saved, for EndPreempted
 	// and EndMachineStopped.
