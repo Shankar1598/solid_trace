@@ -40,8 +40,7 @@ type Token struct {
 	Child            bool
 	ExpiresAt        *time.Time
 	TwoFactorMissing bool
-	// Admin is true when the token's user is an Admin of its Organization.
-	Admin bool
+	Admin            bool
 }
 
 type Organization struct {

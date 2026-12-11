@@ -20,8 +20,7 @@ type Artifact struct {
 	ContentType  string
 	Bytes        []byte
 	Deleted      bool
-	// Locked is an Artifact that the token cannot change or delete.
-	Locked bool
+	Locked       bool
 }
 
 type artifactKind struct {
@@ -261,7 +260,6 @@ func (f *AgentAPI) changeable(w http.ResponseWriter, r *http.Request, org *Organ
 	return file
 }
 
-// LockArtifact makes the Artifact one that the token cannot change.
 func (f *AgentAPI) LockArtifact(id string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

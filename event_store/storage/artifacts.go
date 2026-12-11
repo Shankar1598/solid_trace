@@ -49,8 +49,6 @@ type ArtifactFile struct {
 	Bytes       []byte
 }
 
-// ArtifactChange is a change of an Artifact. A nil Caption keeps the
-// caption, and an empty one clears it. A nil File keeps the file.
 type ArtifactChange struct {
 	Caption *string
 	File    *ArtifactFile
@@ -170,9 +168,6 @@ func artifactStorageKey(organizationID int64, id uuid.UUID, t ArtifactType) stri
 	return fmt.Sprintf(artifactKeyPrefix+"org=%d/%s.%s", organizationID, id, t.t.extension)
 }
 
-// replacedStorageKey is the key of a file that replaces another. Its random
-// part keeps it apart from the old key, whose bytes can stay until the
-// sweep deletes them.
 func replacedStorageKey(organizationID int64, id uuid.UUID, t ArtifactType) (string, error) {
 	random := make([]byte, 8)
 	if _, err := rand.Read(random); err != nil {
@@ -317,10 +312,6 @@ func chaptersColumn(chapters []Chapter) (sql.NullString, error) {
 	return sql.NullString{String: string(text), Valid: true}, err
 }
 
-// Change changes the caption, the file, or both, of a live Artifact. Its id
-// and created_at stay. A new file goes to a new key before the row names
-// it, and the old bytes are deleted after. When that delete fails, the
-// sweep deletes them later, as no row names them.
 func (e *Artifacts) Change(ctx context.Context, id uuid.UUID, change ArtifactChange) (Artifact, error) {
 	old, found, err := e.Artifact(ctx, id)
 	if err != nil {
@@ -367,9 +358,6 @@ func (e *Artifacts) Change(ctx context.Context, id uuid.UUID, change ArtifactCha
 	return file, nil
 }
 
-// update sets the caption only when the change has one, so that a change of
-// the file only keeps a caption that another change sets meanwhile. It
-// answers the caption of the row.
 func (e *Artifacts) update(ctx context.Context, file Artifact, oldKey string, caption *string, newBytes bool) (string, error) {
 	query := "UPDATE artifacts SET changed_at = ?"
 	args := []any{file.ChangedAt.Format(railsTimeLayout)}
@@ -399,9 +387,6 @@ func (e *Artifacts) update(ctx context.Context, file Artifact, oldKey string, ca
 	return stored.String, nil
 }
 
-// Delete marks a live Artifact deleted by a person, then deletes the bytes
-// of the key that the row has at that time. A delete of a deleted Artifact
-// answers it as it is.
 func (e *Artifacts) Delete(ctx context.Context, id uuid.UUID, byUserID int64, at time.Time) (Artifact, error) {
 	var key string
 	err := e.db.QueryRowContext(ctx, `UPDATE artifacts SET deleted_at = ?, deleted_by_user_id = ?

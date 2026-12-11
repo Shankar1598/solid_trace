@@ -203,7 +203,6 @@ class EventStore
       raise Unavailable, "EventStore connection error: #{e.message}"
     end
 
-    # A nil caption keeps the caption, and a nil text keeps the file.
     def change_artifact!(id:, caption: nil, text: nil)
       query = caption.nil? ? "" : "?#{URI.encode_www_form(caption: caption)}"
       artifact_write!(method: :patch, url: "#{artifact_url(id)}#{query}", payload: text.to_s)
@@ -383,7 +382,6 @@ class EventStore
       "#{base_url}/artifacts/#{ERB::Util.url_encode(id)}"
     end
 
-    # EventStore's refusal of a change says what to do, as a Rejected.
     def artifact_write!(**request)
       execute!(
         rejected: [ RestClient::Conflict, RestClient::Gone, RestClient::PayloadTooLarge, RestClient::UnsupportedMediaType ],
@@ -391,7 +389,6 @@ class EventStore
       )
     end
 
-    # A status in rejected is a refusal that says what to do, as a 400 is.
     def execute!(sql: false, rejected: [], **request)
       JSON.parse(RestClient::Request.execute(**request).body)
     rescue RestClient::BadRequest, *rejected => e

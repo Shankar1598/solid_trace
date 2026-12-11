@@ -29,8 +29,6 @@ class Artifact < ApplicationRecord
     content_type == "text/html"
   end
 
-  # EventStore checks the same rule for a token, and also lets a token of
-  # the Run of the Artifact's Agent session change it.
   def changeable_by?(user)
     uploaded_by_user_id == user.id || organization.admin?(user)
   end

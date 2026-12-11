@@ -62,7 +62,7 @@ func addArtifacts(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace artifact add: "+noAgentSession)
 		return 1
 	}
-	client, consoleURL, ok := artifactClient("add", env)
+	client, links, ok := artifactClient("add", env)
 	if !ok {
 		return 1
 	}
@@ -78,7 +78,7 @@ func addArtifacts(ctx context.Context, args []string, env Env) int {
 			code = 1
 			continue
 		}
-		fmt.Fprintf(env.Stdout, "%s %s %s\n", consoleURL(added.URL), added.ContentType, byteSize(added.ByteSize))
+		fmt.Fprintf(env.Stdout, "%s %s %s\n", links.of(added.URL), added.ContentType, byteSize(added.ByteSize))
 	}
 	return code
 }
@@ -118,7 +118,7 @@ func updateArtifact(ctx context.Context, args []string, env Env) int {
 			return 1
 		}
 	}
-	client, consoleURL, ok := artifactClient("update", env)
+	client, links, ok := artifactClient("update", env)
 	if !ok {
 		return 1
 	}
@@ -127,7 +127,7 @@ func updateArtifact(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace artifact update: %s: %s\n", rest[0], artifactProblem(err, tooOldToChange))
 		return 1
 	}
-	fmt.Fprintf(env.Stdout, "%s %s %s\n", consoleURL(changed.URL), changed.ContentType, byteSize(changed.ByteSize))
+	fmt.Fprintf(env.Stdout, "%s %s %s\n", links.of(changed.URL), changed.ContentType, byteSize(changed.ByteSize))
 	return 0
 }
 
@@ -145,7 +145,7 @@ func deleteArtifacts(ctx context.Context, args []string, env Env) int {
 		}
 		ids[i] = id
 	}
-	client, consoleURL, ok := artifactClient("delete", env)
+	client, links, ok := artifactClient("delete", env)
 	if !ok {
 		return 1
 	}
@@ -157,7 +157,7 @@ func deleteArtifacts(ctx context.Context, args []string, env Env) int {
 			code = 1
 			continue
 		}
-		fmt.Fprintf(env.Stdout, "%s deleted\n", consoleURL(deleted.URL))
+		fmt.Fprintf(env.Stdout, "%s deleted\n", links.of(deleted.URL))
 	}
 	return code
 }
@@ -172,24 +172,25 @@ func artifactCaption(verb, caption string, env Env) (string, bool) {
 	return text, true
 }
 
-// artifactClient also gives the function that joins a link with no host,
-// from a server with no Console URL, to the Console of the sign-in.
-func artifactClient(verb string, env Env) (*agentapi.Client, func(string) string, bool) {
+type consoleLinks struct{ instanceURL string }
+
+func (l consoleLinks) of(link string) string {
+	if strings.HasPrefix(link, "/") {
+		return strings.TrimRight(l.instanceURL, "/") + link
+	}
+	return link
+}
+
+func artifactClient(verb string, env Env) (*agentapi.Client, consoleLinks, bool) {
 	source := env.Source()
 	creds, err := source.Credentials()
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace artifact %s: %v\n", verb, err)
-		return nil, nil, false
+		return nil, consoleLinks{}, false
 	}
 	client := &agentapi.Client{IngestURL: creds.IngestURL, HTTP: env.HTTP, Tokens: source, Version: env.Version,
 		Warnings: env.Stderr}
-	consoleURL := func(link string) string {
-		if strings.HasPrefix(link, "/") {
-			return strings.TrimRight(creds.InstanceURL, "/") + link
-		}
-		return link
-	}
-	return client, consoleURL, true
+	return client, consoleLinks{creds.InstanceURL}, true
 }
 
 var (
@@ -197,8 +198,6 @@ var (
 	artifactPage = regexp.MustCompile(`^/[^/]+/artifacts/([^/]+)(?:/file)?/?$`)
 )
 
-// artifactIDOf takes an Artifact's id, or the link to its page in Console
-// that artifact add prints.
 func artifactIDOf(arg string) (string, bool) {
 	text := strings.TrimSpace(arg)
 	if strings.Contains(text, "/") {
@@ -240,7 +239,6 @@ const (
 	tooOldToChange = "this SolidTrace server is too old to change or delete Artifacts: ask the operator to upgrade it"
 )
 
-// A 404 with no message is a server with no such route.
 func artifactProblem(err error, tooOld string) string {
 	var refused *agentapi.Error
 	if !errors.As(err, &refused) {

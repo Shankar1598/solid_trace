@@ -106,8 +106,6 @@ func artifactCaption(c *fiber.Ctx) (string, bool, error) {
 	return caption, true, nil
 }
 
-// artifactFileOfBody checks a body that is not empty as the file of an
-// Artifact.
 func artifactFileOfBody(c *fiber.Ctx) (storage.ArtifactFile, bool, error) {
 	body := c.Request().Body()
 	if len(body) > storage.MaxArtifactBytes {
@@ -135,8 +133,6 @@ func NewArtifactsHandler(files Artifacts, clock clock.Clock) *ArtifactsHandler {
 	return &ArtifactsHandler{files: files, clock: clock}
 }
 
-// Console checks who can change or delete an Artifact before it calls
-// PATCH and DELETE.
 func RegisterArtifactQueryRoutes(app *fiber.App, h *ArtifactsHandler) {
 	app.Get("/artifacts/:id", h.Show)
 	app.Get("/artifacts/:id/content", h.Content)

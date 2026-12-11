@@ -52,8 +52,6 @@ func TestMP4ChaptersOfAFileWithNone(t *testing.T) {
 	}
 }
 
-// chapteredMP4 is an MP4 file with the chapters Intro at 0 s and Tables at
-// 21 s.
 func chapteredMP4() []byte {
 	return append(box("ftyp", []byte("isom\x00\x00\x02\x00isom")),
 		box("moov", box("udta", box("chpl", chplBody(Chapter{0, "Intro"}, Chapter{21_000, "Tables"}))))...)

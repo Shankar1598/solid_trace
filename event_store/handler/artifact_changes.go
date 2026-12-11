@@ -14,9 +14,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// changeArtifact changes the caption (the query's caption, when it has
-// one), the file (the body, when it is not empty), or both. The caller
-// checked who can change the Artifact.
 func changeArtifact(c *fiber.Ctx, files Artifacts, id uuid.UUID, at time.Time) (storage.Artifact, bool, error) {
 	change := storage.ArtifactChange{At: at}
 	if c.Context().QueryArgs().Has("caption") {
@@ -111,8 +108,6 @@ func (h *AgentHandler) DeleteArtifact(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"id": file.ID.String(), "url": link, "deleted_at": file.DeletedAt})
 }
 
-// changeableArtifact finds the Artifact of the route in the token's
-// Organization, and checks that the token can change it.
 func (h *AgentHandler) changeableArtifact(c *fiber.Ctx, token auth.Token) (storage.Artifact, bool, error) {
 	text := c.Params("id")
 	noSuch := func() error {
@@ -140,8 +135,6 @@ func (h *AgentHandler) changeableArtifact(c *fiber.Ctx, token auth.Token) (stora
 	return file, true, nil
 }
 
-// A token of a Run changes only the Artifacts of the Run's Agent sessions,
-// as it adds only to them.
 func canChangeArtifact(token auth.Token, file storage.Artifact) bool {
 	if limitedToARun(token) {
 		return limitHas(token.AgentSessionIDs, file.AgentSessionID)

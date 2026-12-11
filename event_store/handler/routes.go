@@ -16,7 +16,6 @@ const ingestReadTimeout = time.Duration(agentBodyLimit/minUploadBytesPerSecond+1
 // the body of a change. Fiber's default of 4 MiB is less than it.
 const queryBodyLimit = storage.MaxHTMLArtifactBytes + 1<<20
 
-// NewQueryApp is an app of the internal query API.
 func NewQueryApp() *fiber.App {
 	return fiber.New(fiber.Config{DisableStartupMessage: true, BodyLimit: queryBodyLimit})
 }
