@@ -900,7 +900,7 @@ A save is a commit of the working tree, with the Run's HEAD as its parent, and t
 
 A save leaves out these files, and the preemption event names them:
 
-- the files that `.gitignore` or `.git/info/exclude` excludes, and the factory file's `save_exclude` patterns;
+- the files that `.gitignore`, `.git/info/exclude` or your global excludes file excludes, and the factory file's `save_exclude` patterns. The global excludes file is the one that git in the shell reads: `core.excludesFile` of `~/.gitconfig` and of the repository's configuration, with their includes, else `~/.config/git/ignore`. git in the shell does not read `~/.config/git/config`, so the save does not read it either;
 - each untracked file over 5 MiB, and each untracked file after the first 50 MiB of untracked files;
 - each untracked file that the wrapper cannot read.
 

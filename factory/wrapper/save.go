@@ -463,13 +463,14 @@ func (s *wipSaver) prepare(ctx context.Context, git gitCommand, r *repoSave) err
 }
 
 // globalExcludesFile is the excludes file that git in the agent's shell
-// reads: core.excludesFile of the home's and the repository's
-// configuration, with their includes, else ~/.config/git/ignore. git
-// reads the configuration as the run user, and git config --get runs no
-// program of it.
+// reads: core.excludesFile of the configuration that git there reads (the
+// system's, ~/.gitconfig as GIT_CONFIG_GLOBAL, not ~/.config/git/config,
+// and the repository's), with their includes, else ~/.config/git/ignore.
+// git reads the configuration as the run user, and git config --get runs
+// no program of it.
 func (s *wipSaver) globalExcludesFile(ctx context.Context, git gitCommand, r *repoSave, env []string) string {
 	e := s.e
-	env = append(env, "HOME="+e.cfg.home, "GIT_CONFIG_NOSYSTEM=1", "GIT_DIR="+r.gitDir)
+	env = append(env, "HOME="+e.cfg.home, "GIT_CONFIG_GLOBAL="+e.cfg.gitConfig(), "GIT_DIR="+r.gitDir)
 	out, err := git(ctx, env, nil, "config", "--default", "", "--includes", "--type=path", "--get",
 		"core.excludesFile")
 	path := strings.TrimSuffix(out, "\n")

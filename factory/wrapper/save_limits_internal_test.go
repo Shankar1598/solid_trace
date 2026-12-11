@@ -80,6 +80,9 @@ func TestASaveLeavesOutWhatTheGlobalExcludesFileOfTheHomeHidesAndTheFactoryPatte
 		"core.excludesFile in an include of ~/.gitconfig": {".gitconfig": "[include]\n\tpath = dotfiles/git.inc\n",
 			"dotfiles/git.inc": "[core]\n\texcludesFile = ~/dotfiles/ignore\n",
 			"dotfiles/ignore":  "local.env\n!factory.log\n", ".config/git/ignore": "new.txt\n"},
+		"the default file, not core.excludesFile of ~/.config/git/config, which git in the shell does not read": {
+			".config/git/config": "[core]\n\texcludesFile = ~/.my-ignore\n", ".my-ignore": "new.txt\n",
+			".config/git/ignore": "local.env\n!factory.log\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, remote := savingExecution(t, nil, func(task *dispatcherapi.Task) { task.SaveExclude = []string{"*.log"} })
