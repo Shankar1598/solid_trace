@@ -434,9 +434,8 @@ var migrations = []string{
 
 	// A data disk has a key, the VM that has it now ('' when it is free),
 	// and the time that a VM first started with it (NULL: no VM used it
-	// yet). Each disk from before this step is the disk of an old VM, with
-	// no key: the step does not keep it, and the operator deletes it by
-	// hand (the upgrade note).
+	// yet). The step makes the table again: an earlier row has no key, so
+	// no VM can get its disk.
 	`DROP TABLE disks;
 	CREATE TABLE disks (
 		name TEXT PRIMARY KEY,
