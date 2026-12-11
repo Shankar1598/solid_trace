@@ -153,18 +153,25 @@ solidtrace capture status [--all]
     after its idle limit with no one
     attached or logged in (default 1 hour), or at its total limit
     (default 12 hours), with a warning in the shell 10 minutes before.
-    At the end, the work that you did not commit is saved to the Run's
-    WIP ref, and the database state is lost. The next dev environment
-    of the same Project and BRANCH restores that work, and its shell
-    says so. When BRANCH has commits that came after the save, the work
-    comes back on top of them with a 3-way merge; a conflict keeps it
-    in the Run's WIP ref with -kept at its end. With --fresh, it
-    restores nothing: a clean checkout.
+    The checkout, your home and the Docker data are on the dev
+    environment's data disk. At the end, the work that you did not
+    commit is saved to the Run's WIP ref, the VM is deleted, and the
+    data disk stays. The next dev environment of the same Project,
+    BRANCH and REGION gets that disk, with the checkout, the home and
+    the Docker data as you left them, and its shell says so. A data
+    disk that no dev environment uses is deleted after 30 days (by
+    default). A dev environment on a new data disk (your first one, or
+    a second one at the same time) clones the repository and restores
+    the work of the last save. When BRANCH has commits that came after
+    the save, the work comes back on top of them with a 3-way merge; a
+    conflict keeps it in the Run's WIP ref with -kept at its end. With
+    --fresh, it starts on a new empty data disk and restores nothing;
+    the old data disk stays until its delete time.
 solidtrace env list [--dispatcher URL]
     List your dev environments that are not ended, newest first, with
     the machine kind, the branch that each started from, the Run's
-    state, and if the shell is ready. Attach to one with solidtrace
-    attach.
+    state, if the shell is ready, and the data disk. Attach to one with
+    solidtrace attach.
 `,
 		},
 		{

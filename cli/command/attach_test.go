@@ -428,18 +428,20 @@ func TestAttachWaitsUntilTheShellIsReady(t *testing.T) {
 func TestEnvListSaysIfEachShellIsReady(t *testing.T) {
 	ready, waiting := shell(dispatcherapi.ExecutionRunning, true), shell(dispatcherapi.ExecutionRunning, false)
 	ready.ID, waiting.ID = "e1", "e2"
+	ready.DataDisk = &dispatcherapi.DataDisk{Name: "data-e0", Run: "e0"}
 	code, stdout, stderr := dispatcherCLI(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(dispatcherapi.Runs{Runs: []dispatcherapi.Run{ready, waiting}})
 	}, "env", "list")
 
-	want := "environments[2]{id,kind,branch,state,ready}:\n" +
-		"  e1,env-asia-south1,\"\",taken_over,yes\n  e2,env-asia-south1,\"\",taken_over,no\n"
+	want := "environments[2]{id,kind,branch,state,ready,data_disk}:\n" +
+		"  e1,env-asia-south1,\"\",taken_over,yes,data-e0\n  e2,env-asia-south1,\"\",taken_over,no,\"\"\n"
 	if code != 0 || !strings.HasPrefix(stdout, want) || strings.Contains(stdout, "hc attach") {
 		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s\nwant the start:\n%s", code, stdout, stderr, want)
 	}
-	if !strings.Contains(stdout, "Run `solidtrace attach <id>` to attach to a dev environment's shell") {
-		t.Errorf("no attach help in:\n%s", stdout)
+	if !strings.Contains(stdout, "Run `solidtrace attach <id>` to attach to a dev environment's shell") ||
+		!strings.Contains(stdout, "stay on the data disk after the end") {
+		t.Errorf("no attach help or data disk help in:\n%s", stdout)
 	}
 }
 

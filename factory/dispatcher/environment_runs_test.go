@@ -83,13 +83,12 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		t.Errorf("the start with no branch: %d %s, want the title from develop", a.Status, a.Body)
 	}
 	list := ana.CLI("env", "list", "--dispatcher", env.URL())
-	if want := "environments[2]{id,kind,branch,state,ready}:\n  " + run.ID + ",dev-us-east1,develop,queued,no\n  " +
-		first + ",dev-us-east1,feature/cart,queued,no\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
+	if want := "environments[2]{id,kind,branch,state,ready,data_disk}:\n  " + run.ID + ",dev-us-east1,develop,queued,no,\"\"\n  " +
+		first + ",dev-us-east1,feature/cart,queued,no,\"\"\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
 		t.Errorf("solidtrace env list: exit %d\n%s%s\nwant %s", list.Code, list.Stdout, list.Stderr, want)
 	}
-	if !strings.Contains(list.Stdout, "stay on its kept disk until the delete time") ||
-		strings.Contains(list.Stdout, "~/previous") {
-		t.Errorf("solidtrace env list does not say where the kept disks are:\n%s", list.Stdout)
+	if !strings.Contains(list.Stdout, "stay on the data disk after the end") {
+		t.Errorf("solidtrace env list does not say what stays on the data disk:\n%s", list.Stdout)
 	}
 
 	a = ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"})
