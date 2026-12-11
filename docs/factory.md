@@ -401,13 +401,27 @@ gcloud compute instance-groups managed create factory-agents-standard \
 
 The `min` and `max` of the policy file of each kind are the minimum and the maximum number of VMs of that kind. Change them, and restart the Autoscaler (`docker compose restart autoscaler`).
 
-- The minimum must be 1 or more with the reference policies. They read the memory of the pool's VMs, so a pool with no VM stays at no VM, and its Runs wait for ever. A start from no VM needs a metric that does not come from the VMs. A minimum of 1 also keeps one VM ready, so that the first Run does not wait for a VM to start (about two minutes).
+- With the main policy, the minimum must be 1 or more. It reads the memory of the pool's VMs, so a pool with no VM stays at no VM, and its Runs wait for ever. A minimum of 1 also keeps one VM ready, so that the first Run does not wait for a VM to start (about two minutes).
+- For a pool that goes down to no VM when no Run works, use [the Prometheus policy](#the-prometheus-policy) with a minimum of 0. No VM costs money while the pool is idle, and the first Run waits about two minutes for its VM, or up to one minute more when the pool changed its size in the last minute (the policy's `cooldown`).
 - Runs over the maximum wait in the queue, and give the warning Log after 10 minutes. If you see the warning often, raise the maximum.
 - Keep the maximum under what your Google Cloud quota allows.
 
-### The fallback policy
+### The Prometheus policy
 
-If the Nomad APM does not scale a group in your cluster (cluster check 4 of the build fails), use [`autoscaler/fallback/standard.hcl`](../factory/reference/autoscaler/fallback/standard.hcl) in place of the main policy. It reads the busy VMs from Prometheus, with the pass-through strategy. It needs Nomad's metrics in your Prometheus, and the `apm "prometheus"` block of `autoscaler.hcl`.
+The Prometheus policy, [`autoscaler/prometheus/standard.hcl`](../factory/reference/autoscaler/prometheus/standard.hcl), reads the Dispatcher's count of Executions, not the memory of the VMs. So a pool can start from no VM. Use it for a pool with a minimum of 0, and also when the Nomad APM does not scale a group in your cluster (cluster check 4 of the build fails).
+
+- The Dispatcher gives the count at `GET /metrics` on its private address (`DISPATCHER_LISTEN`), as the gauge `solidtrace_factory_executions`. It counts the Executions of task Runs that the Runner has and that did not end, for each agent kind, with the label `placed`: `false` for an Execution that waits for a VM, and `true` for one on a VM. Dev environments are not in it. The route has no token, as `/api/v1/status`, and gives only these counts.
+- The policy wants one VM for each Execution of its kind, between `min` and `max` (the pass-through strategy). When an Execution ends, the Autoscaler removes a VM that has no allocation.
+
+1. Copy [`autoscaler/prometheus.yml`](../factory/reference/autoscaler/prometheus.yml) to `/etc/nomad-autoscaler/prometheus.yml`. Give one target for each Dispatcher of the server VM, with the address of its `DISPATCHER_LISTEN`.
+2. In `/etc/nomad-autoscaler/autoscaler.hcl`, remove the `#` from the lines of the `apm "prometheus"` block.
+3. Copy the policy to `/etc/nomad-autoscaler/policies/`, in place of the main policy of the kind. Change it as in step 3 of [Set up the Autoscaler](#set-up-the-autoscaler), and also set the kind's name in its query (`machine_kind="standard"`).
+4. In the Autoscaler's directory, start Prometheus, and restart the Autoscaler: `docker compose --profile prometheus up -d`, then `docker compose restart autoscaler`.
+5. Check the count. This gives two results for each agent kind of each Dispatcher:
+
+   ```sh
+   curl -sG http://127.0.0.1:9090/api/v1/query --data-urlencode 'query=solidtrace_factory_executions'
+   ```
 
 ## Environment pools
 
@@ -468,7 +482,7 @@ gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
 
 One server VM can run the factories of two Organizations. A Dispatcher serves one Organization only, so each Organization gets its own Dispatcher, Nomad namespace, node pool, Squid port, allowlist, agent VM tag and agent VMs. The two factories share the Nomad server, the Squid process and the Nomad Autoscaler.
 
-These steps add a second Organization to a server VM whose first factory works. The first factory changes in three places: the scope of its Nomad token (step 1), its Squid rule (step 2) and the Autoscaler's Nomad policy (step 7). Do the steps in this order. Do the checks after steps 1 and 2: a mistake there stops the Runs of the first Organization.
+These steps add a second Organization to a server VM whose first factory works. The first factory changes in three places: the scope of its Nomad token (step 1), its Squid rule (step 2) and the Autoscaler (step 7: its Nomad policy, its Prometheus block and a restart). Do the steps in this order. Do the checks after steps 1 and 2: a mistake there stops the Runs of the first Organization.
 
 | Part | The first Organization | The second Organization |
 |---|---|---|
@@ -478,6 +492,7 @@ These steps add a second Organization to a server VM whose first factory works. 
 | The Squid port | 3128 | 3129 |
 | The allowlist | `/etc/squid/factory/allowlist.txt` | `/etc/squid/factory-<second-org>/allowlist.txt` |
 | The agent VM tag | `factory-agent` | `factory-agent-<second-org>` |
+| The scaling policy | Not changed | The Prometheus policy, from no VM |
 
 The placeholders are:
 
@@ -746,7 +761,7 @@ Your image pipeline installs Docker and Nomad, as for the first image. It also i
    ```
 
    Each VM has [`nomad/client.hcl`](../factory/reference/nomad/client.hcl) at `/etc/nomad.d/client.hcl`, with `node_pool = "<second-org>-large"`, and an introduction token, as in step 9 of the install.
-2. Copy [`autoscaler/policies/standard.hcl`](../factory/reference/autoscaler/policies/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `project` to your project, `zone` to the zone of the MIG, `min` to 1 and `max` to 2. Do not set `min` to 0: the policy reads the memory of the pool's VMs, so it cannot start the first VM, and the Runs wait for ever.
+2. Use [the Prometheus policy](#the-prometheus-policy), so that the pool has no VM when no Run works. Copy [`autoscaler/prometheus/standard.hcl`](../factory/reference/autoscaler/prometheus/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `machine_kind` in the query and `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `project` to your project, `zone` to the zone of the MIG, `min` to 0 and `max` to 2. Then do steps 1, 2, 4 and 5 of the Prometheus policy, with the targets `<server-ip>:7600` and `<server-ip>:7610` in `prometheus.yml`. The policies of the first Organization's kinds do not change.
 3. Let the Autoscaler read the jobs of the new namespace. Do not apply the repository's [`nomad/autoscaler-policy.hcl`](../factory/reference/nomad/autoscaler-policy.hcl) over the deployed policy, because the deployed rules can have changes that the file does not have. Write the deployed rules (the lines after `Rules` in the output of `nomad acl policy info`) to a file, and look at it:
 
    ```sh
