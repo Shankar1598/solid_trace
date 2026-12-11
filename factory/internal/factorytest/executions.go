@@ -476,9 +476,12 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 }
 
 func (r *Runner) startWrapper(ctx context.Context, x fakerunner.Execution) error {
-	// As on Nomad, a held Execution gets the machine of its node when it
-	// starts: a new VM's create gives the node its data disk after the
-	// dispatch.
+	// As on Nomad, an Execution gets the machine of its node when it starts,
+	// and it starts only when its node has joined: a new VM's create gives
+	// the node its data disk after the dispatch.
+	if err := r.awaitNode(x.ID); err != nil {
+		return err
+	}
 	for i, kv := range x.Env {
 		switch {
 		case strings.HasPrefix(kv, wrapper.EnvWorkspace+"="):
@@ -636,10 +639,34 @@ func (r *Runner) machine(execution string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	node := cmp.Or(r.nodes[execution], execution)
-	if disk, err := os.ReadFile(filepath.Join(r.dataDisks(), node)); err == nil {
-		return "data-disk-" + strings.TrimSpace(string(disk))
+	if disk := r.nodeDisk(node); disk != "" {
+		return "data-disk-" + disk
 	}
 	return node
+}
+
+// nodeDisk is the data disk that DataDiskCreate gave the VM node, or empty
+// before the create wrote it.
+func (r *Runner) nodeDisk(node string) string {
+	disk, _ := os.ReadFile(filepath.Join(r.dataDisks(), node))
+	return strings.TrimSpace(string(disk))
+}
+
+// awaitNode waits until the VM of a dev environment's Execution has its
+// data disk, when the VMs get their data disks from DataDiskCreate.
+func (r *Runner) awaitNode(execution string) error {
+	r.mu.Lock()
+	node := r.nodes[execution]
+	r.mu.Unlock()
+	if node == "" || r.env.Config.EnvironmentCreate != r.DataDiskCreate() {
+		return nil
+	}
+	for deadline := time.Now().Add(30 * time.Second); r.nodeDisk(node) == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("factorytest: the VM %s of %s has no data disk after 30s", node, execution)
+		}
+	}
+	return nil
 }
 
 func (r *Runner) dataDisks() string { return filepath.Join(r.dir, "data-disks") }
