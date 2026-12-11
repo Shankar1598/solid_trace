@@ -211,7 +211,12 @@ solidtrace connections set github-main --kind github < github-token-file
 solidtrace projects set my-project --repository github.com/owner/name --connection github-main
 ```
 
-The token is a fine-grained personal access token. Make it in your own GitHub settings (Settings → Developer settings → Fine-grained tokens). As its resource owner, choose the owner of the repository: a user or an organization. Give it access to only that one repository, with these permissions: Contents (read and write), Pull requests (read and write) and Metadata (read). An organization can make a token wait for the approval of an organization owner before the token works: get that approval before you set the token. The connection takes no `--email`. The PRs of the factory show the token's owner as their author. A fine-grained token has an expiry date: write it down, and set a new token before it. The agent of each task Run can read the token, so give it access to no other repository.
+The token is a fine-grained personal access token. Make it in the GitHub settings of a dedicated account for the factory (Settings → Developer settings → Fine-grained tokens). Give that account the Write role on the repository, not Maintain or Admin. As its resource owner, choose the owner of the repository: a user or an organization. Give it access to only that one repository, with these permissions: Contents (read and write), Pull requests (read and write) and Metadata (read). An organization can make a token wait for the approval of an organization owner before the token works: get that approval before you set the token. The connection takes no `--email`. The PRs of the factory show the token's owner as their author. A fine-grained token has an expiry date: write it down, and set a new token before it. The agent of each task Run can read the token, so give it access to no other repository.
+
+With Contents (read and write), the token can also push to the default branch, merge a PR and publish a release. An agent that a prompt injection controls can then change `.solidtrace/factory.toml` on the default branch, for example to add a host or an MCP server for the next Run, or publish a release that a release workflow builds. So add repository rulesets that the factory's account cannot bypass:
+
+- On the default branch: a PR with an approving review before each merge, and no force push.
+- On the tags of your releases (for example `v*`): only the people who release can make them.
 
 With these permissions, a Run cannot push a change to `.github/workflows`: GitHub refuses the push of the Run's branch, and gives the reason in the error. To let Runs change workflows, an Admin also gives the token the Workflows permission (read and write). This is a choice, and the default is no: with that permission, a commit of an agent can change the CI of the repository, such as what it runs and with which secrets. With no Workflows permission, a person pushes each change to the workflows.
 
@@ -470,7 +475,7 @@ These steps add a second Organization to a server VM whose first factory works. 
 | The Nomad namespace | `default` | `<second-org>` |
 | The node pools | Its machine kinds | `<second-org>-large` |
 | The Squid port | 3128 | 3129 |
-| The allowlist | `/etc/squid/factory/allowlist.txt` | `/etc/squid/factory/<second-org>/allowlist.txt` |
+| The allowlist | `/etc/squid/factory/allowlist.txt` | `/etc/squid/factory-<second-org>/allowlist.txt` |
 | The agent VM tag | `factory-agent` | `factory-agent-<second-org>` |
 
 The placeholders are:
@@ -586,11 +591,11 @@ Squid gets a second port, and each port allows only the hosts of its own allowli
 1. Make the second allowlist from the reference allowlist, not from the first Organization's edited list. The reference list has `.github.com`, which covers `api.github.com`:
 
    ```sh
-   install -d -o 10001 -g 10001 -m 755 /etc/squid/factory/<second-org>
+   install -d -o 10001 -g 10001 -m 755 /etc/squid/factory-<second-org>
    install -d -m 755 /etc/solid-trace-factory/<second-org>
    cp factory/reference/squid/allowlist.txt /etc/solid-trace-factory/<second-org>/default-allowlist.txt
-   cp factory/reference/squid/allowlist.txt /etc/squid/factory/<second-org>/allowlist.txt
-   chown 10001:10001 /etc/squid/factory/<second-org>/allowlist.txt
+   cp factory/reference/squid/allowlist.txt /etc/squid/factory-<second-org>/allowlist.txt
+   chown 10001:10001 /etc/squid/factory-<second-org>/allowlist.txt
    ```
 
 2. Edit `/etc/squid/squid.conf`. Change the line `http_port 3128` to these two lines:
@@ -605,7 +610,7 @@ Squid gets a second port, and each port allows only the hosts of its own allowli
    ```
    acl in_first myportname first
    acl in_second myportname second
-   acl second_allowlist dstdomain -n "/etc/squid/factory/<second-org>/allowlist.txt"
+   acl second_allowlist dstdomain -n "/etc/squid/factory-<second-org>/allowlist.txt"
    ```
 
    Change the line `http_access allow agent_net allowlist` to the two lines below. Without this change, a request on port 3129 matches the first Organization's allowlist.
@@ -631,7 +636,7 @@ Squid gets a second port, and each port allows only the hosts of its own allowli
    Description=Watch the Squid allowlist of the second Organization
 
    [Path]
-   PathChanged=/etc/squid/factory/<second-org>/allowlist.txt
+   PathChanged=/etc/squid/factory-<second-org>/allowlist.txt
    Unit=squid-allowlist.service
 
    [Install]
@@ -652,11 +657,11 @@ The second Dispatcher is a Compose project of its own. So a `docker compose` com
    ```yaml
    name: solid-trace-factory-<second-org>
        env_file: /etc/solid-trace-factory/<second-org>/dispatcher.env
-         - /etc/squid/factory/<second-org>:/etc/squid/factory/<second-org>
+         - /etc/squid/factory-<second-org>:/etc/squid/factory-<second-org>
          - /etc/solid-trace-factory/<second-org>/default-allowlist.txt:/etc/solid-trace-factory/<second-org>/default-allowlist.txt:ro
    ```
 
-   The project name gives the second Dispatcher its own data volume, `solid-trace-factory-<second-org>_dispatcher-data`. The container mounts only the directory of the second allowlist, so it cannot write the first allowlist.
+   The project name gives the second Dispatcher its own data volume, `solid-trace-factory-<second-org>_dispatcher-data`. The container mounts only the directory of the second allowlist, so it cannot write the first allowlist. The directory is next to `/etc/squid/factory`, not in it, so the first Dispatcher cannot write the second allowlist.
 3. Copy [`dispatcher.env.example`](../factory/reference/dispatcher.env.example) to `/etc/solid-trace-factory/<second-org>/dispatcher.env`, with mode 600, and set these values:
 
    ```sh
@@ -670,7 +675,7 @@ The second Dispatcher is a Compose project of its own. So a `docker compose` com
    DISPATCHER_NOMAD_TOKEN=<the token of step 1, item 2>
    DISPATCHER_NOMAD_NAMESPACE=<second-org>
    DISPATCHER_MACHINE_KINDS=<second-org>-large=<memory in MB>
-   DISPATCHER_SQUID_ALLOWLIST=/etc/squid/factory/<second-org>/allowlist.txt
+   DISPATCHER_SQUID_ALLOWLIST=/etc/squid/factory-<second-org>/allowlist.txt
    DISPATCHER_DEFAULT_ALLOWLIST=/etc/solid-trace-factory/<second-org>/default-allowlist.txt
    DISPATCHER_SQUID_RELOAD=true
    ```

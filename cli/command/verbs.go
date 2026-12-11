@@ -362,7 +362,11 @@ solidtrace connections set NAME [--kind bitbucket|github] [--email EMAIL] [--dis
     .github/workflows. Give the token Workflows (read and write) too
     only by choice: then an agent's commit can change the CI.
     The agent of each task Run can read the token, so give it access
-    only to the repositories that the factory needs.
+    only to the repositories that the factory needs. For github, make
+    the token on a dedicated account with the Write role, and add
+    rulesets that it cannot bypass: a reviewed PR for each merge into
+    the default branch, and only the people who release make release
+    tags.
 solidtrace connections add linear NAME --client-id ID [--team KEY] [--port PORT]
         [--dispatcher URL] < CLIENT_SECRET
     Install the Linear OAuth app as the connection NAME (an Admin only),
