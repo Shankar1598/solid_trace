@@ -147,7 +147,8 @@ solidtrace capture status [--all]
     it draws these start steps again each second; else it prints one
     line for each change. When you leave the shell (Ctrl-\), the dev
     environment goes on: solidtrace attach RUN_ID attaches you again.
-    With --no-attach, or when stdin or stdout is not a terminal, it
+    When the setup command fails, you still get the shell, and its first
+    line says where the setup command's output is. With --no-attach, or when stdin or stdout is not a terminal, it
     prints the attach command when the shell is ready, and does not run
     it. The dev environment ends at a stop (solidtrace stop RUN_ID),
     after its idle limit with no one
