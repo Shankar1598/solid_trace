@@ -587,7 +587,7 @@ func (env *TestEnv) open(t *testing.T) {
 	handler.RegisterReviewRecordRoutes(env.QueryApp, handler.NewReviewRecordsHandler(env.ClickHouseLogs))
 	handler.RegisterRunsQueryRoutes(env.QueryApp, handler.NewRunsHandler(env.ClickHouseLogs, env.Clock))
 	handler.RegisterAgentArtifactRoute(env.QueryApp, handler.NewAgentArtifactHandler(clickHouse))
-	handler.RegisterArtifactQueryRoutes(env.QueryApp, handler.NewArtifactsHandler(env.Artifacts))
+	handler.RegisterArtifactQueryRoutes(env.QueryApp, handler.NewArtifactsHandler(env.Artifacts, env.Clock))
 
 	env.close = func() {
 		pebbleWriter.StopWrites()

@@ -11,6 +11,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"github.com/solidtrace/event_store/auth"
+	"github.com/solidtrace/event_store/pkg/clock"
 	"github.com/solidtrace/event_store/pkg/logger"
 	"github.com/solidtrace/event_store/storage"
 )
@@ -19,6 +21,8 @@ type Artifacts interface {
 	Add(ctx context.Context, upload storage.ArtifactUpload) (storage.Artifact, bool, error)
 	Artifact(ctx context.Context, id uuid.UUID) (storage.Artifact, bool, error)
 	OpenArtifact(ctx context.Context, file storage.Artifact, offset, length int64) (io.ReadCloser, error)
+	Change(ctx context.Context, id uuid.UUID, change storage.ArtifactChange) (storage.Artifact, error)
+	Delete(ctx context.Context, id uuid.UUID, byUserID int64, at time.Time) (storage.Artifact, error)
 }
 
 const artifactCaptionLimit = 200
@@ -39,27 +43,16 @@ func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	if known && anotherPersonsSession(token, session) {
 		return anotherPersons(c, sessionID)
 	}
-	caption := strings.TrimSpace(c.Query("caption"))
-	if !utf8.ValidString(caption) || utf8.RuneCountInString(caption) > artifactCaptionLimit {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": fmt.Sprintf("Send a caption of at most %d characters, in UTF-8.", artifactCaptionLimit)})
+	caption, ok, err := artifactCaption(c)
+	if !ok {
+		return err
 	}
-	body := c.Request().Body()
-	if len(body) > storage.MaxArtifactBytes {
-		return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
-			"error": fmt.Sprintf("An Artifact is at most %d MiB; this one has %d bytes.", storage.MaxArtifactBytes>>20, len(body))})
-	}
-	if len(body) == 0 {
+	if len(c.Request().Body()) == 0 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "The body is empty: send the bytes of the file."})
 	}
-	contentType, known := storage.ArtifactContentType(body)
-	if coding, err := contentCoding(c.Get(fiber.HeaderContentEncoding)); err != nil || coding != "" || !known {
-		return c.Status(fiber.StatusUnsupportedMediaType).JSON(fiber.Map{
-			"error": "An Artifact is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, an HTML page in UTF-8, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
-	}
-	if len(body) > contentType.MaxBytes() {
-		return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
-			"error": fmt.Sprintf("An Artifact of type %s is at most %d MiB; this one has %d bytes.", contentType.Name(), contentType.MaxBytes()>>20, len(body))})
+	upload, ok, err := artifactFileOfBody(c)
+	if !ok {
+		return err
 	}
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), artifactTimeout)
@@ -69,21 +62,17 @@ func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 		AgentSessionID: sessionID,
 		UserID:         token.UserID,
 		Caption:        caption,
-		ContentType:    contentType,
-		Bytes:          body,
+		ContentType:    upload.ContentType,
+		Bytes:          upload.Bytes,
 		At:             h.clock.Now(),
 	})
 	if err != nil {
 		logger.L.Error("Failed to store an Artifact", "organization_id", token.Organization.ID, "session_id", sessionID, "error", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The Artifact could not be stored. Try again later."})
 	}
-	consoleURL, err := h.settings.ConsoleURL()
-	if err != nil {
-		logger.L.Error("Failed to read the Console URL", "error", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The Console URL could not be read. Try again later."})
-	}
-	if consoleURL == "" {
-		consoleURL = h.consoleURL
+	link, ok, err := h.artifactLink(c, token, file.ID)
+	if !ok {
+		return err
 	}
 	status := fiber.StatusOK
 	if created {
@@ -91,23 +80,69 @@ func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	}
 	return c.Status(status).JSON(fiber.Map{
 		"id":           file.ID.String(),
-		"url":          fmt.Sprintf("%s/%s/artifacts/%s", consoleURL, token.Organization.Slug, file.ID),
+		"url":          link,
 		"content_type": file.ContentType,
 		"byte_size":    file.ByteSize,
 	})
 }
 
+func (h *AgentHandler) artifactLink(c *fiber.Ctx, token auth.Token, id uuid.UUID) (string, bool, error) {
+	consoleURL, err := h.settings.ConsoleURL()
+	if err != nil {
+		logger.L.Error("Failed to read the Console URL", "error", err)
+		return "", false, c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The Console URL could not be read. Try again later."})
+	}
+	if consoleURL == "" {
+		consoleURL = h.consoleURL
+	}
+	return fmt.Sprintf("%s/%s/artifacts/%s", consoleURL, token.Organization.Slug, id), true, nil
+}
+
+func artifactCaption(c *fiber.Ctx) (string, bool, error) {
+	caption := strings.TrimSpace(c.Query("caption"))
+	if !utf8.ValidString(caption) || utf8.RuneCountInString(caption) > artifactCaptionLimit {
+		return "", false, c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": fmt.Sprintf("Send a caption of at most %d characters, in UTF-8.", artifactCaptionLimit)})
+	}
+	return caption, true, nil
+}
+
+// artifactFileOfBody checks a body that is not empty as the file of an
+// Artifact.
+func artifactFileOfBody(c *fiber.Ctx) (storage.ArtifactFile, bool, error) {
+	body := c.Request().Body()
+	if len(body) > storage.MaxArtifactBytes {
+		return storage.ArtifactFile{}, false, c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
+			"error": fmt.Sprintf("An Artifact is at most %d MiB; this one has %d bytes.", storage.MaxArtifactBytes>>20, len(body))})
+	}
+	contentType, known := storage.ArtifactContentType(body)
+	if coding, err := contentCoding(c.Get(fiber.HeaderContentEncoding)); err != nil || coding != "" || !known {
+		return storage.ArtifactFile{}, false, c.Status(fiber.StatusUnsupportedMediaType).JSON(fiber.Map{
+			"error": "An Artifact is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, an HTML page in UTF-8, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
+	}
+	if len(body) > contentType.MaxBytes() {
+		return storage.ArtifactFile{}, false, c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
+			"error": fmt.Sprintf("An Artifact of type %s is at most %d MiB; this one has %d bytes.", contentType.Name(), contentType.MaxBytes()>>20, len(body))})
+	}
+	return storage.ArtifactFile{ContentType: contentType, Bytes: body}, true, nil
+}
+
 type ArtifactsHandler struct {
 	files Artifacts
+	clock clock.Clock
 }
 
-func NewArtifactsHandler(files Artifacts) *ArtifactsHandler {
-	return &ArtifactsHandler{files: files}
+func NewArtifactsHandler(files Artifacts, clock clock.Clock) *ArtifactsHandler {
+	return &ArtifactsHandler{files: files, clock: clock}
 }
 
+// Console checks who can change or delete an Artifact before it calls
+// PATCH and DELETE.
 func RegisterArtifactQueryRoutes(app *fiber.App, h *ArtifactsHandler) {
 	app.Get("/artifacts/:id", h.Show)
 	app.Get("/artifacts/:id/content", h.Content)
+	app.Patch("/artifacts/:id", h.Change)
+	app.Delete("/artifacts/:id", h.Delete)
 }
 
 func (h *ArtifactsHandler) find(c *fiber.Ctx) (storage.Artifact, bool, error) {
@@ -134,6 +169,10 @@ func (h *ArtifactsHandler) Show(c *fiber.Ctx) error {
 	if err != nil || !found {
 		return answerNoArtifact(c, err)
 	}
+	return c.JSON(artifactRow(file))
+}
+
+func artifactRow(file storage.Artifact) fiber.Map {
 	answer := fiber.Map{
 		"id":                  file.ID.String(),
 		"organization_id":     file.OrganizationID,
@@ -145,6 +184,8 @@ func (h *ArtifactsHandler) Show(c *fiber.Ctx) error {
 		"uploaded_by_user_id": nil,
 		"created_at":          file.CreatedAt,
 		"deleted_at":          file.DeletedAt,
+		"deleted_by_user_id":  nil,
+		"changed_at":          file.ChangedAt,
 	}
 	if file.Caption != "" {
 		answer["caption"] = file.Caption
@@ -152,7 +193,10 @@ func (h *ArtifactsHandler) Show(c *fiber.Ctx) error {
 	if file.UploadedByUserID != 0 {
 		answer["uploaded_by_user_id"] = file.UploadedByUserID
 	}
-	return c.JSON(answer)
+	if file.DeletedByUserID != 0 {
+		answer["deleted_by_user_id"] = file.DeletedByUserID
+	}
+	return answer
 }
 
 func (h *ArtifactsHandler) Content(c *fiber.Ctx) error {
@@ -161,7 +205,7 @@ func (h *ArtifactsHandler) Content(c *fiber.Ctx) error {
 		return answerNoArtifact(c, err)
 	}
 	if file.DeletedAt != nil {
-		return c.Status(fiber.StatusGone).JSON(fiber.Map{"error": "Artifact Retention deleted this Artifact", "deleted_at": file.DeletedAt})
+		return c.Status(fiber.StatusGone).JSON(fiber.Map{"error": "This Artifact is deleted", "deleted_at": file.DeletedAt})
 	}
 	offset, length, status := int64(0), file.ByteSize, fiber.StatusOK
 	if header := c.Get(fiber.HeaderRange); header != "" {
