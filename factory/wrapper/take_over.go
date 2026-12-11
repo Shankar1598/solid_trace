@@ -43,7 +43,7 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 		}
 		return e.setup(ctx, environ)
 	}
-	if err := e.renewSecrets(); err != nil {
+	if err := e.renewSecrets(ctx, environ); err != nil {
 		return err
 	}
 	if err := e.writeMCP(); err != nil {
@@ -72,7 +72,7 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 	return nil
 }
 
-func (e *execution) renewSecrets() error {
+func (e *execution) renewSecrets(ctx context.Context, environ []string) error {
 	secrets := e.cfg.secrets()
 	if strings.ContainsAny(secrets, "'\n") {
 		return fmt.Errorf("the secrets directory %q has a quote or a new line", secrets)
@@ -83,10 +83,7 @@ func (e *execution) renewSecrets() error {
 	if err := e.makeSecrets(); err != nil {
 		return err
 	}
-	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("replace the git configuration: %w", err)
-	}
-	return e.writeGitConfig(secrets)
+	return e.writeGitConfig(ctx, environ, secrets)
 }
 
 func (e *execution) interactiveArgs() []string {

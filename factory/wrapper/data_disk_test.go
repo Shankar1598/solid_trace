@@ -51,8 +51,13 @@ func expectDisk(t *testing.T, p *factorytest.Person, id string, want dispatchera
 func TestTheNextDevEnvironmentOfTheBranchKeepsTheCheckoutAndTheHomeOnItsDataDisk(t *testing.T) {
 	env, ana := dataDiskEnv(t, "[environment]\n"+`setup = "echo run >> \"$HOME/setups.txt\""`+"\n")
 	first, terminal := startEnvironment(t, env, ana)
-	typeLine(t, env, terminal, `git checkout -q -b my-work && echo new > app.rb && echo ignored > local.log && `+
-		`echo home > "$HOME/notes.txt" && echo done-$((1+1))`, "done-2")
+	typeLine(t, env, terminal, `git config user.name; git checkout -q -b my-work && echo new > app.rb && `+
+		`echo ignored > local.log && echo home > "$HOME/notes.txt" && `+
+		`printf '[alias]\n\tst = status\n[user]\n\tname = Ana Person\n' > "$HOME/.gitconfig" && echo done-$((1+1))`,
+		"done-2")
+	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "Ana\ndone-2") {
+		t.Errorf("git does not use the factory's name in commits, Ana, when the person set none:\n%s", screen)
+	}
 	disk := stopAndFreeDisk(t, env, ana, first)
 	if err := os.RemoveAll(env.Runner.Cache()); err != nil {
 		t.Fatal(err)
@@ -68,8 +73,10 @@ func TestTheNextDevEnvironmentOfTheBranchKeepsTheCheckoutAndTheHomeOnItsDataDisk
 		t.Errorf("the shell's line is %q, want %q", line, want)
 	}
 	typeLine(t, env, terminal, `git branch --show-current; cat app.rb local.log "$HOME/notes.txt" "$HOME/setups.txt"; `+
-		`git config --local factory.run; git status --porcelain; echo read-$((1+2))`, "read-3")
-	want := "my-work\nnew\nignored\nhome\nrun\nrun\n" + second + "\n M app.rb\nread-3"
+		`git config --local factory.run; git status --porcelain; git config alias.st; git config user.name; `+
+		`git config --global --no-includes --get-all include.path | wc -l; git ls-remote -q origin >/dev/null && `+
+		`echo read-$((1+2))`, "read-3")
+	want := "my-work\nnew\nignored\nhome\nrun\nrun\n" + second + "\n M app.rb\nstatus\nAna Person\n1\nread-3"
 	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, want) {
 		t.Errorf("the checkout and the home are not as the person left them, want %q:\n%s", want, screen)
 	}
@@ -94,26 +101,38 @@ func TestTheNextDevEnvironmentOfTheBranchKeepsTheCheckoutAndTheHomeOnItsDataDisk
 	}
 }
 
-func TestACheckoutOfAnEarlierRunThatIsNotCompleteIsClonedAgainWithTheLastSave(t *testing.T) {
-	env, ana := dataDiskEnv(t, "")
-	first, terminal := startEnvironment(t, env, ana)
-	typeLine(t, env, terminal, `echo new > app.rb && echo home > "$HOME/notes.txt" && `+
-		`git config --local --unset factory.run && echo done-$((1+1))`, "done-2")
-	disk := stopAndFreeDisk(t, env, ana, first)
+func TestACheckoutWithNoMarkOfARunIsMovedAsideAndTheHomeStays(t *testing.T) {
+	for name, unmark := range map[string]string{
+		"no mark":                     "git config --local --unset factory.run",
+		"a mark that is not a Run id": "git config --local factory.run ../not-a-run",
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, ana := dataDiskEnv(t, "")
+			first, terminal := startEnvironment(t, env, ana)
+			typeLine(t, env, terminal, `echo new > app.rb && echo home > "$HOME/notes.txt" && `+unmark+
+				` && echo done-$((1+1))`, "done-2")
+			disk := stopAndFreeDisk(t, env, ana, first)
 
-	second, terminal := startNthEnvironment(t, env, ana, 2)
-	expectDisk(t, ana, second, disk, true)
-	note := "SolidTrace: restored the work that was not committed from " + first + " ("
-	if line := shellLine(t, env, terminal); !strings.HasPrefix(line, note) {
-		t.Errorf("the shell's line is %q, want the restore of the last save", line)
-	}
-	typeLine(t, env, terminal, `cat app.rb; test -e "$HOME/notes.txt" || echo read-$((1+2))`, "read-3")
-	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "new\nread-3") {
-		t.Errorf("want the restored change in a new clone and a new home:\n%s", screen)
-	}
-	execution := getRun(t, ana, second).Executions[0].ID
-	if out := env.Runner.Fake.Output(execution); !strings.Contains(out, "the disk has no complete checkout") {
-		t.Errorf("the wrapper kept a checkout that is not complete:\n%s", out)
+			second, terminal := startNthEnvironment(t, env, ana, 2)
+			expectDisk(t, ana, second, disk, true)
+			note := shellNote(t, env, terminal)
+			moved, _, _ := strings.Cut(strings.TrimPrefix(note, "SolidTrace: the checkout on this disk had no mark of "+
+				"a Run (for example, you cloned it again by hand), so it is now in "), ", and this checkout is a new clone.")
+			if filepath.Dir(moved) != filepath.Dir(env.Runner.Workspace(getRun(t, ana, second).Executions[0].ID)+
+				"/bitbucket.org/example/shop") || !strings.HasPrefix(filepath.Base(moved), "shop.unmarked-") {
+				t.Fatalf("the shell's note is %q, want where the checkout went", note)
+			}
+			if !strings.Contains(note, "\nSolidTrace: restored the work that was not committed from "+first+" (") {
+				t.Errorf("the shell's note %q does not tell the restore of the last save", note)
+			}
+			typeLine(t, env, terminal, `cat app.rb "$HOME/notes.txt" `+moved+`/app.rb; git config --local factory.run; `+
+				`echo read-$((1+2))`, "read-3")
+			want := "new\nhome\nnew\n" + second + "\nread-3"
+			if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, want) {
+				t.Errorf("want the restored change in a new clone, the home, and the moved checkout, %q:\n%s", want,
+					screen)
+			}
+		})
 	}
 }
 

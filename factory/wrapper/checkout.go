@@ -60,15 +60,18 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	if strings.ContainsAny(secrets, "'\n") {
 		return fmt.Errorf("the secrets directory %q has a quote or a new line", secrets)
 	}
-	// A wrapper that did not get to its clean-up (it was killed, or the
-	// machine lost its power) left its checkout and home at the fixed
-	// paths: git cannot clone into a folder that is not empty.
 	if err := e.deleteSecrets(); err != nil {
 		return fmt.Errorf("delete what an earlier Execution left: %w", err)
 	}
-	for _, dir := range []string{e.cfg.workspace, e.cfg.home} {
-		if err := removeAll(dir); err != nil {
-			return fmt.Errorf("delete what an earlier Execution left: %w", err)
+	// A wrapper that did not get to its clean-up (it was killed, or the
+	// machine lost its power) left its checkout and home at the fixed
+	// paths: git cannot clone into a folder that is not empty. A dev
+	// environment keeps the person's home and work.
+	if !e.environment() {
+		for _, dir := range []string{e.cfg.workspace, e.cfg.home} {
+			if err := removeAll(dir); err != nil {
+				return fmt.Errorf("delete what an earlier Execution left: %w", err)
+			}
 		}
 	}
 	if err := e.makeSecrets(); err != nil {
@@ -77,13 +80,18 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	if err := e.makeRunUserDirs(); err != nil {
 		return err
 	}
-	if err := e.writeGitConfig(secrets); err != nil {
+	checkout := e.cfg.checkout(repository)
+	if e.environment() {
+		if err := e.moveAsideCheckout(ctx, environ, checkout); err != nil {
+			return err
+		}
+	}
+	if err := e.writeGitConfig(ctx, environ, secrets); err != nil {
 		return err
 	}
 	if err := e.writeMCP(); err != nil {
 		return err
 	}
-	checkout := e.cfg.checkout(repository)
 	if err := e.runUser.mkdirAll(filepath.Dir(checkout)); err != nil {
 		return err
 	}
@@ -153,6 +161,51 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	return nil
 }
 
+// moveAsideCheckout moves a checkout with no mark of a Run (for example, one
+// that the person cloned again by hand) to a folder next to it, so that the
+// clone gets an empty folder and the person's work stays. The run user moves
+// it, so the move goes through no link that the person made to a place that
+// the run user cannot change.
+func (e *execution) moveAsideCheckout(ctx context.Context, environ []string, checkout string) error {
+	if _, err := os.Lstat(checkout); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	aside := checkout + ".unmarked-" + e.cfg.clock().UTC().Format("20060102T150405Z")
+	if err := e.runAsRunUser(ctx, environ, "mv", "-T", "--", checkout, aside); err != nil {
+		return fmt.Errorf("move the checkout that has no mark of a Run to %s: %w", aside, err)
+	}
+	fmt.Fprintf(e.log, "wrapper: the checkout %s has no mark of a Run: the wrapper moved it to %s and clones again\n",
+		checkout, aside)
+	e.addShellNote(movedAsideNote(aside))
+	return nil
+}
+
+func movedAsideNote(aside string) string {
+	return "the checkout on this disk had no mark of a Run (for example, you cloned it again by hand), so it is now " +
+		"in " + aside + ", and this checkout is a new clone."
+}
+
+// runAsRunUser runs a program as the run user, in the run user's home.
+func (e *execution) runAsRunUser(ctx context.Context, environ []string, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = e.cfg.home
+	cmd.Env = e.gitEnv(environ, "")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = gitWait
+	e.runUser.start(cmd)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := e.boundary.Start(cmd)
+	if err == nil {
+		err = cmd.Wait()
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %v: %s", name, err, lastLines(out.String(), 5))
+	}
+	return nil
+}
+
 // makeRunUserDirs makes the workspace, the home and the cache of the run
 // user, or gives them to the run user when they are there. A mount point,
 // such as the folder of a data disk, stays after a delete, with the owner
@@ -169,7 +222,9 @@ func (e *execution) makeRunUserDirs() error {
 	return nil
 }
 
-func (e *execution) writeGitConfig(secrets string) error {
+// writeGitConfig writes the wrapper's git settings to their own file, and
+// makes ~/.gitconfig include it.
+func (e *execution) writeGitConfig(ctx context.Context, environ []string, secrets string) error {
 	var b strings.Builder
 	gitURL := strings.TrimRight(e.task.GitURL, "/")
 	if e.task.GitURL != "" {
@@ -216,7 +271,10 @@ func (e *execution) writeGitConfig(secrets string) error {
 		return errors.New("the task's committer has a new line")
 	}
 	b.WriteString("[user]\n\tname = " + gitValue(committer.Name) + "\n\temail = " + gitValue(committer.Email) + "\n")
-	path := e.cfg.gitConfig()
+	path := e.cfg.factoryGitConfig()
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("replace the git settings of the factory: %w", err)
+	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -228,8 +286,31 @@ func (e *execution) writeGitConfig(secrets string) error {
 	if err != nil {
 		return err
 	}
-	return e.runUser.give(path)
+	if err := e.runUser.give(path); err != nil {
+		return err
+	}
+	if err := e.runAsRunUser(ctx, environ, "sh", "-c", includeScript, "sh", e.cfg.gitConfig(), path,
+		gitValue(path)); err != nil {
+		fmt.Fprintf(e.log, "wrapper: warning: include %s in %s: %v\n", path, e.cfg.gitConfig(), err)
+		e.addShellNote("git does not use the factory's settings (the forge's token, and the name in commits): " +
+			"add [include] path = " + gitValue(path) + " at the start of ~/.gitconfig.")
+	}
+	return nil
 }
+
+// includeScript puts an include of the factory's git settings ($2) at the
+// start of ~/.gitconfig ($1), once, and keeps the rest of the file. The
+// person's settings come after it, so they win. It writes through a link,
+// such as a link to a dotfiles repository.
+const includeScript = `f=$1 path=$2 quoted=$3
+if [ -f "$f" ] && git config --file "$f" --no-includes --get-all include.path | grep -qxF -- "$path"; then
+	exit 0
+fi
+real=$(readlink -f -- "$f") || exit 1
+tmp=$(mktemp -- "$real.XXXXXX") || exit 1
+{ printf '[include]\n\tpath = %s\n' "$quoted"; if [ -f "$real" ]; then cat -- "$real"; fi; } >"$tmp" &&
+	mv -f -- "$tmp" "$real" || { rm -f -- "$tmp"; exit 1; }
+`
 
 // sshBases are the bases of the forge's git URLs over ssh, in the scp form
 // and the ssh form. They are for the host and for its SSH-only host:
@@ -559,7 +640,9 @@ func (e *execution) git(ctx context.Context, environ []string, dir string, args 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = gitWait
-	cmd.Env = append(e.gitEnv(environ, ""), "GIT_TERMINAL_PROMPT=0")
+	// Only the factory's settings, not the person's ~/.gitconfig: the last
+	// value of a name wins.
+	cmd.Env = append(e.gitEnv(environ, ""), "GIT_CONFIG_GLOBAL="+e.cfg.factoryGitConfig(), "GIT_TERMINAL_PROMPT=0")
 	e.runUser.start(cmd)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

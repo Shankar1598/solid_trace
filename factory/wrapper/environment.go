@@ -82,7 +82,7 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (kept, r
 	}
 	e.restoring.Store(false)
 	e.checkout = checkout
-	if err := e.renewSecrets(); err != nil {
+	if err := e.renewSecrets(ctx, environ); err != nil {
 		return false, false, err
 	}
 	if err := e.makeRunUserDirs(); err != nil {
@@ -125,15 +125,13 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (kept, r
 
 // checkoutMark is the Run that made the checkout on the disk, from the mark
 // that the setup writes when the checkout is complete. It is empty when the
-// disk has no complete checkout.
+// disk has no checkout with a mark.
 func (e *execution) checkoutMark(ctx context.Context, environ []string, checkout string) string {
 	if info, err := os.Lstat(filepath.Join(checkout, ".git")); err != nil || !info.IsDir() {
 		return ""
 	}
 	run, _, err := e.git(ctx, environ, checkout, "config", "--local", "--get", checkoutRunKey)
 	if run = strings.TrimSpace(run); err != nil || !plainRunID.MatchString(run) {
-		fmt.Fprintf(e.log, "wrapper: the disk has no complete checkout of the Run %s or of an earlier Run: "+
-			"the setup clones again\n", e.task.RunID)
 		return ""
 	}
 	return run

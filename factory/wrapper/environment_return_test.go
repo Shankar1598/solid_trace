@@ -67,7 +67,7 @@ func TestACheckoutThatIsNotCompleteIsNotKept(t *testing.T) {
 		t.Fatalf("no new shell after the VM came back: %v\n%s", err, env.Logs())
 	}
 	next := getRun(t, ana, id).Executions[1].ID
-	if out := env.Runner.Fake.Output(next); !strings.Contains(out, "the disk has no complete checkout of the Run") {
+	if out := env.Runner.Fake.Output(next); !strings.Contains(out, "has no mark of a Run: the wrapper moved it to") {
 		t.Errorf("the wrapper kept a checkout that is not complete:\n%s", out)
 	}
 	checkout := filepath.Join(env.Runner.Workspace(next), "bitbucket.org", "example", "shop")
