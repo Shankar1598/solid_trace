@@ -11,9 +11,7 @@ type Forge interface {
 	// CloneURL is the repository's HTTPS clone URL. It never holds the
 	// token: git gets it from the credential helper.
 	CloneURL(repository string) (string, error)
-	// GitBaseURL is the base of the forge's HTTPS clone URLs.
 	GitBaseURL() string
-	// GitUser is the git user name that goes with the token.
 	GitUser() string
 	// CredentialConfig gives the git settings that make git read the
 	// token from tokenFile, for the forge's host only. The token is not in

@@ -15,18 +15,12 @@ import (
 )
 
 const (
-	GitHubAPIURL = "https://api.github.com"
-	GitHubGitURL = "https://github.com"
-	GitHubHost   = "github.com"
-	// GitHubTokenUser is the git user name that goes with a token.
+	GitHubAPIURL    = "https://api.github.com"
+	GitHubGitURL    = "https://github.com"
+	GitHubHost      = "github.com"
 	GitHubTokenUser = "x-access-token"
 )
 
-// GitHub is the Forge on github.com, with the token of one connection of
-// an Organization: a fine-grained personal access token for one
-// repository, with the permissions Contents (read and write), Pull
-// requests (read and write) and Metadata (read). The PRs show the
-// token's owner as their author.
 type GitHub struct {
 	APIURL  string
 	GitURL  string
@@ -103,8 +97,6 @@ func (p githubPR) pr() PR {
 		Source: p.Head.Ref, Destination: p.Base.Ref, Link: p.HTMLURL}
 }
 
-// OpenPR opens the PR into the default branch when pr has no destination,
-// as Bitbucket does: GitHub needs a base branch.
 func (g *GitHub) OpenPR(ctx context.Context, repository string, pr NewPR) (PR, error) {
 	const action = "open the PR"
 	base := pr.Destination

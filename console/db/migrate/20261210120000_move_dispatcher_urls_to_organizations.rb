@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-# SQLite drops a column by making the table again, and the drop of the old
-# table runs the ON DELETE actions of the tables that point at it, unless
-# foreign keys are off. SQLite does not turn them off in a transaction. So
-# this migration turns them off before it opens its own.
+# On SQLite, remove_column makes the table again. The drop of the old table
+# runs the ON DELETE actions of the tables that point at it, unless foreign
+# keys are off. SQLite does not turn them off in a transaction. So this
+# migration turns them off before it opens its own.
 class MoveDispatcherUrlsToOrganizations < ActiveRecord::Migration[8.1]
   disable_ddl_transaction!
 

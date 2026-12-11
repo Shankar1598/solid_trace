@@ -10,12 +10,8 @@ import (
 	"time"
 )
 
-// GitHubTokenUser is the git user name of a GitHub token.
 const GitHubTokenUser = "x-access-token"
 
-// The fake GitHub serves the REST API at GitHubAPIURL, on the same
-// repositories, PRs and git URL as the fake Bitbucket. A PR in the state
-// MERGED or DECLINED (SetState) is closed, with a merge time or none.
 func (f *Forge) GitHubAPIURL() string { return f.url + "/github" }
 
 func (f *Forge) serveGitHub(mux *http.ServeMux) {
@@ -29,8 +25,6 @@ func (f *Forge) serveGitHub(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH "+repository+"/pulls/{id}", f.githubAPI(f.githubUpdatePR))
 }
 
-// RateLimitNext makes the next API call fail as GitHub's rate limit
-// does: 403 with no request left.
 func (f *Forge) RateLimitNext() {
 	f.failNextWith("", &apiError{status: http.StatusForbidden, message: "API rate limit exceeded for user ID 1.",
 		headers: map[string]string{"X-RateLimit-Remaining": "0"}})
@@ -41,7 +35,6 @@ func (f *Forge) SecondaryRateLimitNext() {
 		headers: map[string]string{"Retry-After": "60"}})
 }
 
-// AddEmptyRepo makes a repository with no commit, whose HEAD names main.
 func (f *Forge) AddEmptyRepo(repo string) {
 	f.t.Helper()
 	bare := f.bare(repo)
@@ -49,8 +42,6 @@ func (f *Forge) AddEmptyRepo(repo string) {
 	f.run(bare, "config", "http.receivepack", "true")
 }
 
-// GitHubRequests gives the method, path and query of each GitHub API
-// request, the oldest first.
 func (f *Forge) GitHubRequests() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
