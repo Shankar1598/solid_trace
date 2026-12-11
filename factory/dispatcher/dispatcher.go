@@ -444,7 +444,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 }
 
 func (d *Dispatcher) getRun(w http.ResponseWriter, r *http.Request, p person) {
-	run, err := d.store.runWithExecutions(p.organization.id, r.PathValue("id"))
+	run, err := d.store.runWithExecutions(p.organization.id, r.PathValue("id"), d.now())
 	if errors.Is(err, errNotFound) {
 		writeProblem(w, http.StatusNotFound, "no Run "+r.PathValue("id")+" in this Organization")
 		return

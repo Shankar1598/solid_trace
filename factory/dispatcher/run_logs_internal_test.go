@@ -49,7 +49,7 @@ func decodedTask(t *testing.T, rec *httptest.ResponseRecorder) dispatcherapi.Tas
 
 func onlyExecutionOf(t *testing.T, s *store, run string) dispatcherapi.Execution {
 	t.Helper()
-	r, err := s.runWithExecutions("7", run)
+	r, err := s.runWithExecutions("7", run, time.Now())
 	if err != nil || len(r.Executions) != 1 {
 		t.Fatalf("the Run %s has the Executions %+v (%v), want one", run, r.Executions, err)
 	}

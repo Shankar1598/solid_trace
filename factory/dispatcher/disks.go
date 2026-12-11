@@ -55,13 +55,13 @@ func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 		return "", errDefaultBranchWait
 	}
 	if !fresh {
-		err := tx.QueryRow(`SELECT d.name FROM vms v JOIN runs r ON r.id = v.run_id
-			JOIN disks d ON `+sameEnvironmentKey("d", "r")+` AND d.machine_kind = v.machine_kind
-			WHERE v.name = ? AND d.vm = '' AND d.deleted_at IS NULL AND d.attached_at IS NOT NULL
-				AND d.last_used_at > ?
-			ORDER BY d.last_used_at DESC, d.name DESC LIMIT 1`, vm, at.Add(-s.keep()).UnixMicro()).Scan(&disk)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		var holder string
+		disk, holder, err = nextDataDisk(context.Background(), tx, runID, at, s.keep())
+		if err != nil {
 			return "", err
+		}
+		if holder != "" {
+			return "", createWait(fmt.Sprintf("the end of %s, which has the data disk %s", holder, disk))
 		}
 	}
 	if disk == "" {
@@ -84,6 +84,36 @@ func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 		return "", err
 	}
 	return disk, s.commit(tx)
+}
+
+// diskHolder is the SQL of the Run whose VM has the data disk d: a VM that
+// is not deleted and has d in vms.data_disk. It is NULL for a free disk.
+func diskHolder(d string) string {
+	return `(SELECT o.run_id FROM vms o WHERE o.data_disk = ` + d + `.name AND o.deleted_at IS NULL
+		ORDER BY o.rowid DESC LIMIT 1)`
+}
+
+type rowQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// nextDataDisk is the data disk that the next dev environment of the key of
+// runID gets: the disk that a Run which ended still has (holder is that Run,
+// and the next dev environment waits for it), else the free disk used last.
+// A disk that an active Run has goes to no other dev environment.
+func nextDataDisk(ctx context.Context, q rowQuerier, runID string, at time.Time, keep time.Duration) (disk,
+	holder string, err error) {
+	err = q.QueryRowContext(ctx, `SELECT d.name, COALESCE(h.id, '') FROM runs me
+		JOIN disks d ON `+sameEnvironmentKey("d", "me")+` AND d.machine_kind = me.machine_kind
+		LEFT JOIN runs h ON h.id = `+diskHolder("d")+`
+		WHERE me.id = ? AND d.deleted_at IS NULL AND d.attached_at IS NOT NULL
+			AND CASE WHEN h.id IS NULL THEN d.last_used_at > ? ELSE h.state IN `+inList(len(endedStates))+` END
+		ORDER BY h.id IS NOT NULL DESC, d.last_used_at DESC, d.name DESC LIMIT 1`,
+		append([]any{runID, at.Add(-keep).UnixMicro()}, anys(endedStates)...)...).Scan(&disk, &holder)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return disk, holder, err
 }
 
 func moveDataDisk(tx *sql.Tx, from, to string, at time.Time) error {
@@ -152,19 +182,20 @@ func recordDiskAttach(tx *sql.Tx, vm string, at time.Time) error {
 }
 
 func freeDataDisk(tx *sql.Tx, vm string, at time.Time) error {
-	_, err := tx.Exec(`UPDATE disks SET vm = '', last_used_at = ? WHERE vm = ?`, at.UnixMicro(), vm)
+	_, err := tx.Exec(`UPDATE disks SET vm = '', last_used_at = ? WHERE name = (SELECT data_disk FROM vms WHERE name = ?)
+		AND `+diskHolder("disks")+` IS NULL`, at.UnixMicro(), vm)
 	return err
 }
 
-func dataDiskOf(ctx context.Context, conn *sql.Conn, runID string, keep time.Duration) (*dispatcherapi.DataDisk,
-	error) {
+func dataDiskOf(ctx context.Context, conn *sql.Conn, runID string, at time.Time, keep time.Duration) (
+	*dispatcherapi.DataDisk, error) {
 	var d dispatcherapi.DataDisk
-	var vm string
+	var free bool
 	var lastUsed int64
 	var deleted sql.NullInt64
-	err := conn.QueryRowContext(ctx, `SELECT d.name, d.run_id, d.vm, d.last_used_at, d.deleted_at FROM vms v
-		JOIN disks d ON d.name = v.data_disk WHERE v.run_id = ? ORDER BY v.rowid DESC LIMIT 1`, runID).
-		Scan(&d.Name, &d.Run, &vm, &lastUsed, &deleted)
+	err := conn.QueryRowContext(ctx, `SELECT d.name, d.run_id, d.attached_at IS NOT NULL, `+diskHolder("d")+` IS NULL,
+		d.last_used_at, d.deleted_at FROM vms v JOIN disks d ON d.name = v.data_disk WHERE v.run_id = ?
+		ORDER BY v.rowid DESC LIMIT 1`, runID).Scan(&d.Name, &d.Run, &d.Used, &free, &lastUsed, &deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -172,15 +203,21 @@ func dataDiskOf(ctx context.Context, conn *sql.Conn, runID string, keep time.Dur
 		return nil, err
 	}
 	d.New = d.Run == runID
-	switch {
-	case deleted.Valid:
-		at := time.UnixMicro(deleted.Int64).UTC()
-		d.DeletedAt = &at
-	case vm == "":
-		at := time.UnixMicro(lastUsed).Add(keep).UTC()
-		d.DeletesAt = &at
+	if deleted.Valid {
+		deletedAt := time.UnixMicro(deleted.Int64).UTC()
+		d.DeletedAt = &deletedAt
+		return &d, nil
 	}
-	return &d, nil
+	if free {
+		deletesAt := time.UnixMicro(lastUsed).UTC()
+		if d.Used {
+			deletesAt = deletesAt.Add(keep)
+		}
+		d.DeletesAt = &deletesAt
+	}
+	next, _, err := nextDataDisk(ctx, conn, runID, at, keep)
+	d.Next = next == d.Name
+	return &d, err
 }
 
 type diskToDelete struct {
@@ -202,7 +239,8 @@ func diskCommands(disks []diskToDelete, retry bool) []vmCommand {
 
 func (s *store) disksToDelete(cutoff time.Time) ([]diskToDelete, error) {
 	rows, err := s.db.Query(`SELECT d.name, d.run_id, d.machine_kind, d.delete_error FROM disks d
-		WHERE d.deleted_at IS NULL AND d.vm = '' AND d.last_used_at <= ? ORDER BY d.last_used_at, d.name`,
+		WHERE d.deleted_at IS NULL AND `+diskHolder("d")+` IS NULL AND (d.last_used_at <= ? OR d.attached_at IS NULL)
+		ORDER BY d.last_used_at, d.name`,
 		cutoff.UnixMicro())
 	if err != nil {
 		return nil, err

@@ -222,8 +222,15 @@ type DataDisk struct {
 	// New is true when this Run made the disk, and false when it reused
 	// the disk of an earlier Run.
 	New bool `json:"new"`
+	// Used is true when a VM used the disk. A disk that no VM used holds
+	// no data, and no dev environment gets it.
+	Used bool `json:"used"`
+	// Next is true when the next dev environment of the same person,
+	// Project, base branch and machine kind gets the disk now.
+	Next bool `json:"next"`
 	// DeletesAt is when the Dispatcher deletes the disk, while no VM has
-	// it (nil while a VM has it).
+	// it (nil while a VM has it). A disk that no VM used is deleted soon
+	// after the delete of its VM.
 	DeletesAt *time.Time `json:"deletes_at,omitempty"`
 	// DeletedAt is when the Dispatcher deleted the disk (nil before).
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`

@@ -641,7 +641,7 @@ func (s *store) run(organizationID, id string) (dispatcherapi.Run, error) {
 	return r, err
 }
 
-func (s *store) runWithExecutions(organizationID, id string) (dispatcherapi.Run, error) {
+func (s *store) runWithExecutions(organizationID, id string, at time.Time) (dispatcherapi.Run, error) {
 	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
@@ -668,7 +668,7 @@ func (s *store) runWithExecutions(organizationID, id string) (dispatcherapi.Run,
 	if r.StartSteps, err = startStepsIn(ctx, conn, r); err != nil {
 		return r, err
 	}
-	r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, s.keep())
+	r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, at, s.keep())
 	return r, err
 }
 

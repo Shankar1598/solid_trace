@@ -407,7 +407,7 @@ func (s *store) recordStartStep(executionID string, step dispatcherapi.StartStep
 }
 
 func (d *Dispatcher) listEnvironments(w http.ResponseWriter, r *http.Request, p person) {
-	runs, err := d.store.environments(p)
+	runs, err := d.store.environments(p, d.now())
 	if err != nil {
 		d.serverError(w, "list the dev environments", err)
 		return
@@ -418,7 +418,7 @@ func (d *Dispatcher) listEnvironments(w http.ResponseWriter, r *http.Request, p 
 	writeJSON(w, http.StatusOK, dispatcherapi.Runs{Runs: runs})
 }
 
-func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
+func (s *store) environments(p person, at time.Time) ([]dispatcherapi.Run, error) {
 	rows, err := s.db.Query(`SELECT id FROM runs WHERE organization_id = ? AND kind = ? AND started_by_kind = ''
 		AND started_by_id = ? AND state NOT IN `+inList(len(endedStates))+` ORDER BY created_at DESC, id DESC`,
 		append([]any{p.organization.id, dispatcherapi.RunEnvironment, p.id}, anys(endedStates)...)...)
@@ -440,7 +440,7 @@ func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
 	}
 	runs := []dispatcherapi.Run{}
 	for _, id := range ids {
-		run, err := s.runWithExecutions(p.organization.id, id)
+		run, err := s.runWithExecutions(p.organization.id, id, at)
 		if errors.Is(err, errNotFound) {
 			continue
 		}
