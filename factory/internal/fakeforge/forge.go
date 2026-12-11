@@ -62,21 +62,22 @@ type Forge struct {
 	server  *httptest.Server
 	url     string
 
-	mu           sync.Mutex
-	prs          map[string][]*PR
-	comments     map[string]map[int][]*Comment
-	nextID       int
-	failNext     *apiError
-	failAll      *apiError
-	failPosts    int
-	hanging      map[string]*hang
-	holdNext     *hang
-	refusedGit   map[string]bool
-	apiCalls     int
-	public       map[string]bool
-	personTokens map[string]string
-	apiTokens    map[string]string
-	pushes       []Push
+	mu             sync.Mutex
+	prs            map[string][]*PR
+	comments       map[string]map[int][]*Comment
+	nextID         int
+	failNext       *apiError
+	failAll        *apiError
+	failPosts      int
+	hanging        map[string]*hang
+	holdNext       *hang
+	refusedGit     map[string]bool
+	apiCalls       int
+	public         map[string]bool
+	personTokens   map[string]string
+	apiTokens      map[string]string
+	pushes         []Push
+	githubRequests []string
 }
 
 func (f *Forge) AddPersonToken(token, person string) {
@@ -148,6 +149,7 @@ func start(t testing.TB, l net.Listener, url string) *Forge {
 	mux.HandleFunc("GET "+repository, f.api(f.getRepository))
 	mux.HandleFunc("GET "+repository+"/refs/branches/{name...}", f.api(f.getBranch))
 	mux.HandleFunc("GET "+repository+"/src/{commit}/{path...}", f.api(f.getSource))
+	f.serveGitHub(mux)
 	f.server = httptest.NewUnstartedServer(mux)
 	if l != nil {
 		f.server.Listener.Close()
@@ -435,7 +437,7 @@ func (f *Forge) git(w http.ResponseWriter, r *http.Request) {
 	pusher := ""
 	switch user, password, ok := r.BasicAuth(); {
 	case !ok:
-	case user == TokenUser && password == f.Token:
+	case (user == TokenUser || user == GitHubTokenUser) && password == f.Token:
 		pusher = FactoryAuthor
 	case user == APITokenUser:
 		pusher = f.personTokens[password]

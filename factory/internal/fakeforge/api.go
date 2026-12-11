@@ -13,9 +13,11 @@ import (
 )
 
 type apiError struct {
-	status  int
-	message string
-	fields  map[string][]string
+	status      int
+	message     string
+	fields      map[string][]string
+	github      []githubError
+	rateLimited bool
 }
 
 func (e *apiError) body() any {
@@ -27,7 +29,7 @@ func (e *apiError) body() any {
 }
 
 func fieldError(field, message string) *apiError {
-	return &apiError{http.StatusBadRequest, field + ": " + message, map[string][]string{field: {message}}}
+	return &apiError{status: http.StatusBadRequest, message: field + ": " + message, fields: map[string][]string{field: {message}}}
 }
 
 type rawFile []byte
