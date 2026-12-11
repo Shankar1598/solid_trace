@@ -334,6 +334,26 @@ func TestTheSaveOfADevEnvironmentLeavesOutWhatThePersonsGlobalGitIgnoreHides(t *
 	}
 }
 
+func TestThePersonsCredentialHelperInAKeptHomeDoesNotGetTheForgeTokenAndStillWorksForAnotherHost(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	first, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `printf '[credential]\n\thelper = store\n' >> "$HOME/.gitconfig" && echo done-$((1+1))`,
+		"done-2")
+	disk := stopAndFreeDisk(t, env, ana, first)
+
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	expectDisk(t, ana, second, disk, true)
+	screen := typeLine(t, env, terminal, `git fetch -q origin && echo fetched && `+
+		`printf 'protocol=https\nhost=other.example\nusername=me\npassword=mine\n\n' | git credential approve; `+
+		`cat "$HOME/.git-credentials"; echo read-$((1+2))`, "read-3")
+	if !strings.Contains(screen, "fetched\nhttps://me:mine@other.example\nread-3") {
+		t.Errorf("want a fetch with the forge's token, and only the other host in ~/.git-credentials:\n%s", screen)
+	}
+	if strings.Contains(screen, ana.ForgeToken()) {
+		t.Errorf("the person's Bitbucket token is in ~/.git-credentials on the data disk:\n%s", screen)
+	}
+}
+
 func TestALinkedGitconfigInAKeptHomeKeepsThePersonsSettingsAndTheForgeToken(t *testing.T) {
 	env, ana := dataDiskEnv(t, "")
 	first, terminal := startEnvironment(t, env, ana)

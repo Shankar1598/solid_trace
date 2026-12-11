@@ -175,7 +175,7 @@ func TestTheEndDeletesTheWorkspaceTheRunUsersHomeAndTheSecretsAndKeepsTheCaches(
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, shell(`mkdir -p "$XDG_CACHE_HOME/gems" && echo kept > "$XDG_CACHE_HOME/gems/rack" && `+
 		`echo gone > "$HOME/notes" && test "$CLAUDE_CONFIG_DIR" = "$HOME/.claude" && `+
-		`git config --global --includes --get-regexp "^credential\\..*\\.helper$" | grep -q /secrets/git-credential && `+
+		`git config --get-regexp "^credential\\..*\\.helper$" | grep -q /secrets/git-credential && `+
 		`solidtrace report --outcome done --summary "Cached"`), reply, result, waitForEnd)
 
 	id := start(t, env, ana, "Fill the cache")

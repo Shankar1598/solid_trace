@@ -237,11 +237,6 @@ func (e *execution) writeGitConfig(ctx context.Context, environ []string, secret
 		if err := writeSecret(helper, []byte(script), 0o440, e.runUser.share); err != nil {
 			return err
 		}
-		// Only for the forge's git URL: another host that asks for
-		// credentials gets none. The empty value first: no helper of the
-		// system's configuration. sh reads the helper, because the
-		// secrets tmpfs is noexec.
-		b.WriteString("[credential \"" + gitURL + "/\"]\n\thelper =\n\thelper = " + gitValue("!sh '"+helper+"'") + "\n")
 	}
 	if gitURL != "" {
 		host, _, _ := strings.Cut(e.task.Repository, "/")
@@ -613,10 +608,25 @@ func emptied(dir string, err error) bool {
 }
 
 func (e *execution) gitEnv(environ []string, socket string) []string {
-	return append(e.runUser.env(harnessEnv(environ, socket)),
+	return append(append(e.runUser.env(harnessEnv(environ, socket)),
 		"HOME="+e.cfg.home,
 		"GIT_CONFIG_GLOBAL="+e.cfg.gitConfig(),
-		"XDG_CACHE_HOME="+e.cfg.cache)
+		"XDG_CACHE_HOME="+e.cfg.cache), e.credentialEnv()...)
+}
+
+// credentialEnv gives the forge token's helper to git, only for the
+// forge's git URL: another host that asks for credentials gets none. git
+// reads this configuration after each file, so the empty helper first
+// clears each helper of the files, such as the person's helper = store
+// in a kept ~/.gitconfig, which would write the token to the disk. sh
+// reads the helper, because the secrets tmpfs is noexec.
+func (e *execution) credentialEnv() []string {
+	if e.task.ForgeToken == "" || e.task.GitURL == "" {
+		return nil
+	}
+	key := "credential." + strings.TrimRight(e.task.GitURL, "/") + "/.helper"
+	return []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=" + key, "GIT_CONFIG_VALUE_0=",
+		"GIT_CONFIG_KEY_1=" + key, "GIT_CONFIG_VALUE_1=!sh '" + filepath.Join(e.cfg.secrets(), "git-credential") + "'"}
 }
 
 const gitWait = 2 * time.Second
