@@ -43,6 +43,8 @@ func TestADevEnvironmentNeedsItsWorkspaceAndHomeAsMountPointsAlsoWithASpaceInThe
 }
 
 func TestAHomeThatTheWrapperCannotPrepareGivesTheDevEnvironmentsShellANoteAndFailsATaskRun(t *testing.T) {
+	// A dev environment does not restore the Factory memory, so a memory
+	// folder that the wrapper cannot make gives it no note.
 	linked := func(t *testing.T) string {
 		t.Helper()
 		link := filepath.Join(t.TempDir(), "link")
@@ -58,8 +60,7 @@ func TestAHomeThatTheWrapperCannotPrepareGivesTheDevEnvironmentsShellANoteAndFai
 	}{
 		{"the project directory", "SolidTrace: the wrapper could not make the project directory: ",
 			func(t *testing.T) string { return t.TempDir() }, linked},
-		{"the Factory memory", "SolidTrace: the Factory memory is not in ~/factory-memory: make the memory folder: ",
-			linked, func(t *testing.T) string { return t.TempDir() }},
+		{"the Factory memory", "", linked, func(t *testing.T) string { return t.TempDir() }},
 	} {
 		for _, kind := range []dispatcherapi.RunKind{dispatcherapi.RunEnvironment, dispatcherapi.RunTask} {
 			t.Run(c.part+", "+string(kind)+" Run", func(t *testing.T) {
@@ -79,7 +80,10 @@ func TestAHomeThatTheWrapperCannotPrepareGivesTheDevEnvironmentsShellANoteAndFai
 				if err != nil {
 					t.Errorf("the dev environment ended when the wrapper could not prepare %s: %v", c.part, err)
 				}
-				if !strings.HasPrefix(e.shellNote, c.note) || strings.Count(e.shellNote, "SolidTrace: ") != 1 {
+				switch {
+				case c.note == "" && e.shellNote != "":
+					t.Errorf("the shell's note is %q, want none", e.shellNote)
+				case c.note != "" && (!strings.HasPrefix(e.shellNote, c.note) || strings.Count(e.shellNote, "SolidTrace: ") != 1):
 					t.Errorf("the shell's note is %q, want one note that starts with %q", e.shellNote, c.note)
 				}
 			})

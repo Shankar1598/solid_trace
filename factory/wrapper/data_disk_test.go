@@ -139,6 +139,22 @@ func TestACheckoutWithNoMarkOfARunIsMovedAsideAndTheHomeStays(t *testing.T) {
 	}
 }
 
+func TestTheFilesThatThePersonKeepsInFactoryMemoryStayInTheKeptHome(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	first, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `mkdir -p "$HOME/factory-memory/drafts" && echo mine > "$HOME/factory-memory/my-notes.md" && `+
+		`echo plan > "$HOME/factory-memory/drafts/plan.md" && echo done-$((1+1))`, "done-2")
+	disk := stopAndFreeDisk(t, env, ana, first)
+
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	expectDisk(t, ana, second, disk, true)
+	screen := typeLine(t, env, terminal, `cat "$HOME/factory-memory/my-notes.md" "$HOME/factory-memory/drafts/plan.md"; `+
+		`echo read-$((1+2))`, "read-3")
+	if !strings.Contains(screen, "mine\nplan\nread-3") {
+		t.Errorf("the files that the person left in ~/factory-memory are gone from the kept home:\n%s", screen)
+	}
+}
+
 func TestAPreemptionSavesAKeptCheckoutOfAnEarlierRunWithNoPushOfTheRunsBranch(t *testing.T) {
 	env, ana := dataDiskEnv(t, "")
 	first, terminal := startEnvironment(t, env, ana)

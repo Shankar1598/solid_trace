@@ -417,7 +417,7 @@ The Logs of the containers and the listed files of a task **Run**'s machine. Dur
 _Avoid_: dev stack logs, factory logs, test logs
 
 **Factory memory**:
-The memory files that the **Runs** of a **Project** keep for its later Runs, as Claude Code keeps its auto memory on a local machine: one Markdown file for each memory, at most 200 files of at most 64 KiB each. The **Dispatcher** keeps each version of each file with its writer (the **Execution** of a Run, or a person) and makes the `MEMORY.md` index from the files. Each Execution starts with the current files. Each member of the **Organization** reads, adds, changes and deletes them in **Console**, and a change applies to the next Execution. Local sessions do not read or write it.
+The memory files that the **Runs** of a **Project** keep for its later Runs, as Claude Code keeps its auto memory on a local machine: one Markdown file for each memory, at most 200 files of at most 64 KiB each. The **Dispatcher** keeps each version of each file with its writer (the **Execution** of a Run, or a person) and makes the `MEMORY.md` index from the files. Each Execution of a task Run starts with the current files. A **Dev environment** does not get them. Each member of the **Organization** reads, adds, changes and deletes them in **Console**, and a change applies to the next Execution. Local sessions do not read or write it.
 _Avoid_: agent memory, shared memory, MEMORY.md (that is only the index), CLAUDE.md (that is in the repository)
 
 **Checkpoint**:
