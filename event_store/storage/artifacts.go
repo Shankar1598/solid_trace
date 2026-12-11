@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/solidtrace/event_store/pkg/logger"
 )
 
 const MaxArtifactBytes = 32 << 20
@@ -34,8 +36,30 @@ type Artifact struct {
 	UploadedByUserID int64
 	CreatedAt        time.Time
 	DeletedAt        *time.Time
+	DeletedByUserID  int64
+	ChangedAt        *time.Time
 	Chapters         []Chapter
 }
+
+type ArtifactFile struct {
+	ContentType ArtifactType
+	Bytes       []byte
+}
+
+// ArtifactChange is a change of an Artifact. A nil Caption keeps the
+// caption, and an empty one clears it. A nil File keeps the file.
+type ArtifactChange struct {
+	Caption *string
+	File    *ArtifactFile
+	At      time.Time
+}
+
+var (
+	ErrNoArtifact               = errors.New("no such Artifact")
+	ErrArtifactDeleted          = errors.New("the Artifact is deleted")
+	ErrArtifactFileInUse        = errors.New("another Artifact of the Agent session has the same file")
+	ErrArtifactChangedMeanwhile = errors.New("another change of the Artifact came first")
+)
 
 type ArtifactUpload struct {
 	OrganizationID int64
@@ -144,8 +168,20 @@ func artifactStorageKey(organizationID int64, id uuid.UUID, t ArtifactType) stri
 	return fmt.Sprintf(artifactKeyPrefix+"org=%d/%s.%s", organizationID, id, t.t.extension)
 }
 
+// replacedStorageKey is the key of a file that replaces another. Its random
+// part keeps it apart from the old key, whose bytes can stay until the
+// sweep deletes them.
+func replacedStorageKey(organizationID int64, id uuid.UUID, t ArtifactType) (string, error) {
+	random := make([]byte, 8)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(artifactKeyPrefix+"org=%d/%s.%s.%s", organizationID, id, hex.EncodeToString(random), t.t.extension), nil
+}
+
 func artifactIDOfStorageKey(key string) string {
-	return strings.TrimSuffix(path.Base(key), path.Ext(key))
+	id, _, _ := strings.Cut(path.Base(key), ".")
+	return id
 }
 
 type Artifacts struct {
@@ -271,14 +307,128 @@ func (e *Artifacts) localPath(key string) string {
 	return filepath.Join(e.dir, filepath.FromSlash(key))
 }
 
-func (e *Artifacts) insert(ctx context.Context, file Artifact) (bool, error) {
-	var chapters sql.NullString
-	if file.Chapters != nil {
-		text, err := json.Marshal(file.Chapters)
-		if err != nil {
-			return false, err
+func chaptersColumn(chapters []Chapter) (sql.NullString, error) {
+	if chapters == nil {
+		return sql.NullString{}, nil
+	}
+	text, err := json.Marshal(chapters)
+	return sql.NullString{String: string(text), Valid: true}, err
+}
+
+// Change changes the caption, the file, or both, of a live Artifact. Its id
+// and created_at stay. A new file goes to a new key before the row names
+// it, and the old bytes are deleted after. When that delete fails, the
+// sweep deletes them later, as no row names them.
+func (e *Artifacts) Change(ctx context.Context, id uuid.UUID, change ArtifactChange) (Artifact, error) {
+	old, found, err := e.Artifact(ctx, id)
+	if err != nil {
+		return Artifact{}, err
+	}
+	if !found {
+		return Artifact{}, ErrNoArtifact
+	}
+	if old.DeletedAt != nil {
+		return Artifact{}, ErrArtifactDeleted
+	}
+	file := old
+	if change.Caption != nil {
+		file.Caption = *change.Caption
+	}
+	at := change.At.UTC()
+	file.ChangedAt = &at
+	newBytes := false
+	if change.File != nil {
+		sum := sha256.Sum256(change.File.Bytes)
+		if hash := hex.EncodeToString(sum[:]); hash != old.SHA256 {
+			newBytes = true
+			file.SHA256, file.Chapters = hash, nil
+			file.ContentType, file.ByteSize = change.File.ContentType.String(), int64(len(change.File.Bytes))
+			if file.ContentType == "video/mp4" {
+				file.Chapters = MP4Chapters(change.File.Bytes)
+			}
+			if file.StorageKey, err = replacedStorageKey(old.OrganizationID, id, change.File.ContentType); err != nil {
+				return Artifact{}, err
+			}
+			if err := e.put(ctx, file.StorageKey, change.File.Bytes); err != nil {
+				return Artifact{}, err
+			}
 		}
-		chapters = sql.NullString{String: string(text), Valid: true}
+	}
+	if err := e.update(ctx, file, old.StorageKey, newBytes); err != nil {
+		if newBytes {
+			if deleteErr := e.deleteBytes(ctx, file.StorageKey); deleteErr != nil {
+				err = errors.Join(err, deleteErr)
+			}
+		}
+		return Artifact{}, err
+	}
+	if newBytes {
+		e.deleteBytesOrLeaveToTheSweep(ctx, old)
+	}
+	return file, nil
+}
+
+func (e *Artifacts) update(ctx context.Context, file Artifact, oldKey string, newBytes bool) error {
+	caption := sql.NullString{String: file.Caption, Valid: file.Caption != ""}
+	changedAt := file.ChangedAt.Format(railsTimeLayout)
+	query := "UPDATE artifacts SET caption = ?, changed_at = ?"
+	args := []any{caption, changedAt}
+	if newBytes {
+		chapters, err := chaptersColumn(file.Chapters)
+		if err != nil {
+			return err
+		}
+		query += ", sha256 = ?, content_type = ?, byte_size = ?, storage_key = ?, chapters = ?"
+		args = append(args, file.SHA256, file.ContentType, file.ByteSize, file.StorageKey, chapters)
+	}
+	result, err := e.db.ExecContext(ctx, query+" WHERE id = ? AND storage_key = ? AND deleted_at IS NULL",
+		append(args, file.ID.String(), oldKey)...)
+	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		return ErrArtifactFileInUse
+	}
+	if err != nil {
+		return fmt.Errorf("change Artifact %s: %w", file.ID, err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	return ErrArtifactChangedMeanwhile
+}
+
+// Delete marks a live Artifact deleted by a person, then deletes its bytes.
+// A delete of a deleted Artifact answers it as it is.
+func (e *Artifacts) Delete(ctx context.Context, id uuid.UUID, byUserID int64, at time.Time) (Artifact, error) {
+	file, found, err := e.Artifact(ctx, id)
+	if err != nil {
+		return Artifact{}, err
+	}
+	if !found {
+		return Artifact{}, ErrNoArtifact
+	}
+	if file.DeletedAt != nil {
+		return file, nil
+	}
+	_, err = e.db.ExecContext(ctx, "UPDATE artifacts SET deleted_at = ?, deleted_by_user_id = ? WHERE id = ? AND deleted_at IS NULL",
+		at.UTC().Format(railsTimeLayout), sql.NullInt64{Int64: byUserID, Valid: byUserID != 0}, id.String())
+	if err != nil {
+		return Artifact{}, fmt.Errorf("delete Artifact %s: %w", id, err)
+	}
+	e.deleteBytesOrLeaveToTheSweep(ctx, file)
+	file, _, err = e.Artifact(ctx, id)
+	return file, err
+}
+
+func (e *Artifacts) deleteBytesOrLeaveToTheSweep(ctx context.Context, file Artifact) {
+	if err := e.deleteBytes(ctx, file.StorageKey); err != nil {
+		logger.L.Error("Failed to delete the bytes of an Artifact that no row names; the sweep deletes them later",
+			"id", file.ID, "storage_key", file.StorageKey, "error", err)
+	}
+}
+
+func (e *Artifacts) insert(ctx context.Context, file Artifact) (bool, error) {
+	chapters, err := chaptersColumn(file.Chapters)
+	if err != nil {
+		return false, err
 	}
 	result, err := e.db.ExecContext(ctx, `
 		INSERT INTO artifacts (id, organization_id, agent_session_id, sha256, caption, content_type, byte_size,
@@ -296,7 +446,7 @@ func (e *Artifacts) insert(ctx context.Context, file Artifact) (bool, error) {
 }
 
 const artifactColumns = `id, organization_id, agent_session_id, sha256, caption, content_type, byte_size, storage_key,
-	uploaded_by_user_id, created_at, deleted_at`
+	uploaded_by_user_id, created_at, deleted_at, deleted_by_user_id, changed_at`
 
 func (e *Artifacts) find(ctx context.Context, organizationID int64, sessionID uuid.UUID, hash string) (Artifact, bool, error) {
 	return scanArtifact(e.db.QueryRowContext(ctx, "SELECT "+artifactColumns+` FROM artifacts
@@ -326,10 +476,10 @@ const railsTimeLayout = "2006-01-02 15:04:05.000000"
 func scanArtifact(row *sql.Row) (Artifact, bool, error) {
 	var file Artifact
 	var id, sessionID, createdAt string
-	var caption, deletedAt sql.NullString
-	var userID sql.NullInt64
+	var caption, deletedAt, changedAt sql.NullString
+	var userID, deletedBy sql.NullInt64
 	err := row.Scan(&id, &file.OrganizationID, &sessionID, &file.SHA256, &caption, &file.ContentType, &file.ByteSize,
-		&file.StorageKey, &userID, &createdAt, &deletedAt)
+		&file.StorageKey, &userID, &createdAt, &deletedAt, &deletedBy, &changedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Artifact{}, false, nil
 	}
@@ -344,6 +494,7 @@ func scanArtifact(row *sql.Row) (Artifact, bool, error) {
 	}
 	file.Caption = caption.String
 	file.UploadedByUserID = userID.Int64
+	file.DeletedByUserID = deletedBy.Int64
 	if file.CreatedAt, err = parseRailsTime(createdAt); err != nil {
 		return Artifact{}, false, fmt.Errorf("created_at of Artifact %s: %w", id, err)
 	}
@@ -353,6 +504,13 @@ func scanArtifact(row *sql.Row) (Artifact, bool, error) {
 			return Artifact{}, false, fmt.Errorf("deleted_at of Artifact %s: %w", id, err)
 		}
 		file.DeletedAt = &at
+	}
+	if changedAt.Valid {
+		at, err := parseRailsTime(changedAt.String)
+		if err != nil {
+			return Artifact{}, false, fmt.Errorf("changed_at of Artifact %s: %w", id, err)
+		}
+		file.ChangedAt = &at
 	}
 	return file, true, nil
 }
