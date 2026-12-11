@@ -358,7 +358,9 @@ solidtrace connections set NAME [--kind bitbucket|github] [--email EMAIL] [--dis
     repository, with Contents (read and write), Pull requests (read
     and write) and Metadata (read). It takes no --email. The PRs show
     the token's owner as their author. Set a new token before it
-    expires.
+    expires. With these permissions, a Run cannot push a change to
+    .github/workflows. Give the token Workflows (read and write) too
+    only by choice: then an agent's commit can change the CI.
     The agent of each task Run can read the token, so give it access
     only to the repositories that the factory needs.
 solidtrace connections add linear NAME --client-id ID [--team KEY] [--port PORT]
