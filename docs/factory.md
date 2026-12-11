@@ -524,7 +524,7 @@ Run these commands on the server VM with the management token.
 
    1. Make a new token with the reference policy (step 2 of the install).
    2. Set it as `DISPATCHER_NOMAD_TOKEN` in `/etc/solid-trace-factory/dispatcher.env`.
-   3. In `/opt/solid-trace-factory`, run `docker compose up -d --force-recreate dispatcher`.
+   3. In `/opt/solid-trace-factory`, run `SOLIDTRACE_VERSION=<the first Dispatcher's release> docker compose up -d --force-recreate dispatcher`. Without the release, Compose uses `latest`, and the first Dispatcher can move to a release that its agent VM image does not have.
    4. Start a Run of the first Organization, and check that it runs.
    5. Delete the old token with `nomad acl token delete <accessor id>`. Never delete the management token of `nomad acl bootstrap`.
 
@@ -692,7 +692,7 @@ gcloud compute firewall-rules create factory-server-from-agents-<second-org> --n
 
 ### 5. Console's VM and the engineers' machines
 
-Console's server and each engineer's machine reach the second Dispatcher at `http://<server-tailnet-ip>:7610`. Allow port 7610 at each place where you allow 7600: in your VPN or tailnet rules, and in the cloud firewall. With the rules of [The network](#the-network), run:
+Console's server and each engineer's machine reach the second Dispatcher at `http://<server-tailnet-ip>:7610`. Allow port 7610 at each place where you allow 7600: in your VPN or tailnet rules, and in the cloud firewall. `--rules` replaces the whole list of ports of the rule. So first read the list with `gcloud compute firewall-rules describe factory-server-from-solidtrace`, and keep each port that it has. With the rules of [The network](#the-network), run:
 
 ```sh
 gcloud compute firewall-rules update factory-server-from-solidtrace --rules=tcp:7600,tcp:7610
@@ -726,7 +726,7 @@ Your image pipeline installs Docker and Nomad, as for the first image. It also i
    ```
 
    Each VM has [`nomad/client.hcl`](../factory/reference/nomad/client.hcl) at `/etc/nomad.d/client.hcl`, with `node_pool = "<second-org>-large"`, and an introduction token, as in step 9 of the install.
-2. Copy [`autoscaler/policies/standard.hcl`](../factory/reference/autoscaler/policies/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `min` to 0 and `max` to 2. With a minimum of 0, the first Run waits about two minutes for a VM.
+2. Copy [`autoscaler/policies/standard.hcl`](../factory/reference/autoscaler/policies/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `project` to your project, `zone` to the zone of the MIG, `min` to 0 and `max` to 2. With a minimum of 0, the first Run waits about two minutes for a VM.
 3. Let the Autoscaler read the jobs of the new namespace. Add this block to the Autoscaler's policy file, [`nomad/autoscaler-policy.hcl`](../factory/reference/nomad/autoscaler-policy.hcl):
 
    ```hcl
