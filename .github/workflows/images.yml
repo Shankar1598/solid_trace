@@ -1,0 +1,126 @@
+name: Build release images
+
+# bin/release publish starts this run on main right after it pushes the release
+# commit, so the images build while the Tests run. The images get only the tag
+# sha-<commit>, then the scan reads them. release.yml adds the release's tag to
+# the same images after the Tests, this run and bin/release-check pass.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release tag that the images report, such as v0.2.0
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        app: [console, event_store, dispatcher]
+        platform:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.platform.runner }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Name the image
+        id: name
+        # ghcr.io needs a lowercase owner.
+        run: |
+          owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/$owner/solid-trace-$(echo '${{ matrix.app }}' | tr _ -)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.app == 'dispatcher' && '.' || matrix.app }}
+          file: ${{ matrix.app == 'dispatcher' && 'factory/Dockerfile' || format('{0}/Dockerfile', matrix.app) }}
+          platforms: linux/${{ matrix.platform.arch }}
+          build-args: |
+            SOLIDTRACE_VERSION=${{ env.VERSION }}
+          outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          # Links the package to this repository on GitHub.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.app }}-${{ matrix.platform.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}-${{ matrix.platform.arch }}
+
+      - name: Record the digest
+        run: |
+          mkdir -p digests
+          echo '${{ steps.build.outputs.digest }}' > 'digests/${{ matrix.platform.arch }}'
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.app }}-${{ matrix.platform.arch }}
+          path: digests/*
+          retention-days: 1
+
+  join:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        app: [console, event_store, dispatcher]
+    steps:
+      - name: Download the digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digest-${{ matrix.app }}-*
+          merge-multiple: true
+          path: digests
+
+      - name: Name the image
+        id: name
+        run: |
+          owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/$owner/solid-trace-$(echo '${{ matrix.app }}' | tr _ -)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag both architectures as one image of the commit
+        run: |
+          image='${{ steps.name.outputs.image }}'
+          docker buildx imagetools create --tag "$image:sha-$GITHUB_SHA" \
+            $(for f in digests/*; do echo "$image@$(cat "$f")"; done)
+          docker buildx imagetools inspect "$image:sha-$GITHUB_SHA"
+
+  scan:
+    needs: join
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/scan-images.yml
+    with:
+      version: sha-${{ github.sha }}

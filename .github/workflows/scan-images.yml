@@ -4,10 +4,13 @@ name: Scan images
 on:
   schedule:
     - cron: "17 4 * * 1"
-  workflow_run:
-    workflows: [Release images and the agent CLI]
-    types: [completed]
   workflow_dispatch:
+  # images.yml calls it with the tag sha-<commit> of the images that it built.
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -17,7 +20,6 @@ env:
 
 jobs:
   images:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     outputs:
       list: ${{ steps.list.outputs.list }}
@@ -27,9 +29,14 @@ jobs:
 
       - name: List the images
         id: list
+        # Each image keeps the category of its latest tag, so the alerts of a
+        # release's scan and of the weekly scan are one list.
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           list=$(grep -ohE 'image: *[^ ]+' deploy/docker-compose.yml factory/reference/docker-compose.yml |
-            awk '{print $2}' | sed -E 's/\$\{SOLIDTRACE_VERSION:-[a-z]+\}/latest/' | jq -Rnc '[inputs]')
+            awk '{print $2}' | jq -Rnc --arg v "${VERSION:-latest}" \
+              '[inputs | {ref: sub("\\$\\{SOLIDTRACE_VERSION:-[a-z]+\\}"; $v), category: sub("\\$\\{SOLIDTRACE_VERSION:-[a-z]+\\}"; "latest")}]')
           echo "list=$list" >> "$GITHUB_OUTPUT"
 
   scan:
@@ -50,7 +57,7 @@ jobs:
         run: |
           trivy() { docker run --rm -v "$PWD:/work" -w /work "$TRIVY_IMAGE" "$@"; }
           trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-            --ignorefile .trivyignore.yaml --format json --output trivy.json '${{ matrix.image }}'
+            --ignorefile .trivyignore.yaml --format json --output trivy.json '${{ matrix.image.ref }}'
           trivy convert --format sarif --output trivy.sarif trivy.json
           trivy convert --format table trivy.json
 
@@ -58,4 +65,4 @@ jobs:
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy.sarif
-          category: ${{ matrix.image }}
+          category: ${{ matrix.image.category }}

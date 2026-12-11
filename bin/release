@@ -10,10 +10,13 @@ commits since the last tag, the changed migrations and config, and the open secu
 It commits nothing.
 
 publish refuses while the notes have a TODO(release) marker. Then it commits the notes and the
-version on main, pushes main, waits for the Tests run of the commit, runs bin/release-check,
-tags, pushes the tag, creates the GitHub release with the notes (without the Release record),
-waits for the release's image build and Scan images, adds those runs to the Release record,
-and commits and pushes that. Each step reads what exists (the commit, the tag, the release,
+version on main, pushes main, and starts "Build release images" (images.yml) on the commit, so
+the images build and their scan runs while the Tests run. The images get only the tag
+sha-<commit>. When both runs pass, it runs bin/release-check, which refuses an open scan
+finding that the Release record does not name. Then it tags, pushes the tag, and creates the
+GitHub release with the notes (without the Release record). The release's run (release.yml)
+adds the release's tag to the same images and uploads the CLI's and the factory's files.
+publish waits for it, adds the runs to the Release record, and commits and pushes that. Each step reads what exists (the commit, the tag, the release,
 the runs), so after a stop (a red job, a new finding to name, a push that is not a
 fast-forward) fix the cause and run publish again: it continues from where it stopped.
 """
@@ -120,6 +123,14 @@ def wait_run(workflow, sha=None, event=None, after=None):
     sys.exit(f"{workflow}: no completed run after {WAIT_LIMIT // 60} minutes. Run publish again to wait more.")
 
 
+def start_images(tag, sha):
+    """Start the image build of the commit on main, unless a run of the commit exists."""
+    if gh_json("run", "list", "--workflow", "images.yml", "--commit", sha, "--json", "databaseId"):
+        return
+    gh("workflow", "run", "images.yml", "--ref", "main", "-f", f"version={tag}")
+    print(f"started images.yml for {sha[:12]}", flush=True)
+
+
 def push_main():
     git("fetch", "-q", "origin", "main")
     if git("rev-parse", "HEAD") == git("rev-parse", "origin/main"):
@@ -158,8 +169,14 @@ def publish(tag):
             commit(sorted(dirty), f"Add {tag}'s notes and Release record, and set the plugin's version")
         push_main()
     sha = tagged or git("rev-parse", "HEAD")
+    if not tagged:
+        start_images(tag, sha)
 
     tests = wait_run("tests.yml", sha=sha)
+    images = wait_run("images.yml", sha=sha, event="workflow_dispatch")
+    repo = gh_json("repo", "view", "--json", "nameWithOwner")["nameWithOwner"]
+    new = [a for a in gh_json("api", f"repos/{repo}/code-scanning/alerts?state=open", "--paginate")
+           if a["created_at"] >= images["createdAt"]]
     record, failures = rc.check(tag, sha)
     if failures:
         sys.exit("Not ready to tag:\n" + "\n".join(f"- {f}" for f in failures))
@@ -175,30 +192,23 @@ def publish(tag):
             gh("release", "create", tag, "--title", tag, "--notes-file", f.name, "--verify-tag")
         print(f"created the GitHub release {tag}", flush=True)
 
-    images = wait_run("release.yml", sha=sha, event="release")
-    scan = wait_run("scan-images.yml", event="workflow_run", after=images["createdAt"])
-    repo = gh_json("repo", "view", "--json", "nameWithOwner")["nameWithOwner"]
-    new = [a for a in gh_json("api", f"repos/{repo}/code-scanning/alerts?state=open", "--paginate")
-           if a["created_at"] >= images["createdAt"]]
+    release = wait_run("release.yml", sha=sha, event="release")
     assets = [a["name"] for a in gh_json("release", "view", tag, "--json", "assets")["assets"]]
 
     text = notes.read_text()
-    if images["url"] not in text:
-        found = ("new findings: " + ", ".join(f"alert {a['number']} ({a['rule']['id']}, {a['most_recent_instance']['location']['path']})"
-                                              for a in new)) if new else "no new finding"
+    if release["url"] not in text:
+        found = ("new findings, each named above: " + ", ".join(
+            f"alert {a['number']} ({a['rule']['id']}, {a['most_recent_instance']['location']['path']})" for a in new)
+                 ) if new else "no new finding"
         lines = (record if tests["url"] not in text else []) + [
-            f"- Images: the release run ({images['url']}) passed, {images['createdAt']} to {images['updatedAt']}. "
+            f"- Images: built and scanned as sha-{sha[:12]} by {images['url']}, {images['createdAt']} to "
+            f"{images['updatedAt']}, with {found}. They got the tag {tag} after the tests and the scan passed.",
+            f"- Release files: {release['url']} passed, {release['createdAt']} to {release['updatedAt']}. "
             f"The release has {len(assets)} files: {', '.join(assets)}.",
-            f"- Security findings after the images: Scan images ({scan['url']}) passed, "
-            f"{scan['createdAt']} to {scan['updatedAt']}, with {found}.",
         ]
         notes.write_text(text.rstrip() + "\n" + "\n".join(lines) + "\n")
-        commit([str(notes.relative_to(ROOT))], f"Add {tag}'s tests, image build and image scan to its Release record")
+        commit([str(notes.relative_to(ROOT))], f"Add {tag}'s tests, image build and release files to its Release record")
     push_main()
-
-    if new:
-        sys.exit(f"Released {tag}, but Scan images found {len(new)} new findings: write the decision on each "
-                 f"in {notes.relative_to(ROOT)}'s Release record, then commit and push it.")
     print(f"Released {tag}. Give the user: bin/upgrade {tag}")
 
 

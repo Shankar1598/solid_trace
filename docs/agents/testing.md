@@ -54,7 +54,7 @@ To run all three suites on a dev box, run them in this order:
      factory/image/test-release-files
      ```
 
-     A test release proves the release job's factory parts: run the workflow "Release images and the agent CLI" by hand (`workflow_dispatch`) for the tag of a draft or pre-release, with "images" set. Its `build` job pushes the Dispatcher's image for amd64 and arm64 (`solid-trace-dispatcher`), and its `factory` job adds `factory-bin-linux-amd64.tar.gz`, `factory-image-recipe.tar.gz` and `factory-SHA256SUMS` to the release.
+     A test release proves the release job's factory parts: run the workflow "Build release images" by hand (`workflow_dispatch`) on the tag of a draft or pre-release (`gh workflow run images.yml --ref <tag> -f version=<tag>`). It pushes the images for amd64 and arm64 with the tag `sha-<commit>` only, and scans them. Then run "Release images and the agent CLI" for the tag. Its `promote` job adds the tag to those images (`solid-trace-dispatcher` too), and its `factory` job adds `factory-bin-linux-amd64.tar.gz`, `factory-image-recipe.tar.gz` and `factory-SHA256SUMS` to the release.
 
      The Harness contract checks (Seam 4, `factory/internal/harnesscontract`) are skipped there. They run the real Claude Code with Haiku, under your own Claude login, and save the streams that they record in `fakeharness/streams/`. Run them only when the pinned Claude Code version (`fakeharness.Version`) changes: change that constant first, then run the checks from `factory/` and commit the new streams. They take about 2 minutes and cost about 2 US cents:
 
