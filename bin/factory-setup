@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# The setup command of a factory Run on this repository (.solidtrace/factory.toml): the Setup
-# steps of docs/development.md, and the dev ClickHouse and MinIO that bin/dev and the Go tests use.
-# The agent VM image has mise, the tools of mise.toml, Docker and the dev images
-# (docs/factory.md, step 6 of "Two Organizations on one server VM").
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

@@ -22,8 +22,7 @@ services:
     restart: unless-stopped
 
   # Only for the Prometheus policies (autoscaler/prometheus/): start it with
-  # docker compose --profile prometheus up -d. It keeps one day of data, and answers on the host
-  # only (127.0.0.1:9090).
+  # docker compose --profile prometheus up -d.
   prometheus:
     image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     profiles: [prometheus]
