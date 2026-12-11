@@ -137,7 +137,12 @@ func (h *AgentHandler) changeableArtifact(c *fiber.Ctx, token auth.Token) (stora
 
 func canChangeArtifact(token auth.Token, file storage.Artifact) bool {
 	if limitedToARun(token) {
-		return limitHas(token.AgentSessionIDs, file.AgentSessionID)
+		if !limitHas(token.AgentSessionIDs, file.AgentSessionID) {
+			return false
+		}
+		if token.Child {
+			return true
+		}
 	}
 	return token.UserID == file.UploadedByUserID || token.Admin
 }

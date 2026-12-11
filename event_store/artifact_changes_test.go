@@ -57,8 +57,16 @@ func TestArtifactChangesOverTheAgentAPI(t *testing.T) {
 	o.rows.insert("INSERT INTO organizations_users (organization_id, user_id, role, created_at, updated_at) VALUES (?, ?, 1, ?, ?)",
 		o.organization, admin, railsTime(o.rows.now), railsTime(o.rows.now))
 	adminSecret, _ := o.rows.apiToken(apiTokenRow{user: admin, organization: o.organization, scopes: write})
-	runOfTheSession, _ := o.rows.apiToken(apiTokenRow{user: o.otherUser, organization: o.organization, scopes: write, sessionIDs: []string{laptopSession}})
-	runOfAnotherSession, _ := o.rows.apiToken(apiTokenRow{user: o.user, organization: o.organization, scopes: write, sessionIDs: []string{runSession}})
+	runToken := func(user int64, session string) string {
+		_, dispatcher := o.rows.apiToken(apiTokenRow{user: user, organization: o.organization, scopes: []string{"tokens:create"}})
+		secret, _ := o.rows.apiToken(apiTokenRow{user: user, organization: o.organization, scopes: write,
+			sessionIDs: []string{session}, parent: dispatcher})
+		return secret
+	}
+	runOfTheSession := runToken(o.otherUser, laptopSession)
+	runOfAnotherSession := runToken(o.user, runSession)
+	ownTokenLimitedToTheSession, _ := o.rows.apiToken(apiTokenRow{user: o.otherUser, organization: o.organization, scopes: write,
+		sessionIDs: []string{laptopSession}})
 	upload := func(caption string, data []byte) string {
 		t.Helper()
 		answer := uploadArtifact(t, env, o.secret, laptopSession, caption, data, nil)
@@ -96,9 +104,10 @@ func TestArtifactChangesOverTheAgentAPI(t *testing.T) {
 		}
 	})
 
-	t.Run("another member, and a token of another Run of the uploader, are refused with 403", func(t *testing.T) {
+	t.Run("another member, also with an own token limited to the Artifact's Agent session, and a token of another Run of the uploader, are refused with 403", func(t *testing.T) {
 		id := upload("Kept", artifactOf(pngBytes, 520))
-		for name, secret := range map[string]string{"another member": o.otherSecret, "another Run": runOfAnotherSession} {
+		for name, secret := range map[string]string{"another member": o.otherSecret, "another Run": runOfAnotherSession,
+			"another member's own token limited to the session": ownTokenLimitedToTheSession} {
 			for _, method := range []string{"PATCH", "DELETE"} {
 				answer := callArtifact(t, env.App, method, agentArtifactPath(id, "Changed"), secret, nil)
 				if answer.status != 403 || !strings.Contains(answer.raw, "Only the person who uploaded") {
