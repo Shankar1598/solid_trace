@@ -86,7 +86,7 @@ func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 	return disk, s.commit(tx)
 }
 
-func moveDataDisk(tx *sql.Tx, from, to string) error {
+func moveDataDisk(tx *sql.Tx, from, to string, at time.Time) error {
 	if _, err := tx.Exec(`UPDATE disks SET vm = ? WHERE vm = ?`, to, from); err != nil {
 		return err
 	}
@@ -94,10 +94,10 @@ func moveDataDisk(tx *sql.Tx, from, to string) error {
 		WHERE name = ?`, to, to); err != nil {
 		return err
 	}
-	return recordDiskWait(tx, from)
+	return recordDiskWait(tx, from, at)
 }
 
-func recordDiskWait(tx *sql.Tx, old string) error {
+func recordDiskWait(tx *sql.Tx, old string, at time.Time) error {
 	var disk, deleteError string
 	var deleted bool
 	err := tx.QueryRow(`SELECT data_disk, deleted_at IS NOT NULL, delete_error FROM vms WHERE name = ?`, old).
@@ -118,9 +118,16 @@ func recordDiskWait(tx *sql.Tx, old string) error {
 			why += ": its delete failed, and the Dispatcher tries it again each minute: " + deleteError
 		}
 	}
-	_, err = tx.Exec(`UPDATE vms SET create_error = ? WHERE data_disk = ? AND name != ? AND created_at IS NULL
-		AND deleted_at IS NULL AND run_id = (SELECT run_id FROM vms WHERE name = ?)`, why, disk, old, old)
-	return err
+	if _, err := tx.Exec(`UPDATE vms SET create_error = ? WHERE data_disk = ? AND name != ? AND created_at IS NULL
+		AND deleted_at IS NULL AND run_id = (SELECT run_id FROM vms WHERE name = ?)`, why, disk, old, old); err != nil {
+		return err
+	}
+	var current string
+	if err := tx.QueryRow(`SELECT r.vm FROM runs r JOIN vms v ON v.run_id = r.id WHERE v.name = ?`, old).
+		Scan(&current); err != nil {
+		return err
+	}
+	return setVMWaitReason(tx, current, at)
 }
 
 func recordDiskAttach(tx *sql.Tx, vm string, at time.Time) error {

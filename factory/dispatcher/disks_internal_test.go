@@ -428,18 +428,30 @@ func TestAReplacementVMShowsWhyItsCreateWaits(t *testing.T) {
 	if got := createError(); got != wait {
 		t.Errorf("the create error of env-r1-2 is %q, want %q", got, wait)
 	}
+	if ok, err := s.addExecution("r1", "e3", at.Add(DefaultEnvironmentReturnWait)); !ok || err != nil {
+		t.Fatalf("add e3: %v %v", ok, err)
+	}
+	if got := runState(t, s, "r1").Reason; got != vmWaitPrefix+" "+wait {
+		t.Errorf("the reason of r1 is %q, want %q", got, vmWaitPrefix+" "+wait)
+	}
 	deleted := at.Add(time.Hour)
 	if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "r1", vm: "env-r1", replaced: true},
 		errors.New("exit status 1: the zone is busy"), deleted); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := createError(), wait+": its delete failed, and the Dispatcher tries it again each minute: "+
-		"exit status 1: the zone is busy"; got != want {
-		t.Errorf("after a failed delete of env-r1, the create error of env-r1-2 is %q, want %q", got, want)
+	failed := wait + ": its delete failed, and the Dispatcher tries it again each minute: exit status 1: the zone is busy"
+	if got := createError(); got != failed {
+		t.Errorf("after a failed delete of env-r1, the create error of env-r1-2 is %q, want %q", got, failed)
+	}
+	if got := runState(t, s, "r1").Reason; got != vmWaitPrefix+" "+failed {
+		t.Errorf("after a failed delete of env-r1, the reason of r1 is %q, want %q", got, vmWaitPrefix+" "+failed)
 	}
 	if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "r1", vm: "env-r1", replaced: true}, nil,
 		deleted); err != nil {
 		t.Fatal(err)
+	}
+	if got := runState(t, s, "r1").Reason; got != reasonWaitingForVM {
+		t.Errorf("after the delete of env-r1, the reason of r1 is %q, want %q", got, reasonWaitingForVM)
 	}
 	vms, err := s.runVMs()
 	if err != nil {

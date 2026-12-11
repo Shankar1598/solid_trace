@@ -286,10 +286,10 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 	case result == nil:
 		err = freeDataDisk(tx, c.vm, at)
 		if err == nil {
-			err = recordDiskWait(tx, c.vm)
+			err = recordDiskWait(tx, c.vm, at)
 		}
 	default:
-		err = recordDiskWait(tx, c.vm)
+		err = recordDiskWait(tx, c.vm, at)
 	}
 	if err != nil {
 		return err
