@@ -84,6 +84,34 @@ func TestTheMetricsCountTheExecutionsOfTaskRunsThatNeedAVMForEachAgentKind(t *te
 	})
 }
 
+func TestAWaitingExecutionStaysInTheCountOfTheKindThatItWasDispatchedTo(t *testing.T) {
+	runner := &noVMRunner{}
+	env := environmentEnv(t, factorytest.WithRunner(runner), func(e *factorytest.Env) {
+		e.Config.DefaultMachineKind = "standard"
+	})
+	ana := developer(env, "Ana")
+	var run dispatcherapi.Run
+	ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"}).JSON(t, &run)
+	runExecution(t, ana, run.ID)
+	want := map[string]string{
+		`{machine_kind="large",placed="false"}`:    "0",
+		`{machine_kind="large",placed="true"}`:     "0",
+		`{machine_kind="standard",placed="false"}`: "1",
+		`{machine_kind="standard",placed="true"}`:  "0",
+	}
+	waitFor(t, "the waiting Execution in the standard count", func() bool {
+		return equalSeries(executionMetrics(t, env), want)
+	})
+
+	env.Config.DefaultMachineKind = "large"
+	env.Restart()
+
+	if got := executionMetrics(t, env); !equalSeries(got, want) {
+		t.Errorf("after the default kind changed to large, the metrics are %v, want %v: the Execution's job "+
+			"still waits in the standard pool", got, want)
+	}
+}
+
 func equalSeries(got, want map[string]string) bool {
 	if len(got) != len(want) {
 		return false

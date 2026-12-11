@@ -2,12 +2,18 @@ machine_kind = "solidtrace-large"
 
 setup = "bin/factory-setup"
 
-# The hosts that the default allowlist does not have: the Rust build of event_store/vrl/build,
-# and the browsers of the Playwright flows.
+# The hosts that the default allowlist does not have. The wrapper empties the home before each
+# Execution, so each Run downloads the tools of mise.toml (Go, Ruby with its signature check, and
+# Rust), the Go modules (proxy.golang.org sends them from storage.googleapis.com) and the crates.
+# The Playwright flows download their browsers.
 allowed_hosts = [
+  "dl.google.com",
+  "sh.rustup.rs",
+  "static.rust-lang.org",
+  "tuf-repo-cdn.sigstore.dev",
+  "storage.googleapis.com",
   "static.crates.io",
   "index.crates.io",
-  "static.rust-lang.org",
   "cdn.playwright.dev",
   "playwright.download.prss.microsoft.com",
 ]

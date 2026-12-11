@@ -21,8 +21,9 @@ func (s *store) liveTaskExecutions() ([]executionCount, error) {
 	rows, err := s.db.Query(`SELECT COALESCE(json_extract(e.factory_file, '$.machine_kind'), ''),
 		e.placed_at IS NOT NULL OR e.state = ?, count(*)
 		FROM executions e JOIN runs r ON r.id = e.run_id
-		WHERE e.state != ? AND e.factory_file != '' AND r.kind != ?
-		GROUP BY 1, 2`, dispatcherapi.ExecutionRunning, dispatcherapi.ExecutionEnded, dispatcherapi.RunEnvironment)
+		WHERE e.state != ? AND e.factory_file != '' AND r.kind != ? AND NOT (e.state = ? AND e.after_execution != '')
+		GROUP BY 1, 2`, dispatcherapi.ExecutionRunning, dispatcherapi.ExecutionEnded, dispatcherapi.RunEnvironment,
+		dispatcherapi.ExecutionDispatched)
 	if err != nil {
 		return nil, err
 	}

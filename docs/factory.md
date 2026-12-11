@@ -402,7 +402,7 @@ gcloud compute instance-groups managed create factory-agents-standard \
 The `min` and `max` of the policy file of each kind are the minimum and the maximum number of VMs of that kind. Change them, and restart the Autoscaler (`docker compose restart autoscaler`).
 
 - With the main policy, the minimum must be 1 or more. It reads the memory of the pool's VMs, so a pool with no VM stays at no VM, and its Runs wait for ever. A minimum of 1 also keeps one VM ready, so that the first Run does not wait for a VM to start (about two minutes).
-- For a pool that goes down to no VM when no Run works, use [the Prometheus policy](#the-prometheus-policy) with a minimum of 0. No VM costs money while the pool is idle, and the first Run waits about two minutes for its VM.
+- For a pool that goes down to no VM when no Run works, use [the Prometheus policy](#the-prometheus-policy) with a minimum of 0. No VM costs money while the pool is idle, and the first Run waits about two minutes for its VM, or up to one minute more when the pool changed its size in the last minute (the policy's `cooldown`).
 - Runs over the maximum wait in the queue, and give the warning Log after 10 minutes. If you see the warning often, raise the maximum.
 - Keep the maximum under what your Google Cloud quota allows.
 

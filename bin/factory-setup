@@ -10,6 +10,7 @@ mise trust
 mise install --yes
 eval "$(mise env --shell bash)"
 
+git update-index --skip-worktree .env
 bin/clickhouse-dev
 (cd console && bundle install && bun install --frozen-lockfile && bin/rails db:prepare)
 (cd event_store && go mod download && vrl/build)
