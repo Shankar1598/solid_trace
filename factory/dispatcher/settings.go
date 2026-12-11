@@ -101,8 +101,9 @@ func (d *Dispatcher) saveSettings(w http.ResponseWriter, r *http.Request, p pers
 	}
 	err := d.store.saveSettings(p.organization.id, project.id, project.slug, save, connectionID, routes, p, d.now().UTC())
 	var taken *routeTaken
-	if errors.As(err, &taken) {
-		writeProblem(w, http.StatusConflict, taken.Error())
+	var moved *runsOnAnotherForge
+	if errors.As(err, &taken) || errors.As(err, &moved) {
+		writeProblem(w, http.StatusConflict, err.Error())
 		return
 	}
 	if err != nil {

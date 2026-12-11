@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -74,6 +75,9 @@ func (s *store) saveSettings(organizationID, projectID, slug string, save dispat
 		return err
 	}
 	defer tx.Rollback()
+	if err := checkRunsForge(tx, organizationID, projectID, save.Repository); err != nil {
+		return err
+	}
 	_, err = tx.Exec(`INSERT INTO factory_settings (project_id, organization_id, project_slug, repository, folder,
 		base_branch, connection_id, task_list, orphaned_at, updated_at, updated_by_id, updated_by_name)
 		VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), NULL, ?, ?, ?)
@@ -92,6 +96,38 @@ func (s *store) saveSettings(organizationID, projectID, slug string, save dispat
 		return err
 	}
 	return tx.Commit()
+}
+
+type runsOnAnotherForge struct {
+	host, newHost string
+}
+
+func (e *runsOnAnotherForge) Error() string {
+	return "the Project has Runs on " + e.host + " that are not closed, and each Run keeps its repository: " +
+		"make a new Project for the " + e.newHost + " repository, or move this Project when its Runs are closed"
+}
+
+// A Run keeps its repository but uses the Project's connection, so the
+// Project cannot move to another forge while one of its Runs is not closed.
+func checkRunsForge(tx *sql.Tx, organizationID, projectID, repository string) error {
+	newHost, _, _ := strings.Cut(repository, "/")
+	rows, err := tx.Query(`SELECT DISTINCT repository FROM runs
+		WHERE organization_id = ? AND project_id = ? AND closed_at IS NULL AND repository != ''`,
+		organizationID, projectID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var runRepository string
+		if err := rows.Scan(&runRepository); err != nil {
+			return err
+		}
+		if host, _, _ := strings.Cut(runRepository, "/"); host != newHost {
+			return &runsOnAnotherForge{host, newHost}
+		}
+	}
+	return rows.Err()
 }
 
 func (s *store) followSlug(projectID, slug string) error {
