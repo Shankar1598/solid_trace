@@ -4,14 +4,35 @@ The notes of the changes since v0.30.1. At the next tag, rename this file to `<t
 
 ## Changed
 
-- **Dev environments no longer mount `~/previous`.** A new dev VM always boots from its own boot disk. Before, the next dev environment of the same branch got the newest kept disk read only at `~/previous`. The kept disk is an old boot disk of the same image, with the same root partition UUID. When it was attached at the boot, the kernel could mount it as `/`, read only, and the VM did not join Nomad: the dev environment stayed at "waiting for a VM". Now the files of an ended dev environment stay on its kept disk for 7 days (`DISPATCHER_ENVIRONMENT_DISK_KEEP`). The Run page and `get_run` show the disk and its delete time, and an operator can attach it to a VM by hand to read the files. The Dispatcher deletes it at the end of the keep time, as before.
+- **A dev environment keeps your work on a data disk.** Each person has one data disk for each Project, base branch and machine kind: a persistent disk with the checkout, the home and the Docker data (the database state of the dev stack too). Each dev VM boots from a new boot disk of the agent image, so a new image reaches each dev environment, and mounts the data disk read-write. A stop deletes the VM and keeps the data disk. The next dev environment of the same Project, branch and machine kind gets that disk, and keeps the checkout as you left it: its branch, the changes that you did not commit and the files that git ignores. It does not clone, restore or pull, and its shell says "your checkout, home and Docker data from <run id> are on this VM as you left them". A dev environment on a new data disk (the first one, or a second one at the same time) clones and restores the last save, as before. `--fresh` (MCP `fresh`) starts on a new empty data disk and restores nothing. A new VM that replaces a lost one gets the same data disk, so the database state stays. The Dispatcher deletes a data disk that no VM used for 30 days (`DISPATCHER_ENVIRONMENT_DISK_KEEP`). The Run page and `get_run` show the data disk: its name, the Run that made it, new or reused, and its delete time while it is free. `solidtrace env list` gives its name.
+- **No dev VM gets the boot disk of an earlier VM.** Before, a new dev VM got the boot disk of the last VM of the branch, read only. That disk had the root partition UUID of the new VM's own boot disk, so the kernel could mount it as `/`, and the dev environment stayed at "waiting for a VM". A data disk has no partition table, so the kernel cannot take it as the root.
+- **A VM create that waits does not say that it failed.** When the zone of a used data disk has no Spot capacity, the Run's reason is "waiting for a VM: waiting for Spot capacity in <zone>", and the Dispatcher tries again each minute. The wait for the delete of the old VM that has the data disk, and the wait for the default branch of the Project's repository, read the same. A create that fails shows the command's output, with no "exit status N".
 
 ## Upgrading from v0.30.1
 
-1. Copy the new `factory/reference/environment-vm` to `/etc/solid-trace-factory/environment-vm`. Its create no longer makes a boot disk in a kept disk's zone or attaches a disk.
-2. `DISPATCHER_ENVIRONMENT_CREATE` can keep `{previous_disk}`: the Dispatcher makes it empty. You can remove it from the line.
-3. The server VM's service account needs only `compute.disks.list`, `compute.disks.delete` and `compute.zoneOperations.get` for the kept disks. You can remove the permissions that only the create with a kept disk used: `compute.disks.get`, `compute.disks.create`, `compute.disks.use`, `compute.disks.useReadOnly`, `compute.instances.get`, `compute.instances.attachDisk`, `compute.instanceTemplates.get` and `compute.images.useReadOnly`.
-4. Before the upgrade, stop each dev environment that runs or waits for a VM (`solidtrace env stop`, or `stop_run`). The stop saves the work that is not committed, and the next dev environment of the branch restores it. Reasons: a running dev VM can have a kept disk attached, and a Spot stop and start can boot it with the kept disk as the root; and a VM that the old create put in the group, in a kept disk's zone with no capacity, stays in the group, and the new create takes it as made.
-5. After the upgrade, look in each environment group for an instance that the group lists but Google did not make (Compute Engine has no VM of that name), and delete it from the group. The Dispatcher deletes a kept disk only when no VM has it: a delete that fails is tried again each minute.
+1. Back up the Dispatcher's database (the Docker volume `solid-trace-factory_dispatcher-data` and the encryption key). At its start, the Dispatcher does 2 schema steps:
 
-The Dispatcher's database drops the columns `previous_*` of the table `vms` by itself.
+   - Step 53 drops the columns `previous_*` of `vms`.
+   - Step 54 makes the table `disks` again, for data disks. It keeps no row of the old table: the Dispatcher no longer deletes the old disks of deleted dev VMs (step 6 below).
+
+   A Dispatcher of v0.30.1 refuses the changed database, so a rollback needs the backup.
+
+2. Bake a new agent VM image for the dev pools with the recipe of this release (`factory/image/agent-vm.sh`). It has the boot unit `factory-data-disk.service`, which formats and mounts the data disk before containerd, Docker and Nomad. A VM with a data disk and no unit runs on its boot disk, and nothing stays. The Docker data is on the data disk, so the first start on a new data disk pulls the Docker images again, also the images that the image bake pulled. Later starts on the same disk keep them.
+3. Copy the new `factory/reference/environment-vm` to `/etc/solid-trace-factory/environment-vm`.
+4. In `dispatcher.env`, change the create command to:
+
+   ```bash
+   DISPATCHER_ENVIRONMENT_CREATE=/etc/solid-trace-factory/environment-vm create {vm} {kind} {data_disk}
+   ```
+
+   The Dispatcher refuses to start with a create command that does not name `{data_disk}`: such a command makes VMs with no data disk. The scripts take exactly `create {vm} {kind} {data_disk}`.
+5. Set the stateful policy of each environment group so that the delete of a VM deletes its boot disk, for example in Terraform: `stateful_disk { device_name = "<the boot disk's device name>", delete_rule = "ON_PERMANENT_INSTANCE_DELETION" }`. The data disk is not in the policy: the create gives it to each VM with auto-delete `NEVER`.
+6. Give the server VM's service account the disk permissions of [Environment pools](../factory.md#environment-pools): `compute.disks.create`, `compute.disks.get`, `compute.disks.delete` and `compute.disks.use`, with the condition `resource.name.extract("/disks/{name}").startsWith("data-")`, and `compute.disks.list` and `compute.zoneOperations.get` with no condition.
+7. When no dev environment runs, delete the old disks of the dev VMs, whose names start with `env-`, in the dev pool's project. The Dispatcher no longer knows them. For example:
+
+   ```bash
+   gcloud compute disks list --filter="name ~ ^env-" --format="value(name,zone.basename())" |
+     while read -r name zone; do gcloud compute disks delete "$name" --zone "$zone" --quiet; done
+   ```
+
+8. Change the setup command of each Factory file's `[environment]` so that it restores a database snapshot only when the database has no data. The Docker data now stays on the data disk, so a setup command that always restores the snapshot replaces the person's data at each start.
