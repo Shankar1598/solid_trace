@@ -127,8 +127,8 @@ func TestARepositoryWithNoFactoryFileGetsTheDefaults(t *testing.T) {
 		task.Limits != (dispatcherapi.Limits{IdleSeconds: 30 * 60, TotalSeconds: 8 * 3600}) {
 		t.Errorf("task with no factory file: %+v", task)
 	}
-	if kind := env.Runner.MachineKind(execution); kind != "" {
-		t.Errorf("machine kind %q, want the operator's default", kind)
+	if kind := env.Runner.MachineKind(execution); kind != "standard" {
+		t.Errorf("machine kind %q, want standard, the operator's default, by its name", kind)
 	}
 }
 

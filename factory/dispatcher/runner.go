@@ -196,6 +196,9 @@ func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun,
 	if err != nil {
 		return factoryFile{}, err
 	}
+	if k, ok := d.config.MachineKind(file.MachineKind); ok && file.MachineKind == "" && run.kind != dispatcherapi.RunEnvironment {
+		file.MachineKind = k.Name
+	}
 	encoded, err := encodeFactoryFile(file)
 	if err == nil {
 		err = d.store.setFactoryFile(executionID, encoded)

@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react'
-import { AppWindow, ChevronLeft, ChevronRight, ImageOff, TriangleAlert } from 'lucide-react'
+import { AppWindow, ChevronLeft, ChevronRight, ImageOff } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Markdown } from '@/components/Markdown'
@@ -101,12 +101,12 @@ function ArtifactText({ src, className }: { src: string; className?: string }) {
   )
 }
 
-function ArtifactDeletedNotice({ createdAt, deletedAt }: { createdAt: string; deletedAt: string }) {
+function ArtifactDeletedNotice({ createdAt, deletedAt, deletedBy }: { createdAt: string; deletedAt: string; deletedBy: string | null }) {
   return (
     <Card className="border-dashed" data-notice="artifact-deleted">
       <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
         <ImageOff className="h-4 w-4 shrink-0" aria-hidden />
-        {artifactDeletedText(createdAt, deletedAt)}
+        {artifactDeletedText(createdAt, deletedAt, deletedBy)}
       </CardContent>
     </Card>
   )
@@ -128,32 +128,24 @@ function ArtifactHttpsNotice() {
   )
 }
 
-function ArtifactPage({ src, title, fit }: { src: string; title: string; fit: { box: string; frame: string } }) {
-  return (
-    <div className={cn('flex w-full flex-col gap-1', fit.box)}>
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-notice="artifact-runs-script">
-        <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        This page runs the agent's script. Do not type a password in it.
-      </p>
-      <iframe src={src} sandbox="allow-scripts" referrerPolicy="no-referrer" title={title} className={cn('w-full border bg-white', fit.frame)} data-artifact="html" />
-    </div>
-  )
+function ArtifactPage({ src, title, className }: { src: string; title: string; className: string }) {
+  return <iframe src={src} sandbox="allow-scripts" referrerPolicy="no-referrer" title={title} className={cn('w-full bg-white', className)} data-artifact="html" />
 }
 
 const FIT = {
-  popup: { video: 'max-h-full', html: { box: 'h-full', frame: 'min-h-0 flex-1' }, text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
-  page: { video: 'max-h-[75vh]', html: { box: '', frame: 'h-[80vh]' }, text: 'max-w-none', image: 'max-h-[75vh]' },
+  popup: { video: 'max-h-full', html: 'h-full border', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
+  page: { video: 'max-h-full', html: 'h-full', text: 'max-w-none', image: 'max-h-full' },
 } as const
 
 export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof FIT }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
-  const src = artifactBytesPath(slug, file.id)
+  const src = artifactBytesPath(slug, file.id, file.changed_at)
   const shown = artifactKind(file)
   switch (shown.kind) {
-    case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} />
+    case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} deletedBy={file.deleted_by} />
     case 'video': return <ArtifactPlayer src={src} title={artifactTitle(file)} chapters={file.chapters} className={FIT[fit].video} />
     case 'html': return window.isSecureContext
-      ? <ArtifactPage src={src} title={artifactTitle(file)} fit={FIT[fit].html} />
+      ? <ArtifactPage src={src} title={artifactTitle(file)} className={FIT[fit].html} />
       : <ArtifactHttpsNotice />
     case 'text': return <ArtifactText src={src} className={FIT[fit].text} />
     case 'image': return <img src={src} alt={artifactTitle(file)} className={cn('max-w-full border object-contain', FIT[fit].image)} data-artifact="image" />

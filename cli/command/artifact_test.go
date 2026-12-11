@@ -295,8 +295,8 @@ func TestArtifactWithNoAddOrNoFileExits2BeforeItUploads(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"artifact"}, "solidtrace artifact: give add FILE... [--caption TEXT] [--session ID]\n"},
-		{[]string{"artifact", "list"}, "solidtrace artifact: give add FILE... [--caption TEXT] [--session ID]\n"},
+		{[]string{"artifact"}, "solidtrace artifact: give add FILE... [--caption TEXT] [--session ID], update ID|LINK [FILE] [--caption TEXT], or delete ID|LINK...\n"},
+		{[]string{"artifact", "list"}, "solidtrace artifact: give add FILE... [--caption TEXT] [--session ID], update ID|LINK [FILE] [--caption TEXT], or delete ID|LINK...\n"},
 		{[]string{"artifact", "add"}, "solidtrace artifact add: give one FILE or more\n"},
 		{[]string{"artifact", "add", "--caption", "A page"}, "solidtrace artifact add: give one FILE or more\n"},
 	} {

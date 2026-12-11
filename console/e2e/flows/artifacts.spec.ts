@@ -124,6 +124,8 @@ test('a member opens Artifacts after sign-in, plays the video at 0.5x, and finds
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Screenshot: Cart page')
   const img = page.locator('img[data-artifact="image"]')
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0)
+  await expect(page.locator('[data-section="artifact-facts"]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Details' }).click()
   await expect(page.locator('[data-section="artifact-facts"]')).toContainText('Admin User')
   await shot(page, 'artifact-image-page')
 
@@ -174,7 +176,7 @@ test('a member opens Artifacts after sign-in, plays the video at 0.5x, and finds
     expect(headers).toMatch(/^x-content-type-options: nosniff$/mi)
     expect(headers).toMatch(/^content-security-policy: sandbox$/mi)
     expect(headers).toMatch(/^content-disposition: inline$/mi)
-    expect(cacheControl(headers)).toEqual(['immutable', 'max-age=31536000', 'private'])
+    expect(cacheControl(headers)).toEqual(['max-age=0', 'must-revalidate', 'private'])
   }
   expect(videoHeaders).toMatch(new RegExp(`^content-range: bytes 100-199/${webm.length}$`, 'mi'))
   expect(etag).toBe(`"${createHash('sha256').update(png).digest('hex')}"`)

@@ -193,6 +193,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("PUT "+dispatcherapi.Path+"/projects/{project}/memory/{name}", d.person(d.updateMemory))
 	mux.HandleFunc("DELETE "+dispatcherapi.Path+"/projects/{project}/memory/{name}", d.person(d.deleteMemory))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/status", d.status)
+	mux.HandleFunc("GET /metrics", d.metrics)
 	if d.runner != nil {
 		d.identity = &identityCheck{jwksURL: d.runner.JWKSURL(), http: options.HTTP, now: options.Now}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/task", d.wrapper(d.task))

@@ -645,7 +645,7 @@ solidtrace task list [--json] [--session ID]
 		},
 		{
 			name:     "artifact",
-			synopsis: "artifact add FILE...  Upload Artifacts that prove a PR",
+			synopsis: "artifact add|update|delete  Upload, change or delete Artifacts that prove a PR",
 			run:      artifact,
 			help: `solidtrace artifact add FILE... [--caption TEXT] [--session ID]
     Upload each FILE that proves a PR as an Artifact of the Agent
@@ -664,6 +664,19 @@ solidtrace task list [--json] [--session ID]
     Members of the Organization open the link after they sign in. The
     same FILE again gives the same link. A FILE that fails prints its
     error, and the next FILE uploads. Exit 1 when a FILE failed.
+solidtrace artifact update ID|LINK [FILE] [--caption TEXT]
+    Change an Artifact: replace its file with FILE (of a type above),
+    change its caption to TEXT (--caption "" removes it), or both. ID|LINK
+    is the Artifact's id or the link that artifact add prints. The id and
+    the link stay the same, so a link in a PR body shows the new file. It
+    prints the line of artifact add. The person who uploaded the
+    Artifact, a token of the Run of its Agent session and the Admins of
+    the Organization can change it.
+solidtrace artifact delete ID|LINK...
+    Delete each Artifact, by the same rule as update. Its page in Console
+    says when it was deleted and by whom. It prints the link of each and
+    "deleted". A delete of a deleted Artifact changes nothing. Exit 1
+    when a delete failed.
 `,
 		},
 		{

@@ -12,7 +12,10 @@ module McpTools
       them), review_record (id, pr and round of its Review record; null when it has none, or when review_records_known is false), newest_at (the time of its
       newest upload), link (its Agent session page) and files. Each file has id, caption, content_type (image/png,
       image/jpeg, image/webp, image/gif, video/mp4, video/webm, text/html or text/markdown), byte_size, uploaded_by, created_at (the
-      upload time), deleted_at (the time Artifact Retention deleted it; null when it is not deleted), chapters (the chapter markers of an
+      upload time), changed_at (the time of the last change of its caption or file; null when none), changed_by (the person who made
+      the last change, or whose Run did; null when none), deleted_at (the time Artifact
+      Retention or a person deleted it; null when it is not deleted), deleted_by (the person who deleted it; null when Artifact Retention
+      deleted it), chapters (the chapter markers of an
       MP4 video: start_ms and title of each, in order; null when it has none) and link (its page).
       more is true when the limit left some Agent sessions out, and then next_before is the before that gives the next ones
       (null on the last page). review_records_known is false when EventStore cannot give the Review records. event_store says whether EventStore gave the facts of the

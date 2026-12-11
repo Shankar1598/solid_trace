@@ -26,7 +26,7 @@ export function ArtifactThumb({ file, className }: { file: Artifact; className?:
           <span className="font-mono text-xs">{bytesText(file.byte_size)}</span>
         </span>
       )
-    case 'image': return <img src={artifactBytesPath(slug, file.id)} alt="" loading="lazy" className={cn('bg-muted object-cover', className)} />
+    case 'image': return <img src={artifactBytesPath(slug, file.id, file.changed_at)} alt="" loading="lazy" className={cn('bg-muted object-cover', className)} />
   }
 }
 
