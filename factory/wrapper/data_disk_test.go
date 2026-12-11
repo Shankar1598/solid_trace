@@ -155,6 +155,39 @@ func TestTheFilesThatThePersonKeepsInFactoryMemoryStayInTheKeptHome(t *testing.T
 	}
 }
 
+func TestTheEndOfADevEnvironmentStopsTheDevStacksContainersWithTimeToWriteTheirData(t *testing.T) {
+	for name, end := range map[string]func(*testing.T, *factorytest.Env, *factorytest.Person, string){
+		"a stop": func(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id string) {
+			stopAndFreeDisk(t, env, ana, id)
+			step := awaitEvent(t, env, id, "execution_ended")["execution.container_step"]
+			if want := "stopped 1 containers (SIGTERM, then SIGKILL after 5s)"; step != want {
+				t.Errorf("the end event's container step is %v, want %q", step, want)
+			}
+		},
+		"a preemption": func(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id string) {
+			env.Runner.Preempt(getRun(t, ana, id).Executions[0].ID)
+			awaitEvent(t, env, id, "preemption")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, ana := dataDiskEnv(t, "")
+			id, terminal := startEnvironment(t, env, ana)
+			typeLine(t, env, terminal, `docker run -d redis:8 >/dev/null && echo done-$((1+1))`, "done-2")
+			running := env.Runner.Docker.Running()
+
+			end(t, env, ana, id)
+
+			if killed := env.Runner.Docker.Killed(); len(killed) != 0 {
+				t.Errorf("the end sent docker kill (SIGKILL) to the dev stack's containers %v", killed)
+			}
+			stopped := env.Runner.Docker.Stopped()
+			if len(running) != 1 || len(stopped) != 1 || stopped[running[0]] != "5" {
+				t.Errorf("the end stopped %v, want docker stop --time 5 of the container %v", stopped, running)
+			}
+		})
+	}
+}
+
 func TestAPreemptionSavesAKeptCheckoutOfAnEarlierRunWithNoPushOfTheRunsBranch(t *testing.T) {
 	env, ana := dataDiskEnv(t, "")
 	first, terminal := startEnvironment(t, env, ana)

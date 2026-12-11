@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,6 +30,13 @@ import (
 const endWait = 5 * time.Second
 
 const dockerWait = 3 * time.Second
+
+// stopGrace is the time that the end of a dev environment gives each
+// container of the dev stack after SIGTERM, before SIGKILL: a store that
+// writes its data at its stop, such as Redis, keeps it on the data disk.
+// The container step, with its dockerWait, fits in the halt of a
+// preemption (haltLimit).
+const stopGrace = 5 * time.Second
 
 const emptyWait = 5 * time.Second
 
@@ -391,9 +399,10 @@ func (e *execution) killAll() {
 }
 
 // stopContainers is the end's container step: docker kill each running
-// container, best effort, within dockerWait. Containers run outside the
-// Execution's cgroup, in Docker's own. With no docker program, the step
-// is skipped.
+// container, best effort, within dockerWait. The end of a dev environment
+// stops each with docker stop, in stopGrace more. Containers run outside
+// the Execution's cgroup, in Docker's own. With no docker program, the
+// step is skipped.
 func (e *execution) stopContainers() {
 	step := e.containers()
 	fmt.Fprintf(e.log, "wrapper: the end's container step: %s\n", step)
@@ -410,7 +419,13 @@ func (e *execution) containers() string {
 	if err != nil {
 		return "skipped: no Docker (" + e.cfg.docker + ") on the machine"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), dockerWait)
+	wait, end, done := dockerWait, []string{"kill"}, "killed %d containers"
+	if e.environment() {
+		wait += stopGrace
+		end = []string{"stop", "--time", strconv.Itoa(int(stopGrace / time.Second))}
+		done = "stopped %d containers (SIGTERM, then SIGKILL after " + stopGrace.String() + ")"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	run := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, docker, args...)
@@ -419,7 +434,7 @@ func (e *execution) containers() string {
 		cmd.Stdout, cmd.Stderr = &out, &out
 		err := cmd.Run()
 		if ctx.Err() != nil {
-			err = fmt.Errorf("no answer in %s", dockerWait)
+			err = fmt.Errorf("no answer in %s", wait)
 		}
 		return out.String(), err
 	}
@@ -431,10 +446,10 @@ func (e *execution) containers() string {
 	if len(ids) == 0 {
 		return "no container ran"
 	}
-	if out, err := run(append([]string{"kill"}, ids...)...); err != nil {
-		return fmt.Sprintf("failed: docker kill: %v: %s", err, lastLines(out, 5))
+	if out, err := run(append(end, ids...)...); err != nil {
+		return fmt.Sprintf("failed: docker %s: %v: %s", end[0], err, lastLines(out, 5))
 	}
-	return fmt.Sprintf("killed %d containers", len(ids))
+	return fmt.Sprintf(done, len(ids))
 }
 
 func (e *execution) work(ctx context.Context, environ []string) dispatcherapi.ExecutionEnd {

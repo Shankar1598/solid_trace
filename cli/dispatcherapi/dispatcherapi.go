@@ -1097,7 +1097,8 @@ type ExecutionEnd struct {
 	BackgroundTasksKilled int `json:"background_tasks_killed,omitempty"`
 	// ContainerStep is what the end's container step did: "skipped" with
 	// the cause (no Docker program on the machine), "no container ran",
-	// "killed N containers", or "failed" with the cause.
+	// "killed N containers" (a task Run), "stopped N containers ..." (a dev
+	// environment: docker stop), or "failed" with the cause.
 	ContainerStep string `json:"container_step,omitempty"`
 	// Preemption is what the preemption handler saved, for EndPreempted
 	// and EndMachineStopped.
