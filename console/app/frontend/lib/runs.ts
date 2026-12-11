@@ -202,7 +202,20 @@ export function eventDetailText(kind: string, detail: string): string {
 
 export function dataDiskStateText(disk: Pick<RunDataDisk, 'deletes_at' | 'deleted_at'>, time: (at: string) => string): string {
   if (disk.deleted_at) return `deleted ${time(disk.deleted_at)}`
-  return disk.deletes_at ? `free: deleted ${time(disk.deletes_at)}` : 'a VM has it'
+  return disk.deletes_at ? `free until ${time(disk.deletes_at)}, then deleted` : 'a VM has it'
+}
+
+export type DataDiskView =
+  | { kind: 'error'; error: string }
+  | { kind: 'none' }
+  | { kind: 'disk'; disk: RunDataDisk; holdsData: boolean }
+
+// holdsData: the disk is not deleted, so the checkout, the home and the
+// Docker data are on it.
+export function dataDiskView(answer: { disk: RunDataDisk | null; error: string | null }): DataDiskView {
+  if (answer.error) return { kind: 'error', error: answer.error }
+  if (!answer.disk) return { kind: 'none' }
+  return { kind: 'disk', disk: answer.disk, holdsData: !answer.disk.deleted_at }
 }
 
 export function checkText(check: Pick<RunCheck, 'passed' | 'exit_status'>): string {

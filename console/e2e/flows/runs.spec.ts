@@ -487,7 +487,7 @@ test('the next dev environment of a branch gets the data disk of the last one an
     await expect(async () => {
       await memberPage.goto(`/${ORG}/runs/${id}`)
       await expect(memberPage.locator('[data-section="events"] [data-event="execution_ended"]')).toHaveCount(1, { timeout: 1_000 })
-      await expect(dataDisk.locator('[data-data-disk-state]')).toContainText('free: deleted', { timeout: 1_000 })
+      await expect(dataDisk.locator('[data-data-disk-state]')).toContainText('free until', { timeout: 1_000 })
     }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
   }
   const showsDisk = async (id: string, name: string, origin: string) => {
@@ -495,6 +495,7 @@ test('the next dev environment of a branch gets the data disk of the last one an
     await expect(dataDisk.locator(`[data-data-disk="${name}"]`)).toBeVisible()
     await expect(dataDisk.locator('[data-data-disk-origin]')).toContainText(origin)
     await expect(dataDisk.locator('[data-data-disk-state]')).toHaveText('a VM has it')
+    await expect(dataDisk.locator('[data-data-disk-holds]')).toContainText('The checkout, the home and the Docker data stay on it.')
   }
 
   try {

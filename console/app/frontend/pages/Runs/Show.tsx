@@ -12,6 +12,7 @@ import {
   actorText,
   checkText,
   dataDiskStateText,
+  dataDiskView,
   durationText,
   eventDetailText,
   eventKindText,
@@ -229,27 +230,29 @@ function Environment({ run, environment, dataDisk, listPath }: {
 }
 
 function DataDisk({ answer, listPath }: { answer: RunDataDiskAnswer; listPath: string }) {
-  const disk = answer.disk
+  const view = dataDiskView(answer)
   return (
     <>
       <dt className="text-muted-foreground">Data disk</dt>
       <dd className="min-w-0" data-environment="data-disk">
-        {answer.error && <span className="text-destructive">The Dispatcher did not give the data disk: {answer.error}</span>}
-        {!answer.error && !disk && <None text="No data disk yet: the Dispatcher gives one at the create of the VM." />}
-        {disk && (
+        {view.kind === 'error' && <span className="text-destructive">The Dispatcher did not give the data disk: {view.error}</span>}
+        {view.kind === 'none' && <None text="No data disk yet: the Dispatcher gives one at the create of the VM." />}
+        {view.kind === 'disk' && (
           <>
-            <span className="font-mono text-xs" data-data-disk={disk.name}>{disk.name}</span>{' '}
+            <span className="font-mono text-xs" data-data-disk={view.disk.name}>{view.disk.name}</span>{' '}
             <span className="text-muted-foreground" data-data-disk-origin>
-              {disk.new
+              {view.disk.new
                 ? 'new: this Run made it'
-                : <>reused: made by Run <Link href={`${listPath}/${encodeURIComponent(disk.run)}`} className="font-mono text-xs underline">{disk.run}</Link></>}
+                : <>reused: made by Run <Link href={`${listPath}/${encodeURIComponent(view.disk.run)}`} className="font-mono text-xs underline">{view.disk.run}</Link></>}
             </span>
             {' · '}
-            <span className="text-muted-foreground" data-data-disk-state>{dataDiskStateText(disk, when)}</span>
-            <p className="mt-1 text-xs text-muted-foreground">
-              The checkout, the home and the Docker data stay on it. The next dev environment of the same Project, branch and machine kind gets it.
-              {disk.deletes_at && ' A free data disk is deleted at its delete time, unless a dev environment gets it before.'}
-            </p>
+            <span className="text-muted-foreground" data-data-disk-state>{dataDiskStateText(view.disk, when)}</span>
+            {view.holdsData && (
+              <p className="mt-1 text-xs text-muted-foreground" data-data-disk-holds>
+                The checkout, the home and the Docker data stay on it. The next dev environment of the same Project, branch and machine kind gets it.
+                {view.disk.deletes_at && ' A free data disk is deleted at its delete time, unless a dev environment gets it before.'}
+              </p>
+            )}
           </>
         )}
       </dd>
