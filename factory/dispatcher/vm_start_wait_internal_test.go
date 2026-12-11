@@ -90,3 +90,34 @@ func TestADevEnvironmentWithNoVMEndsAfterTheStartWait(t *testing.T) {
 		t.Errorf("the VM commands are %+v, want the delete of ra's VM first", commands)
 	}
 }
+
+func TestADevEnvironmentWithNoVMOnAReusedDataDiskSaysThatTheDiskMayNotMount(t *testing.T) {
+	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	insertDataDisk(t, s, dataDiskRow{name: "data-r0", run: "r0", person: ana.id, project: "42", branch: "main",
+		kind: "dev-us-east1", lastUsed: at.Add(-time.Hour)})
+	for _, id := range []string{"ra", "rb"} {
+		newEnvironment(t, s, id, at)
+		choose(t, s, environmentVM(id), at)
+		if ok, err := s.addExecution(id, "e"+id, at); !ok || err != nil {
+			t.Fatalf("add: %v %v", ok, err)
+		}
+		if err := s.recordVMCommand(vmCommand{op: vmCreate, run: id, vm: environmentVM(id),
+			machineKind: "dev-us-east1"}, nil, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.endEnvironmentsWithNoVM(DefaultEnvironmentStartWait, at.Add(30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	const ended = "no VM joined in 30m (DISPATCHER_ENVIRONMENT_START_WAIT): the dev environment ended"
+	for id, want := range map[string]string{
+		"ra": ended + "; its data disk data-r0 may not mount: a start with --fresh gets a new disk, and the operator " +
+			"finds the error on the serial console of the VM",
+		"rb": ended,
+	} {
+		if got := runState(t, s, id).Reason; got != want {
+			t.Errorf("the reason of %s is %q, want %q", id, got, want)
+		}
+	}
+}

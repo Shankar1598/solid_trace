@@ -327,7 +327,7 @@ func TestAFailedCreateShowsNoCommandLine(t *testing.T) {
 		t.Errorf("the warning Logs are %v, want one with the output", warnings)
 	}
 	for _, text := range []string{v.createError, reason, fmt.Sprint(warnings),
-		reasonNoVMJoined(time.Minute, v.createError)} {
+		reasonNoVMJoined(time.Minute, v.createError, "")} {
 		if strings.Contains(text, secret) || strings.Contains(text, "TOKEN=") {
 			t.Errorf("%q has the command line", text)
 		}
@@ -360,7 +360,7 @@ func TestACreateThatWaitsForSpotCapacityDoesNotSayThatItFailed(t *testing.T) {
 	if warnings := w.vmWarnings(t, 0); len(warnings) != 0 {
 		t.Errorf("the wait wrote the warning Logs %v, want none", warnings)
 	}
-	if got, want := reasonNoVMJoined(time.Minute, vmOf(t, w.s).createError), "; the create of its VM was "+wait; !strings.HasSuffix(got, want) {
+	if got, want := reasonNoVMJoined(time.Minute, vmOf(t, w.s).createError, ""), "; the create of its VM was "+wait; !strings.HasSuffix(got, want) {
 		t.Errorf("the reason of the end with no VM is %q, want it to end with %q", got, want)
 	}
 }

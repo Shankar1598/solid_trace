@@ -50,7 +50,7 @@ func setVMWaitReason(tx *sql.Tx, vm string, at time.Time) error {
 
 const DefaultEnvironmentStartWait = 30 * time.Minute
 
-func reasonNoVMJoined(wait time.Duration, createError string) string {
+func reasonNoVMJoined(wait time.Duration, createError, reusedDisk string) string {
 	reason := fmt.Sprintf("no VM joined in %s (%s): the dev environment ended", strings.TrimSuffix(wait.String(), "0s"),
 		EnvEnvironmentStartWait)
 	switch {
@@ -58,6 +58,9 @@ func reasonNoVMJoined(wait time.Duration, createError string) string {
 		reason += "; the create of its VM was " + createError
 	case createError != "":
 		reason += "; the create command of its VM failed: " + createError
+	case reusedDisk != "":
+		reason += "; its data disk " + reusedDisk + " may not mount: a start with --fresh gets a new disk, and the " +
+			"operator finds the error on the serial console of the VM"
 	}
 	return reason
 }
@@ -96,8 +99,9 @@ func (s *store) endEnvironmentsWithNoVM(wait time.Duration, at time.Time) ([]end
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT r.id, r.vm, COALESCE(v.create_error, '') FROM runs r
-		LEFT JOIN vms v ON v.name = r.vm
+	rows, err := tx.Query(`SELECT r.id, r.vm, COALESCE(v.create_error, ''),
+		CASE WHEN v.created_at IS NOT NULL AND d.run_id != r.id THEN d.name ELSE '' END FROM runs r
+		LEFT JOIN vms v ON v.name = r.vm LEFT JOIN disks d ON d.name = v.data_disk
 		WHERE r.kind = ? AND r.state = ? AND r.created_at <= ? AND r.vm_lost_at IS NULL
 			AND (SELECT count(*) FROM vms o WHERE o.run_id = r.id) = 1
 			AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id AND e.placed_at IS NOT NULL)
@@ -109,12 +113,12 @@ func (s *store) endEnvironmentsWithNoVM(wait time.Duration, at time.Time) ([]end
 	var ended []endedWithNoVM
 	for rows.Next() {
 		var e endedWithNoVM
-		var createError string
-		if err := rows.Scan(&e.run, &e.vm, &createError); err != nil {
+		var createError, reusedDisk string
+		if err := rows.Scan(&e.run, &e.vm, &createError, &reusedDisk); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		e.reason = reasonNoVMJoined(wait, createError)
+		e.reason = reasonNoVMJoined(wait, createError, reusedDisk)
 		ended = append(ended, e)
 	}
 	rows.Close()
