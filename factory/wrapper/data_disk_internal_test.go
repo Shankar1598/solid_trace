@@ -1,10 +1,14 @@
 package wrapper
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 func TestADevEnvironmentNeedsItsWorkspaceAndHomeAsMountPointsAlsoWithASpaceInThePath(t *testing.T) {
@@ -35,5 +39,75 @@ func TestADevEnvironmentNeedsItsWorkspaceAndHomeAsMountPointsAlsoWithASpaceInThe
 				t.Errorf("the check gave %v, want that %s is not a mount point", err, c.missing)
 			}
 		})
+	}
+}
+
+func TestAHomeThatTheWrapperCannotPrepareGivesTheDevEnvironmentsShellANoteAndFailsATaskRun(t *testing.T) {
+	linked := func(t *testing.T) string {
+		t.Helper()
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(t.TempDir(), link); err != nil {
+			t.Fatal(err)
+		}
+		return link
+	}
+	for _, c := range []struct {
+		part, note  string
+		memoryHome  func(t *testing.T) string
+		projectHome func(t *testing.T) string
+	}{
+		{"the project directory", "SolidTrace: the wrapper could not make the project directory: ",
+			func(t *testing.T) string { return t.TempDir() }, linked},
+		{"the Factory memory", "SolidTrace: the Factory memory is not in ~/factory-memory: make the memory folder: ",
+			linked, func(t *testing.T) string { return t.TempDir() }},
+	} {
+		for _, kind := range []dispatcherapi.RunKind{dispatcherapi.RunEnvironment, dispatcherapi.RunTask} {
+			t.Run(c.part+" of a "+string(kind), func(t *testing.T) {
+				var log bytes.Buffer
+				e := &execution{task: dispatcherapi.Task{Kind: kind}, log: &log,
+					uploads: &uploads{projectDir: filepath.Join(c.projectHome(t), ".claude", "projects", "shop")},
+					memory:  emptyMemory(t, config{home: c.memoryHome(t)}, &log)}
+
+				err := e.prepareHome(context.Background())
+
+				if kind == dispatcherapi.RunTask {
+					if err == nil {
+						t.Errorf("the task Run went on when the wrapper could not prepare %s", c.part)
+					}
+					return
+				}
+				if err != nil {
+					t.Errorf("the dev environment ended when the wrapper could not prepare %s: %v", c.part, err)
+				}
+				if !strings.HasPrefix(e.shellNote, c.note) || strings.Count(e.shellNote, "SolidTrace: ") != 1 {
+					t.Errorf("the shell's note is %q, want one note that starts with %q", e.shellNote, c.note)
+				}
+			})
+		}
+	}
+}
+
+func TestANewTerminalStartsInTheProjectsFolderElseTheCheckoutsRootElseTheHome(t *testing.T) {
+	home, checkout := t.TempDir(), t.TempDir()
+	folder := filepath.Join(checkout, "app")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := &execution{cfg: config{home: home}, checkout: checkout, workDir: folder}
+	for _, step := range []struct {
+		gone, want string
+	}{
+		{"", folder},
+		{folder, checkout},
+		{checkout, home},
+	} {
+		if step.gone != "" {
+			if err := os.RemoveAll(step.gone); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := e.terminalDir(); got != step.want {
+			t.Errorf("with %s gone, the terminal starts in %s, want %s", step.gone, got, step.want)
+		}
 	}
 }
