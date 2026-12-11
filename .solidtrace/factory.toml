@@ -1,0 +1,19 @@
+# The Factory file of this repository (docs/factory.md). The Dispatcher reads it from the
+# default branch when it starts each Execution, so a change applies after it merges.
+
+# The machine kind of the solidtrace Organization's Dispatcher: 8 vCPU and 32 GB.
+machine_kind = "solidtrace-large"
+
+# The Setup steps of docs/development.md, and the dev ClickHouse.
+setup = "bin/factory-setup"
+
+# The hosts that the default allowlist does not have: the Rust build of event_store/vrl/build,
+# and the browsers of the Playwright flows. The Squid denials of the first Runs (TCP_DENIED in
+# /var/log/squid/access.log) show a host that is missing.
+allowed_hosts = [
+  "static.crates.io",
+  "index.crates.io",
+  "static.rust-lang.org",
+  "cdn.playwright.dev",
+  "playwright.download.prss.microsoft.com",
+]
