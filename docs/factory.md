@@ -395,7 +395,7 @@ gcloud compute instance-groups managed create factory-agents-standard \
 
 The `min` and `max` of the policy file of each kind are the minimum and the maximum number of VMs of that kind. Change them, and restart the Autoscaler (`docker compose restart autoscaler`).
 
-- A minimum of 1 keeps one VM ready, so that the first Run does not wait for a VM to start (about two minutes). A minimum of 0 costs nothing when idle, and the first Run waits.
+- The minimum must be 1 or more with the reference policies. They read the memory of the pool's VMs, so a pool with no VM stays at no VM, and its Runs wait for ever. A start from no VM needs a metric that does not come from the VMs. A minimum of 1 also keeps one VM ready, so that the first Run does not wait for a VM to start (about two minutes).
 - Runs over the maximum wait in the queue, and give the warning Log after 10 minutes. If you see the warning often, raise the maximum.
 - Keep the maximum under what your Google Cloud quota allows.
 
@@ -526,7 +526,21 @@ Run these commands on the server VM with the management token.
    2. Set it as `DISPATCHER_NOMAD_TOKEN` in `/etc/solid-trace-factory/dispatcher.env`.
    3. In `/opt/solid-trace-factory`, run `SOLIDTRACE_VERSION=<the first Dispatcher's release> docker compose up -d --force-recreate dispatcher`. Without the release, Compose uses `latest`, and the first Dispatcher can move to a release that its agent VM image does not have.
    4. Start a Run of the first Organization, and check that it runs.
-   5. Delete the old token with `nomad acl token delete <accessor id>`. Never delete the management token of `nomad acl bootstrap`.
+   5. Check that no other service uses the old token, for example the Autoscaler in `/etc/solid-trace-factory/autoscaler.env`. This shows the accessor id of the Nomad token of each env file, and does not show the tokens:
+
+      ```sh
+      (
+        for f in $(sudo find /etc/solid-trace-factory -name '*.env'); do
+          for name in NOMAD_TOKEN DISPATCHER_NOMAD_TOKEN; do
+            token=$(sudo sed -n "s/^$name=//p" "$f")
+            [ -z "$token" ] || echo "$f $name $(NOMAD_TOKEN="$token" nomad acl token self | grep 'Accessor ID')"
+          done
+        done
+      )
+      ```
+
+      If a line shows the accessor id of the old token (the `nomad acl token self` at the start of this item shows it), give that service a new token first. For the Autoscaler, make a token as in step 1 of [Set up the Autoscaler](#set-up-the-autoscaler), set it as `NOMAD_TOKEN` in its env file, and run `docker compose up -d --force-recreate autoscaler` in its directory.
+   6. Delete the old token with `nomad acl token delete <accessor id>`. Never delete the management token of `nomad acl bootstrap`.
 
 4. Test the node pools. Put this job in a file `pool-test.nomad.hcl`. No node has the name of its constraint, so Nomad runs nothing:
 
@@ -726,8 +740,14 @@ Your image pipeline installs Docker and Nomad, as for the first image. It also i
    ```
 
    Each VM has [`nomad/client.hcl`](../factory/reference/nomad/client.hcl) at `/etc/nomad.d/client.hcl`, with `node_pool = "<second-org>-large"`, and an introduction token, as in step 9 of the install.
-2. Copy [`autoscaler/policies/standard.hcl`](../factory/reference/autoscaler/policies/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `project` to your project, `zone` to the zone of the MIG, `min` to 0 and `max` to 2. With a minimum of 0, the first Run waits about two minutes for a VM.
-3. Let the Autoscaler read the jobs of the new namespace. Add this block to the Autoscaler's policy file, [`nomad/autoscaler-policy.hcl`](../factory/reference/nomad/autoscaler-policy.hcl):
+2. Copy [`autoscaler/policies/standard.hcl`](../factory/reference/autoscaler/policies/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `project` to your project, `zone` to the zone of the MIG, `min` to 1 and `max` to 2. Do not set `min` to 0: the policy reads the memory of the pool's VMs, so it cannot start the first VM, and the Runs wait for ever.
+3. Let the Autoscaler read the jobs of the new namespace. Do not apply the repository's [`nomad/autoscaler-policy.hcl`](../factory/reference/nomad/autoscaler-policy.hcl) over the deployed policy, because the deployed rules can have changes that the file does not have. Write the deployed rules (the lines after `Rules` in the output of `nomad acl policy info`) to a file, and look at it:
+
+   ```sh
+   nomad acl policy info -no-color factory-autoscaler | sed '1,/^Rules$/d' > autoscaler-policy.hcl
+   ```
+
+   Add this block to the file:
 
    ```hcl
    namespace "<second-org>" {
