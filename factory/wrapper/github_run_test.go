@@ -2,6 +2,7 @@ package wrapper_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,5 +50,25 @@ func TestATaskRunOnAGitHubRepositorySavesItsWorkOpensItsPRAndClosesWhenThePRMerg
 	}
 	if !slices.Contains(env.Forge.GitHubRequests(), "DELETE /github/repos/example/shop/git/"+wip) {
 		t.Errorf("the WIP ref was not deleted with the GitHub API: %v", env.Forge.GitHubRequests())
+	}
+}
+
+func TestAPRThatChangesAWorkflowWithNoWorkflowsPermissionTellsTheAgentWhy(t *testing.T) {
+	env := factorytest.New(t, factorytest.Executions)
+	env.GitHubProject("shop")
+	ana := env.Member("Ana")
+	env.Restart()
+	env.Forge.RefusePushes("example/shop", "refusing to allow a Personal Access Token to create or update workflow "+
+		".github/workflows/ci.yml without workflows permission")
+	out := t.TempDir()
+	env.Runner.Agent(takeTask, initLine(t), commitStep,
+		recorded(out, "pr", `solidtrace pr --title "Bump Go in CI"`),
+		reportStep("--outcome", "done", "--summary", "Bumped Go in CI"), reply, result, waitForEnd)
+	id := start(t, env, ana, "Bump Go in CI")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+
+	pr := readRecorded(t, out, "pr")
+	if !strings.Contains(pr, "Workflows permission") || strings.Contains(pr, "pull, merge and try again") {
+		t.Errorf("the agent's pr output does not name the Workflows permission:\n%s", pr)
 	}
 }
