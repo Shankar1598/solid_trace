@@ -84,7 +84,7 @@ services:
         condition: service_started
 
   clickhouse:
-    image: clickhouse/clickhouse-server:26.8.57.3
+    image: clickhouse/clickhouse-server:26.8.59.11
     network_mode: host
     environment:
       # deploy/clickhouse sets the users; the image's entrypoint leaves them.
