@@ -3,12 +3,14 @@
 require "test_helper"
 require "webmock/minitest"
 
-class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
+class UserTokensControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
   DISPATCHER = "http://10.100.0.3:8080"
   TOKEN_URL = "#{DISPATCHER}/api/v1/me/forge-token".freeze
   SECRET = "ATATT3xFfGF0-ada-secret"
+  CLAUDE_TOKEN_URL = "#{DISPATCHER}/api/v1/me/claude-token".freeze
+  CLAUDE_SECRET = "sk-ant-oat01-ada-secret"
 
   setup do
     @organization = create(:organization, slug: "acme")
@@ -16,6 +18,7 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
     create(:organization_user, organization: @organization, user: @user, role: :member)
     @organization.update!(dispatcher_url: DISPATCHER)
     sign_in_as(@user)
+    stub_request(:get, CLAUDE_TOKEN_URL).to_return(answer)
   end
 
   def inertia
@@ -32,10 +35,52 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
   end
 
   def forge_token_prop(path = "/acme/settings/user")
+    token_prop("forge_token", path)
+  end
+
+  def token_prop(kind, path = "/acme/settings/user")
     get path, headers: inertia
     assert_response :success
     assert_equal "Settings/User", response.parsed_body["component"]
-    response.parsed_body.dig("props", "forge_token")
+    response.parsed_body.dig("props", kind)
+  end
+
+  test "the Personal Claude token sets, shows its date and clears at its own Dispatcher path, as the user" do
+    stub_request(:get, TOKEN_URL).to_return(answer)
+    stub_request(:get, CLAUDE_TOKEN_URL).to_return(answer(body: { set_at: "2026-12-14T10:00:00Z" }))
+    stub_request(:put, CLAUDE_TOKEN_URL).with { |r| JSON.parse(r.body) == { "token" => CLAUDE_SECRET } }
+      .to_return(answer(body: { set_at: "2026-12-14T10:00:00Z" }))
+    stub_request(:delete, CLAUDE_TOKEN_URL).to_return(answer)
+
+    put "/acme/settings/user/claude_token", params: { token: " #{CLAUDE_SECRET}\n", kind: "forge_token" }, as: :json,
+      headers: inertia
+    assert_redirected_to "/acme/settings/user"
+    assert_equal "Personal Claude token set", flash[:notice]
+    assert_requested(:put, CLAUDE_TOKEN_URL) { |request| as?(request, @user) }
+    assert_not_requested :put, TOKEN_URL
+
+    assert_equal({ "set_at" => "2026-12-14T10:00:00Z", "path" => "/acme/settings/user/claude_token", "error" => nil },
+      token_prop("claude_token"))
+    assert_equal({ "set_at" => nil, "path" => "/acme/settings/user/forge_token", "error" => nil }, forge_token_prop)
+    assert_not_includes response.body, CLAUDE_SECRET
+
+    delete "/acme/settings/user/claude_token", as: :json, headers: inertia
+    assert_redirected_to "/acme/settings/user"
+    assert_equal "Personal Claude token cleared", flash[:notice]
+    assert_requested(:delete, CLAUDE_TOKEN_URL) { |request| as?(request, @user) }
+    assert_not_requested :delete, TOKEN_URL
+  end
+
+  test "a Personal Claude token that is missing or refused shows why on its own form" do
+    stub_request(:get, TOKEN_URL).to_return(answer)
+    put "/acme/settings/user/claude_token", params: { token: " " }, as: :json, headers: inertia
+    assert_equal({ "claude_token" => "Paste your Personal Claude token." }, inertia_errors)
+    assert_not_requested :put, CLAUDE_TOKEN_URL
+
+    stub_request(:put, CLAUDE_TOKEN_URL).to_return(answer(status: 400,
+      body: { error: "a Personal Claude token is printable ASCII with no space: paste only the token that claude setup-token prints" }))
+    put "/acme/settings/user/claude_token", params: { token: "Your token: x" }, as: :json, headers: inertia
+    assert_match "paste only the token that claude setup-token prints", inertia_errors["claude_token"]
   end
 
   test "a set sends only the token to the Dispatcher as the user" do

@@ -342,7 +342,7 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
   expect(errors).toEqual([])
 })
 
-test('a member sets their Personal Bitbucket token, starts a dev environment over MCP, commits as themselves, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
+test('a member sets their Personal Bitbucket and Claude tokens, starts a dev environment over MCP, commits as themselves, its shells have the Claude token, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(180_000)
   const origin = new URL(baseURL!).origin
   const memberPage = await signedInPage(browser, MEMBER)
@@ -387,6 +387,16 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
     await expect(card.getByLabel('New Personal Bitbucket token', { exact: true })).toHaveValue('')
     expect(await memberPage.content(), 'the page never holds the token').not.toContain(forgeToken)
     await card.screenshot({ path: testInfo.outputPath('bitbucket-token-set.png') })
+
+    const claudeSecret = `sk-ant-oat01-flow-${RUN}`
+    const claudeCard = memberPage.locator('[data-section="claude-token"]')
+    await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Not set')
+    await claudeCard.getByLabel('Personal Claude token', { exact: true }).fill(`${claudeSecret}\n`)
+    await claudeCard.locator('[data-action="set-claude-token"]').click()
+    await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Set on')
+    await expect(claudeCard.getByLabel('New Personal Claude token', { exact: true })).toHaveValue('')
+    expect(await memberPage.content(), 'the page never holds the Claude token').not.toContain(claudeSecret)
+    await claudeCard.screenshot({ path: testInfo.outputPath('claude-token-set.png') })
     const pushesBefore = await memberPushes()
 
     const started = await tool('start_run', { project: PROJECT, kind: 'environment', machine_kind: 'local' })
@@ -408,7 +418,7 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
 
     const shell = solidtrace(member(), ['env', 'shell', '--dispatcher', stack().dispatcher_url, runId])
     expect(shell.code, shell.out + shell.err).toBe(0)
-    expect(shell.out).toBe(`Open the shell with:\n  ${got.shell}\n`)
+    expect(shell.out).toBe(`The shell is ready.\nOpen the shell with:\n  ${got.shell}\n`)
 
     const herdrDir = join(work, 'herdr')
     mkdirSync(herdrDir, { recursive: true })
@@ -454,6 +464,11 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
       shell: true, want: `by-${memberName}-${MEMBER.email}`,
       line: 'echo mine > flow.txt && git add flow.txt && git commit -q -m Mine && git log -1 --format=by-%an-%ae && echo more > more.txt',
     })
+    // A new login shell, as ssh and env shell open, reads the shell file and gets the Claude token from the secrets.
+    await control('POST', `/terminals/${terminals}/type`, {
+      shell: true, want: `claude-${claudeSecret}.`,
+      line: 'bash -lic \'echo "claude-${CLAUDE_CODE_OAUTH_TOKEN:-none}."\' 2>/dev/null',
+    })
 
     memberPage.once('dialog', dialog => dialog.accept())
     await memberPage.locator('[data-action="stop-run"]').click()
@@ -475,6 +490,10 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
     await card.locator('[data-action="clear-forge-token"]').click()
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Not set')
     await expect(card.locator('[data-action="clear-forge-token"]')).toHaveCount(0)
+    memberPage.once('dialog', dialog => dialog.accept())
+    await claudeCard.locator('[data-action="clear-claude-token"]').click()
+    await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Not set')
+    await expect(claudeCard.locator('[data-action="clear-claude-token"]')).toHaveCount(0)
   } finally {
     if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
     rails(`ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all`)
