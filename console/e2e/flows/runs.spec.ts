@@ -342,7 +342,7 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
   expect(errors).toEqual([])
 })
 
-test('a member sets their Personal Bitbucket and Claude tokens and turns on the sign-in, starts a dev environment over MCP, commits as themselves, its shells have the Claude token and sign in as them, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
+test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in on by default, starts a dev environment over MCP, commits as themselves, its shells have the Claude token and sign in as them, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(180_000)
   const origin = new URL(baseURL!).origin
   const memberPage = await signedInPage(browser, MEMBER)
@@ -370,6 +370,8 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
   const memberName = rails(`print User.find_by!(email: ${JSON.stringify(MEMBER.email)}).name`)
   const memberPushes = async () =>
     (await control('GET', '/pushes')).pushes.filter((p: { repo: string; user: string }) => p.repo === repo && p.user === MEMBER.email).length
+  const membership = `User.find_by!(email: ${JSON.stringify(MEMBER.email)}).organization_users.find_by!(organization: Organization.find_by!(slug: ${JSON.stringify(ORG)}))`
+  const signIns = `ApiToken.sign_ins.where(user: User.find_by!(email: ${JSON.stringify(MEMBER.email)}), organization: Organization.find_by!(slug: ${JSON.stringify(ORG)}))`
 
   try {
     const refused = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local'])
@@ -398,13 +400,14 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
     expect(await memberPage.content(), 'the page never holds the Claude token').not.toContain(claudeSecret)
     await claudeCard.screenshot({ path: testInfo.outputPath('claude-token-set.png') })
 
+    // A run of this flow before turned the sign-in off at its end: start as a member who did not choose.
+    rails(`${membership}.update!(dev_environment_sign_in_off_at: nil); DevEnvironmentSignInDefaultJob.perform_now`)
+    await memberPage.reload()
     const signInCard = memberPage.locator('[data-section="dev-environment-sign-in"]')
-    await expect(signInCard.locator('[data-fact="dev-environment-sign-in-state"]')).toContainText('Off')
-    await signInCard.locator('[data-action="dev-environment-sign-in"]').click()
     await expect(signInCard.locator('[data-fact="dev-environment-sign-in-state"]')).toContainText('On since')
     await signInCard.screenshot({ path: testInfo.outputPath('dev-environment-sign-in-on.png') })
     const signInScopes = JSON.parse(rails(`
-      print ApiToken.sign_ins_of(User.find_by!(email: ${JSON.stringify(MEMBER.email)}), Organization.find_by!(slug: ${JSON.stringify(ORG)})).map(&:scopes).to_json
+      print ${signIns}.map(&:scopes).to_json
     `))
     expect(signInScopes).toEqual([['sessions:write', 'mcp', 'tokens:create']])
     const pushesBefore = await memberPushes()
@@ -507,8 +510,7 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
     expect(signedIn.screen).toContain('mcp-helper-ok')
     expect(signedIn.screen).toContain('token-in-claude-json-0')
     const children = JSON.parse(rails(`
-      user = User.find_by!(email: ${JSON.stringify(MEMBER.email)})
-      print ApiToken.sign_ins_of(user, Organization.find_by!(slug: ${JSON.stringify(ORG)})).sole.children.map(&:scopes).to_json
+      print ${signIns}.sole.children.map(&:scopes).to_json
     `))
     expect(children).toEqual([['sessions:write', 'mcp']])
 
@@ -523,8 +525,7 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
     const ended = await tool('get_run', { run: runId })
     expect([ended.run.state, ended.attach, ended.ready]).toEqual(['stopped', null, false])
     await expect.poll(() => rails(`
-      user = User.find_by!(email: ${JSON.stringify(MEMBER.email)})
-      print ApiToken.sign_ins_of(user, Organization.find_by!(slug: ${JSON.stringify(ORG)})).sole.children.count
+      print ${signIns}.sole.children.count
     `), { message: 'the Dispatcher revokes the dev environment token at the end', timeout: 30_000 }).toBe('0')
 
     expect(await memberPushes(), 'pushes with the member\'s token').toBeGreaterThan(pushesBefore)
@@ -543,7 +544,7 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
     memberPage.once('dialog', dialog => dialog.accept())
     await signInCard.locator('[data-action="dev-environment-sign-in"]').click()
     await expect(signInCard.locator('[data-fact="dev-environment-sign-in-state"]')).toContainText('Off')
-    expect(rails(`print ApiToken.sign_ins_of(User.find_by!(email: ${JSON.stringify(MEMBER.email)}), Organization.find_by!(slug: ${JSON.stringify(ORG)})).size`)).toBe('0')
+    expect(rails(`DevEnvironmentSignInDefaultJob.perform_now; print ${signIns}.size`), 'the default job keeps the off choice').toBe('0')
   } finally {
     if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
     rails(`

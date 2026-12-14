@@ -67,13 +67,31 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
     assert_nil sign_in_prop["on_since"]
   end
 
-  test "off revokes the token also when the Dispatcher does not answer" do
+  test "off keeps the choice, so the default job does not turn it on again, and on clears the choice" do
+    switch_on
+    stub_request(:delete, SIGN_IN_URL).to_return(answer(body: { set_at: nil }))
+
+    freeze_time do
+      delete PATH, headers: inertia
+      assert_equal Time.current, membership.dev_environment_sign_in_off_at
+    end
+    DevEnvironmentSignInDefaultJob.perform_now
+    assert_empty ApiToken.all
+    assert_requested :put, SIGN_IN_URL, times: 1
+
+    put PATH, headers: inertia
+    assert_nil membership.dev_environment_sign_in_off_at
+    assert @member.api_tokens.sole.sign_in?
+  end
+
+  test "off revokes the token and keeps the choice also when the Dispatcher does not answer" do
     switch_on
     stub_request(:delete, SIGN_IN_URL).to_timeout
 
     delete PATH, headers: inertia
 
     assert_empty ApiToken.all
+    assert_not_nil membership.dev_environment_sign_in_off_at
     assert_match(/revoked, but the Dispatcher did not clear its copy/, inertia_errors["dev_environment_sign_in"])
   end
 
@@ -155,6 +173,10 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def membership
+    @acme.organization_users.find_by!(user: @member)
+  end
 
   def switch_on
     secret = nil
