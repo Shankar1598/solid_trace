@@ -555,12 +555,8 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 // write. With no template, it writes the trust, and gives the error.
 func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error {
 	path := filepath.Join(config, ".claude.json")
-	got := map[string]any{}
-	if b, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(b, &got); err != nil || got == nil {
-			return fmt.Errorf("%s is not a JSON object: %v", path, err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	got, err := loadClaudeJSON(path)
+	if err != nil {
 		return err
 	}
 	var templateErr error

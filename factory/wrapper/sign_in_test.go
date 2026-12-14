@@ -1,0 +1,115 @@
+package wrapper_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/recorder"
+)
+
+// expectSignIn checks the sign-in file of the dev environment's first
+// Execution (none when want is ""), that a new login shell has
+// SOLIDTRACE_TOKEN_FILE only with the file, and the solidtrace MCP server
+// in the run user's .claude.json.
+func expectSignIn(t *testing.T, env *factorytest.Env, p *factorytest.Person, id, terminal, want string, n int) {
+	t.Helper()
+	execution := getRun(t, p, id).Executions[0].ID
+	path := filepath.Join(filepath.Dir(env.Runner.Socket(execution)), "secrets", "solidtrace-token")
+	b, err := os.ReadFile(path)
+	var signIn dispatcherapi.SignIn
+	if want == "" {
+		if !os.IsNotExist(err) {
+			t.Errorf("the dev environment %s has a sign-in file: %v", id, err)
+		}
+	} else if info, statErr := os.Stat(path); err != nil || statErr != nil || json.Unmarshal(b, &signIn) != nil ||
+		signIn.Token != want || signIn.Person != p.Answer.Username || info.Mode().Perm() != 0o440 {
+		t.Errorf("the sign-in file of %s: %v %v %s, want the token %s of %s, mode 0440", id, err, statErr, b, want,
+			p.Answer.Username)
+	}
+	copied := filepath.Join(t.TempDir(), "claude.json")
+	done := fmt.Sprintf("sign-in-%d", n)
+	screen := typeLine(t, env, terminal, `bash -lic 'echo "${SOLIDTRACE_TOKEN_FILE:-none}"' 2>/dev/null; `+
+		`cp "$HOME/.claude/.claude.json" '`+copied+`'; `+fmt.Sprintf("echo sign-in-$((%d+1))", n-1), done)
+	wantFile := "none"
+	if want != "" {
+		wantFile = path
+	}
+	if !strings.Contains(screen, wantFile+"\n"+done) {
+		t.Errorf("a login shell of %s does not have SOLIDTRACE_TOKEN_FILE %s:\n%s", id, wantFile, screen)
+	}
+	b, err = os.ReadFile(copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claudeJSON struct {
+		Projects map[string]struct {
+			MCPServers map[string]struct {
+				URL     string            `json:"url"`
+				Headers map[string]string `json:"headers"`
+			} `json:"mcpServers"`
+			Disabled []string `json:"disabledMcpjsonServers"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal(b, &claudeJSON); err != nil {
+		t.Fatal(err)
+	}
+	found := ""
+	for dir, project := range claudeJSON.Projects {
+		if server, ok := project.MCPServers["solidtrace"]; ok {
+			found = fmt.Sprintf("%s: %s %s %v", filepath.Base(dir), server.URL, server.Headers["Authorization"], project.Disabled)
+		}
+	}
+	if wantServer := "shop: " + env.SolidTrace.URL() + "/mcp Bearer " + want + " [solidtrace]"; want != "" && found != wantServer {
+		t.Errorf("the solidtrace MCP server of %s is %q, want %q", id, found, wantServer)
+	} else if want == "" && found != "" {
+		t.Errorf("the solidtrace MCP server of %s is %q, want none", id, found)
+	}
+}
+
+func childrenOf(r *recorder.Recorder, parent string) []recorder.ChildToken {
+	var found []recorder.ChildToken
+	for _, c := range r.ChildTokens() {
+		if c.Parent == parent {
+			found = append(found, c)
+		}
+	}
+	return found
+}
+
+func TestADevEnvironmentSignsInAsTheStarterAlsoOnAKeptDataDisk(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	parent := ana.SetSignIn(true)
+	first, terminal := startEnvironment(t, env, ana)
+	children := childrenOf(env.SolidTrace, parent)
+	if len(children) != 1 {
+		t.Fatalf("Ana's sign-in token has %d children after the first start, want 1", len(children))
+	}
+	expectSignIn(t, env, ana, first, terminal, children[0].Secret, 1)
+	disk := stopAndFreeDisk(t, env, ana, first)
+	if children := childrenOf(env.SolidTrace, parent); !children[0].Revoked {
+		t.Errorf("the first dev environment's child token is not revoked after its stop")
+	}
+
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	expectDisk(t, ana, second, disk, true)
+	children = childrenOf(env.SolidTrace, parent)
+	if len(children) != 2 {
+		t.Fatalf("Ana's sign-in token has %d children after the second start, want 2", len(children))
+	}
+	expectSignIn(t, env, ana, second, terminal, children[1].Secret, 2)
+	ana.SetSignIn(false)
+	disk = stopAndFreeDisk(t, env, ana, second)
+
+	third, terminal := startNthEnvironment(t, env, ana, 3)
+	expectDisk(t, ana, third, disk, true)
+	expectSignIn(t, env, ana, third, terminal, "", 3)
+	if output := env.Runner.Fake.Output(getRun(t, ana, second).Executions[0].ID); strings.Contains(output, children[1].Secret) {
+		t.Errorf("the wrapper's log holds Ana's child token:\n%s", output)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -542,10 +543,19 @@ func (e *execution) makeSecrets() error {
 	if err := e.runUser.share(secrets, 0o750); err != nil {
 		return err
 	}
-	if e.task.ClaudeToken == "" {
+	if e.task.ClaudeToken != "" {
+		if err := writeSecret(e.cfg.claudeToken(), []byte(e.task.ClaudeToken), 0o440, e.runUser.share); err != nil {
+			return err
+		}
+	}
+	if e.task.SignIn == nil {
 		return nil
 	}
-	return writeSecret(e.cfg.claudeToken(), []byte(e.task.ClaudeToken), 0o440, e.runUser.share)
+	b, err := json.Marshal(e.task.SignIn)
+	if err != nil {
+		return err
+	}
+	return writeSecret(e.cfg.signIn(), b, 0o440, e.runUser.share)
 }
 
 // deleteSecrets deletes the secret files of the Execution, then the tmpfs

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 // PrepareShellsCommand is the wrapper's command that prepares the home of a
@@ -26,14 +28,16 @@ const shellInclude = `[ -r ~/` + shellFileName + ` ] && . ~/` + shellFileName
 // gets the variables of the dev environment, and an interactive shell that
 // starts in the home or in / goes to the Project's folder. A non-interactive
 // shell (bash -c, as scp and rsync run it) stays where it starts. A shell
-// of the run user gets the person's Claude token when the secrets have it.
+// of the run user gets the person's Claude token and sign-in when the
+// secrets have them.
 func (e *execution) shellFile() string {
 	dir := shellQuote(e.workDir)
-	claudeToken := shellQuote(e.cfg.claudeToken())
+	claudeToken, signIn := shellQuote(e.cfg.claudeToken()), shellQuote(e.cfg.signIn())
 	return "# SolidTrace writes this file at each start of the dev environment. The next start replaces it.\n" +
 		"if [ -r " + claudeToken + " ]; then\n" +
 		"\tCLAUDE_CODE_OAUTH_TOKEN=$(cat " + claudeToken + ") && export CLAUDE_CODE_OAUTH_TOKEN\n" +
 		"fi\n" +
+		"if [ -r " + signIn + " ]; then export " + dispatcherapi.EnvTokenFile + "=" + signIn + "; fi\n" +
 		"export CLAUDE_CONFIG_DIR=" + shellQuote(e.cfg.claudeConfig) + "\n" +
 		"case $- in\n" +
 		`*i*) case $PWD in "$HOME"|/) [ -d ` + dir + ` ] && cd ` + dir + " ;; esac ;;\n" +
@@ -46,7 +50,7 @@ func (e *execution) prepareShells(ctx context.Context, environ []string) {
 	program, err := ownProgram()
 	if err == nil {
 		err = e.runAsRunUser(ctx, environ, program, PrepareShellsCommand, e.cfg.home, e.shellFile(),
-			e.cfg.claudeTemplate, e.cfg.claudeConfig, e.checkout, e.workDir)
+			e.cfg.claudeTemplate, e.cfg.claudeConfig, e.cfg.signIn(), e.checkout, e.workDir)
 	}
 	if err != nil {
 		fmt.Fprintf(e.log, "wrapper: warning: prepare the shells: %v\n", err)
@@ -56,17 +60,21 @@ func (e *execution) prepareShells(ctx context.Context, environ []string) {
 }
 
 // PrepareShells writes the shell file in HOME, puts its include line in the
-// person's startup files, and puts the onboarding and the trust of each DIR
-// in CONFIG/.claude.json.
+// person's startup files, puts the onboarding and the trust of CHECKOUT and
+// each DIR in CONFIG/.claude.json, and there sets the solidtrace MCP server
+// of CHECKOUT from the sign-in file SIGNIN.
 func PrepareShells(args []string, stderr io.Writer) int {
-	if len(args) < 4 {
-		fmt.Fprintln(stderr, "wrapper prepare-shells: give HOME FILE TEMPLATE CONFIG [DIR...]")
+	if len(args) < 6 {
+		fmt.Fprintln(stderr, "wrapper prepare-shells: give HOME FILE TEMPLATE CONFIG SIGNIN CHECKOUT [DIR...]")
 		return 2
 	}
-	home, file, template, config, dirs := args[0], args[1], args[2], args[3], args[4:]
+	home, file, template, config, signIn, dirs := args[0], args[1], args[2], args[3], args[4], args[5:]
 	err := errors.Join(replaceFile(filepath.Join(home, shellFileName), []byte(file), 0o644),
 		addShellInclude(filepath.Join(home, ".bashrc")), addShellInclude(loginFile(home)),
 		prepareClaudeJSON(config, template, true, dirs...))
+	if err == nil {
+		err = setSolidTraceMCP(config, signIn, dirs[0])
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper prepare-shells:", err)
 		return 1

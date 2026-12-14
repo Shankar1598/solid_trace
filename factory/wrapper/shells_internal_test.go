@@ -35,7 +35,7 @@ func (h shellHome) start(t *testing.T) {
 	template := filepath.Join(t.TempDir(), "claude.json")
 	os.WriteFile(template, []byte(`{"hasCompletedOnboarding": true, "projects": {}}`), 0o644)
 	var stderr strings.Builder
-	if code := PrepareShells([]string{h.home, h.e.shellFile(), template, h.config, h.checkout, h.workDir},
+	if code := PrepareShells([]string{h.home, h.e.shellFile(), template, h.config, h.e.cfg.signIn(), h.checkout, h.workDir},
 		&stderr); code != 0 {
 		t.Fatalf("prepare-shells: exit %d: %s", code, stderr.String())
 	}

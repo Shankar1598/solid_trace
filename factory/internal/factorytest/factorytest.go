@@ -659,6 +659,25 @@ func (p *Person) SetClaudeToken(token string) {
 	}
 }
 
+// SetSignIn turns the person's switch "Sign in my Dev environments" on or
+// off, as Console does: on makes the person's sign-in token at SolidTrace
+// and sends it to the Dispatcher. It gives the sign-in token.
+func (p *Person) SetSignIn(on bool) string {
+	p.env.t.Helper()
+	token := "st_sign_in_of_" + p.Answer.Sub
+	method, body := "DELETE", any(nil)
+	if on {
+		answer := p.Answer
+		answer.TokenType, answer.Scope = "api_token", "sessions:write mcp tokens:create"
+		p.env.SolidTrace.Token(token, answer)
+		method, body = "PUT", dispatcherapi.SetPersonToken{Token: token}
+	}
+	if a := p.ConsoleAPI(method, dispatcherapi.Path+dispatcherapi.PersonSignInTokenPath, body); a.Status != http.StatusOK {
+		p.env.t.Fatalf("set the sign-in of %s: %d %s", p.Answer.Username, a.Status, a.Body)
+	}
+	return token
+}
+
 func (p *Person) Rename(name, email string) {
 	p.Answer.Name, p.Answer.Username = name, email
 	p.env.SolidTrace.Token(p.Token, p.Answer)

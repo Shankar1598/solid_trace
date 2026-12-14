@@ -151,6 +151,9 @@ func maskedInLogs(task dispatcherapi.Task) []string {
 	if task.MCP != nil {
 		values = append(values, task.MCP.Token)
 	}
+	if task.SignIn != nil {
+		values = append(values, task.SignIn.Token)
+	}
 	return values
 }
 

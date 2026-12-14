@@ -224,6 +224,10 @@ func (c config) secrets() string { return filepath.Join(c.dir, "secrets") }
 // started a dev environment.
 func (c config) claudeToken() string { return filepath.Join(c.secrets(), "claude-token") }
 
+// signIn is the file of the sign-in of the person who started a dev
+// environment (dispatcherapi.SignIn, as JSON).
+func (c config) signIn() string { return filepath.Join(c.secrets(), "solidtrace-token") }
+
 func (c config) environmentSetupLog() string { return filepath.Join(c.dir, "environment-setup.log") }
 func (c config) socket() string              { return filepath.Join(c.dir, "agent.sock") }
 
