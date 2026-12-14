@@ -61,6 +61,9 @@ func MainIfAsked() {
 		if len(os.Args) > 1 && os.Args[1] == wrapper.InstallPluginCommand {
 			os.Exit(wrapper.InstallPlugin(os.Args[2:], os.Stderr))
 		}
+		if len(os.Args) > 1 && os.Args[1] == wrapper.RepoPluginsCommand {
+			os.Exit(wrapper.RepoPlugins(os.Args[2:], os.Stdout, os.Stderr))
+		}
 		os.Exit(wrapper.Main(context.Background(), os.Getenv, os.Environ(), os.Stderr))
 	case harnessName:
 		os.Exit(fakeharness.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))

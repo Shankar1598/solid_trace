@@ -37,15 +37,15 @@ func WritePluginMarketplace(dir, version string) error {
 // plugin does the claude plugin commands of the wrapper's plugin install,
 // in CLAUDE_CONFIG_DIR/plugins: marketplace add DIR, and install or update
 // of a plugin, which records the version of DIR's plugin.
-func plugin(args []string, stderr io.Writer, getenv func(string) string) int {
-	if err := pluginCommand(args, filepath.Join(getenv("CLAUDE_CONFIG_DIR"), "plugins")); err != nil {
+func plugin(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	if err := pluginCommand(args, filepath.Join(getenv("CLAUDE_CONFIG_DIR"), "plugins"), stdout); err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 1
 	}
 	return 0
 }
 
-func pluginCommand(args []string, dir string) error {
+func pluginCommand(args []string, dir string, stdout io.Writer) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -58,7 +58,14 @@ func pluginCommand(args []string, dir string) error {
 		if exists(filepath.Join(args[2], PluginAddFails)) {
 			return fmt.Errorf("the test makes marketplace add of %s fail", args[2])
 		}
+		if exists(filepath.Join(args[2], marketplaceFile)) {
+			return addMarketplace(dir, args[2])
+		}
 		return os.WriteFile(marketplace, []byte(args[2]), 0o644)
+	case len(args) == 2 && args[0] == "install" && strings.Contains(args[1], "@") && args[1] != "solidtrace@solidtrace":
+		return installPlugin(dir, args[1])
+	case len(args) == 2 && args[0] == "list" && args[1] == "--json":
+		return listPlugins(dir, stdout)
 	case len(args) == 2 && (args[0] == "install" || args[0] == "update"):
 		from, err := os.ReadFile(marketplace)
 		if err != nil || exists(filepath.Join(string(from), PluginRecordsNothing)) {

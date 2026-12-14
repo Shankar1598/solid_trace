@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -179,15 +180,26 @@ func movedAsideNote(aside string) string {
 }
 
 func (e *execution) runAsRunUser(ctx context.Context, environ []string, name string, args ...string) error {
+	return e.runAsRunUserTo(ctx, environ, nil, nil, name, args...)
+}
+
+// runAsRunUserTo runs the program as the run user, with extra after the
+// environment of git. With a stdout, the program's output goes there, and
+// only its stderr goes into the error.
+func (e *execution) runAsRunUserTo(ctx context.Context, environ, extra []string, stdout io.Writer, name string,
+	args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = e.cfg.home
-	cmd.Env = e.gitEnv(environ, "")
+	cmd.Env = append(e.gitEnv(environ, ""), extra...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = gitWait
 	e.runUser.start(cmd)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	if stdout != nil {
+		cmd.Stdout = stdout
+	}
 	err := e.boundary.Start(cmd)
 	if err == nil {
 		err = cmd.Wait()

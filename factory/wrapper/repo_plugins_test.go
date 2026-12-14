@@ -1,0 +1,194 @@
+package wrapper_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/fakeharness"
+	"github.com/solidtrace/factory/wrapper"
+)
+
+// pluginSettings is a .claude/settings.json that enables the plugins in
+// enabled (an id and true or false), from the folder marketplace
+// team-mkt at dir.
+func pluginSettings(t *testing.T, dir string, enabled map[string]bool) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{"enabledPlugins": enabled, "extraKnownMarketplaces": map[string]any{
+		"team-mkt": map[string]any{"source": map[string]string{"source": "directory", "path": dir}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func teamMarketplace(t *testing.T, env *factorytest.Env) string {
+	t.Helper()
+	dir := env.Runner.SharedDir("team-mkt")
+	if err := fakeharness.WriteMarketplace(dir, "team-mkt", "PLUGIN-OK", "hello", "other", "off"); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// runWithArgs runs a Run whose agent keeps the harness's arguments, one
+// on each line, and gives them with the Run's events.
+func runWithArgs(t *testing.T, env *factorytest.Env, ana *factorytest.Person) ([]string, []map[string]any) {
+	t.Helper()
+	args := filepath.Join(t.TempDir(), "args")
+	env.Runner.Agent(takeTask, shell(`tr '\0' '\n' </proc/$PPID/cmdline >`+args),
+		reportStep("--outcome", "done", "--summary", "Done"), reply, result, waitForEnd)
+	id := start(t, env, ana, "Fix the cart")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	b, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatalf("the agent kept no arguments of the harness: %v", err)
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n"), endedEvents(t, env, id)
+}
+
+func pluginDirs(args []string) []string {
+	var dirs []string
+	for i, a := range args {
+		if a == "--plugin-dir" && i+1 < len(args) {
+			dirs = append(dirs, args[i+1])
+		}
+	}
+	return dirs
+}
+
+// cachePluginCalls gives the claude plugin commands of the fills of the
+// plugin cache.
+func cachePluginCalls(t *testing.T, env *factorytest.Env) []string {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(env.Runner.Cache(), "claude-plugins", "*", "config", "plugins",
+		fakeharness.PluginCalls))
+	var calls []string
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls = append(calls, strings.Split(strings.TrimSpace(string(b)), "\n")...)
+	}
+	return calls
+}
+
+func TestATaskRunLoadsTheEnabledPluginsOfItsRepositoryAndASecondRunUsesTheCache(t *testing.T) {
+	env, ana := newEnv(t)
+	mkt := teamMarketplace(t, env)
+	env.Forge.Push("example/shop", "main", map[string]string{".claude/settings.json": pluginSettings(t, mkt,
+		map[string]bool{"hello@team-mkt": true, "other@team-mkt": true, "off@team-mkt": false,
+			"solidtrace@solidtrace": true})}, "Enable the plugins")
+
+	args, events := runWithArgs(t, env, ana)
+	image := filepath.Join(env.Runner.PluginMarketplace(), "cli", "plugin")
+	want := []string{filepath.Join(mkt, "plugins", "hello"), filepath.Join(mkt, "plugins", "other"), image}
+	if got := pluginDirs(args); !slices.Equal(got, want) {
+		t.Errorf("the harness got --plugin-dir %v, want %v (one for each enabled plugin, and the image's solidtrace)",
+			got, want)
+	}
+	checkFields(t, eventOf(t, events, "plugins"), map[string]any{
+		"plugins.loaded": "hello@team-mkt, other@team-mkt, solidtrace@solidtrace", "plugins.failed": nil})
+	fill := []string{"marketplace add " + mkt, "install hello@team-mkt", "install other@team-mkt", "list --json"}
+	if got := cachePluginCalls(t, env); !slices.Equal(got, fill) {
+		t.Errorf("the fill ran claude plugin %q, want %q", got, fill)
+	}
+
+	args, _ = runWithArgs(t, env, ana)
+	if got := pluginDirs(args); !slices.Equal(got, want) {
+		t.Errorf("the second harness got --plugin-dir %v, want %v", got, want)
+	}
+	if got := cachePluginCalls(t, env); !slices.Equal(got, fill) {
+		t.Errorf("after a second Run, the fills ran claude plugin %q, want only the first fill %q", got, fill)
+	}
+}
+
+func TestAPluginThatFailsDoesNotFailTheRunAndItsEventSaysWhy(t *testing.T) {
+	env, ana := newEnv(t)
+	mkt := teamMarketplace(t, env)
+	env.Forge.Push("example/shop", "main", map[string]string{".claude/settings.json": pluginSettings(t, mkt,
+		map[string]bool{"hello@team-mkt": true, "nope@team-mkt": true, "x@unknown-mkt": true, "bad": true})},
+		"Enable the plugins")
+
+	args, events := runWithArgs(t, env, ana)
+	if got, want := pluginDirs(args), []string{filepath.Join(mkt, "plugins", "hello")}; !slices.Equal(got, want) {
+		t.Errorf("the harness got --plugin-dir %v, want only %v", got, want)
+	}
+	ev := eventOf(t, events, "plugins")
+	checkFields(t, ev, map[string]any{"plugins.loaded": "hello@team-mkt"})
+	failed, _ := ev["plugins.failed"].(string)
+	for _, want := range []string{
+		"bad: it is not a plugin id of the form name@marketplace",
+		`nope@team-mkt: claude plugin install nope@team-mkt: exit status 1: Error: Plugin "nope" not found in marketplace "team-mkt"`,
+		"x@unknown-mkt: the marketplace unknown-mkt is not in extraKnownMarketplaces",
+	} {
+		if !strings.Contains(failed, want) {
+			t.Errorf("plugins.failed is %q, want it to have %q", failed, want)
+		}
+	}
+}
+
+func TestARunWithNoEnabledPluginsGetsNoPluginDirAndNoPluginsEvent(t *testing.T) {
+	env, ana := newEnv(t)
+	args, events := runWithArgs(t, env, ana)
+	if got := pluginDirs(args); len(got) != 0 {
+		t.Errorf("the harness got --plugin-dir %v, want none", got)
+	}
+	if slices.Contains(kinds(events), "plugins") {
+		t.Errorf("a Run with no .claude/settings.json has a plugins event: %v", kinds(events))
+	}
+}
+
+func TestExecutionsThatMissTheCacheAtOneTimeFillItOneTime(t *testing.T) {
+	env, _ := newEnv(t)
+	mkt := teamMarketplace(t, env)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := pluginSettings(t, mkt, map[string]bool{"hello@team-mkt": true, "other@team-mkt": true})
+	if err := os.WriteFile(filepath.Join(dir, ".claude", "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cache := t.TempDir()
+	const fills = 4
+	outs := make([]bytes.Buffer, fills)
+	var wg sync.WaitGroup
+	for i := range fills {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var stderr bytes.Buffer
+			if code := wrapper.RepoPlugins([]string{env.Runner.Harness(), dir, cache, env.Runner.PluginMarketplace()},
+				&outs[i], &stderr); code != 0 {
+				t.Errorf("repo-plugins exit %d: %s", code, stderr.String())
+			}
+		}()
+	}
+	wg.Wait()
+	for i := range outs {
+		var got struct {
+			Plugins []struct{ ID string }
+			Failed  []dispatcherapi.PluginFailure
+		}
+		if err := json.Unmarshal(outs[i].Bytes(), &got); err != nil || len(got.Plugins) != 2 || len(got.Failed) != 0 {
+			t.Errorf("Execution %d got %s (%v), want the two plugins", i, outs[i].String(), err)
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(cache, "claude-plugins", "*", "config", "plugins", fakeharness.PluginCalls))
+	if len(files) != 1 {
+		t.Fatalf("the cache has %d entries, want 1: %v", len(files), files)
+	}
+	b, _ := os.ReadFile(files[0])
+	if n := strings.Count(string(b), "install "); n != 2 {
+		t.Errorf("%d Executions at one time ran %d installs, want 2 (one fill):\n%s", fills, n, b)
+	}
+}

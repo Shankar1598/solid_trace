@@ -212,6 +212,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/message", d.wrapper(d.messageEvent))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/step", d.wrapper(d.startStep))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/logs", d.wrapper(d.logsEvent))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/plugins", d.wrapper(d.pluginsEvent))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory", d.wrapper(d.downloadMemory))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory/save", d.wrapper(d.saveMemory))
 	}

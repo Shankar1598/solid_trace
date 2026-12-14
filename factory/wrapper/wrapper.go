@@ -297,6 +297,7 @@ type execution struct {
 	killed            atomic.Bool
 	left              error
 	checkout, workDir string
+	pluginDirs        []string
 	startTip          string
 	resumed           bool
 	lostNote          string
@@ -473,6 +474,7 @@ func (e *execution) work(ctx context.Context, environ []string) dispatcherapi.Ex
 		return dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSetupFailed, Error: err.Error()}
 	}
 	e.setupDone = true
+	e.loadRepoPlugins(ctx, environ)
 	server, err := e.serveSocket(environ)
 	if err != nil {
 		return dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSetupFailed, Error: err.Error()}
@@ -699,6 +701,7 @@ func (e *execution) headless() []string {
 	if e.hasMCP() {
 		args = append(args, "--mcp-config", e.cfg.mcpConfig())
 	}
+	args = append(args, e.pluginArgs()...)
 	if e.resumed {
 		return append(args, "--resume", e.task.SessionID)
 	}

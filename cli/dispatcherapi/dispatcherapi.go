@@ -770,6 +770,23 @@ type LogsEvent struct {
 	At           time.Time `json:"at"`
 }
 
+// PluginsEvent is the body of the wrapper's plugins call: the Claude Code
+// plugins that the .claude/settings.json of a task Run's checkout enables.
+// Loaded are the ids that the harness loads, Failed the ones that it does
+// not load, with the reason. The Dispatcher records a run event for it.
+type PluginsEvent struct {
+	Loaded []string        `json:"loaded"`
+	Failed []PluginFailure `json:"failed,omitempty"`
+	At     time.Time       `json:"at"`
+}
+
+// PluginFailure is a plugin that a task Run does not load. Plugin is ""
+// when the wrapper could not read which plugins the settings enable.
+type PluginFailure struct {
+	Plugin string `json:"plugin"`
+	Reason string `json:"reason"`
+}
+
 // Limits are the time limits of an Execution, in seconds. At a limit, the
 // wrapper interrupts the agent and ends the Execution with the reason
 // EndTimeout. A take-over at its idle limit ends as a hand-back

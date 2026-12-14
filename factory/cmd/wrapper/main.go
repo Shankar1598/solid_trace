@@ -26,6 +26,8 @@ func main() {
 			os.Exit(wrapper.MCPHeaders(os.Args[2:], os.Stdout, os.Stderr))
 		case wrapper.InstallPluginCommand:
 			os.Exit(wrapper.InstallPlugin(os.Args[2:], os.Stderr))
+		case wrapper.RepoPluginsCommand:
+			os.Exit(wrapper.RepoPlugins(os.Args[2:], os.Stdout, os.Stderr))
 		}
 	}
 	os.Exit(wrapper.Main(context.Background(), os.Getenv, os.Environ(), os.Stderr))
