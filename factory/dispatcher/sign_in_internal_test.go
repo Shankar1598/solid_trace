@@ -153,8 +153,44 @@ func TestADevEnvironmentStartsWhenSolidTraceRefusesTheSignInChild(t *testing.T) 
 	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
 
 	rec, task := taskOf(t, d, "env1", "e-env", now)
-	if rec.Code != http.StatusOK || task.DevEnvironmentToken != nil || task.ForgeToken != "ATATT-ana" {
-		t.Errorf("the task with a refused sign-in child: %d %s, want 200 with no sign-in", rec.Code, rec.Body)
+	if rec.Code != http.StatusOK || task.DevEnvironmentToken != nil || task.ForgeToken != "ATATT-ana" ||
+		task.SignInError != "the Dispatcher could not make your dev environment token at SolidTrace" {
+		t.Errorf("the task with a refused sign-in child: %d %s, want 200 with no sign-in and its error", rec.Code,
+			rec.Body)
+	}
+}
+
+func TestADevEnvironmentGetsItsSignInAfterAShortOutageOfSolidTrace(t *testing.T) {
+	w := newAdminWorld(t)
+	d, now := w.d, w.clock()
+	saveBitbucketProject(t, d, now)
+	setForgeToken(t, d.store, "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now)
+	turnSignInOn(t, w, now)
+	w.solidTrace.RefuseNextChildTokens(2, http.StatusServiceUnavailable)
+	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
+
+	rec, task := taskOf(t, d, "env1", "e-env", now)
+
+	if rec.Code != http.StatusOK || task.DevEnvironmentToken == nil || task.SignInError != "" ||
+		len(childrenOf(w.solidTrace, anaSignInToken)) != 1 {
+		t.Errorf("the task after two 503 answers: %d %s, want a sign-in", rec.Code, rec.Body)
+	}
+}
+
+func TestADevEnvironmentThatSolidTraceDoesNotAnswerSaysWhyItHasNoSignIn(t *testing.T) {
+	w := newAdminWorld(t)
+	d, now := w.d, w.clock()
+	saveBitbucketProject(t, d, now)
+	setForgeToken(t, d.store, "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now)
+	turnSignInOn(t, w, now)
+	w.solidTrace.RefuseChildTokens(http.StatusServiceUnavailable)
+	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
+
+	rec, task := taskOf(t, d, "env1", "e-env", now)
+
+	want := "the Dispatcher could not make your dev environment token at SolidTrace, because SolidTrace did not answer"
+	if rec.Code != http.StatusOK || task.DevEnvironmentToken != nil || task.SignInError != want {
+		t.Errorf("the task while SolidTrace answers 503: %d %s, want no sign-in and %q", rec.Code, rec.Body, want)
 	}
 }
 

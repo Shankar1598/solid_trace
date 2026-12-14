@@ -3,6 +3,7 @@ package wrapper_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,6 +96,23 @@ func childrenOf(r *recorder.Recorder, parent string) []recorder.ChildToken {
 		}
 	}
 	return found
+}
+
+func TestADevEnvironmentWithNoSignInFromSolidTraceSaysSoInItsShell(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	ana.SetSignIn(true)
+	env.SolidTrace.RefuseChildTokens(http.StatusServiceUnavailable)
+
+	id, terminal := startEnvironment(t, env, ana)
+
+	want := "SolidTrace: the Dispatcher could not make your dev environment token at SolidTrace, because SolidTrace " +
+		"did not answer. So the CLI and the solidtrace MCP server of claude are not signed in as you here. To try " +
+		"again, stop this dev environment (solidtrace stop " + id + ") and start it again with solidtrace env start: " +
+		"the stop saves your work, and the new start restores it."
+	if got := shellNote(t, env, terminal); got != want {
+		t.Errorf("the shell's note is %q, want %q", got, want)
+	}
+	expectDevEnvironmentToken(t, env, ana, id, terminal, "", 1)
 }
 
 func TestADevEnvironmentSignsInAsTheStarterAlsoOnAKeptDataDisk(t *testing.T) {

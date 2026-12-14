@@ -52,7 +52,14 @@ type storedFile struct {
 func (r *Recorder) RefuseChildTokens(status int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.refuseChildren = status
+	r.refuseChildren, r.refuseChildrenFor = status, 0
+}
+
+// RefuseNextChildTokens refuses only the next n child token calls.
+func (r *Recorder) RefuseNextChildTokens(n, status int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refuseChildren, r.refuseChildrenFor = status, n
 }
 
 func (r *Recorder) RefusePath(path string) {
@@ -129,8 +136,13 @@ func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, ca
 		answerJSON(w, http.StatusNotFound, map[string]string{"error": "That token is not a child token of this token."})
 		return
 	}
-	if r.refuseChildren != 0 {
-		answerJSON(w, r.refuseChildren, map[string]any{"errors": map[string][]string{"base": {"refused by the test"}}})
+	if status := r.refuseChildren; status != 0 {
+		if r.refuseChildrenFor > 0 {
+			if r.refuseChildrenFor--; r.refuseChildrenFor == 0 {
+				r.refuseChildren = 0
+			}
+		}
+		answerJSON(w, status, map[string]any{"errors": map[string][]string{"base": {"refused by the test"}}})
 		return
 	}
 	var body struct {

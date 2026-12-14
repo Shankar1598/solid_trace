@@ -469,6 +469,9 @@ type Task struct {
 	// started a dev environment (nil: the person's switch is off). A task
 	// Run never gets it.
 	DevEnvironmentToken *DevEnvironmentToken `json:"dev_environment_token,omitempty"`
+	// SignInError says why a dev environment has no DevEnvironmentToken
+	// when its starter's switch is on ("": no error).
+	SignInError string `json:"sign_in_error,omitempty"`
 	// SessionID is the Agent session id: --session-id for the first
 	// Execution, --resume when Resume is true.
 	SessionID string `json:"session_id"`

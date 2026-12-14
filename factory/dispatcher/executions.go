@@ -255,6 +255,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		}
 	}
 	var devEnvironmentToken *dispatcherapi.DevEnvironmentToken
+	var signInError string
 	if e.kind == dispatcherapi.RunEnvironment {
 		devEnvironmentToken, err = d.devEnvironmentToken(r.Context(), e, run)
 		if errors.Is(err, errEnded) {
@@ -263,6 +264,10 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		}
 		if err != nil {
 			d.log.Warn("a dev environment starts with no sign-in", "execution", e.id, "error", err)
+			signInError = "the Dispatcher could not make your dev environment token at SolidTrace"
+			if errors.Is(err, errNoAnswer) {
+				signInError += ", because SolidTrace did not answer"
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, dispatcherapi.Task{
@@ -284,6 +289,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		AccountToken:        accountToken,
 		ClaudeToken:         starterClaudeToken,
 		DevEnvironmentToken: devEnvironmentToken,
+		SignInError:         signInError,
 		SessionID:           run.sessionID,
 		Resume:              run.resume,
 		IngestURL:           d.config.ingestURL(),

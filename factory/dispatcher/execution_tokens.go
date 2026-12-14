@@ -33,6 +33,18 @@ var sessionIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-
 var (
 	errOtherRun        = errors.New("the Agent session belongs to another Run")
 	errTooManySessions = fmt.Errorf("a Run can have at most %d Agent sessions", maxRunSessions)
+	// errNoAnswer marks a child token call that a short outage of SolidTrace
+	// explains: no answer, or a 5xx answer.
+	errNoAnswer = errors.New("SolidTrace did not answer")
+)
+
+// A Dev environment token that SolidTrace did not give gets more tries,
+// only within signInRetryWithin of the first try: a SolidTrace that hangs
+// (10 s for each try) gets one try, so the wrapper's task call (30 s)
+// does not end first.
+const (
+	signInTries       = 3
+	signInRetryWithin = 5 * time.Second
 )
 
 type childTokens struct {
@@ -61,10 +73,13 @@ func (c *childTokens) make(ctx context.Context, want child) (id, secret string, 
 	body, _ := json.Marshal(request)
 	resp, err := c.send(ctx, http.MethodPost, c.url+"/api/child_tokens", body)
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("%w: %v", errNoAnswer, err)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode/100 == 5 {
+		return "", "", fmt.Errorf("%w: it answered %d: %s", errNoAnswer, resp.StatusCode, bytes.TrimSpace(b))
+	}
 	if resp.StatusCode != http.StatusCreated {
 		return "", "", fmt.Errorf("SolidTrace answered %d: %s", resp.StatusCode, bytes.TrimSpace(b))
 	}
@@ -164,8 +179,18 @@ func (d *Dispatcher) devEnvironmentToken(ctx context.Context, e storedExecution,
 		return nil, err
 	}
 	expires := run.startedAt.Add(run.limits.Total() - run.limits.Used() + tokenMargin).UTC().Truncate(time.Second)
-	secret, err := d.executionToken(ctx, e, parent, child{name: "Dev environment " + e.runID,
-		scopes: devEnvironmentTokenScopes, expires: expires})
+	want := child{name: "Dev environment " + e.runID, scopes: devEnvironmentTokenScopes, expires: expires}
+	first := time.Now()
+	secret, err := d.executionToken(ctx, e, parent, want)
+	for try, wait := 2, time.Second; errors.Is(err, errNoAnswer) && try <= signInTries &&
+		time.Since(first)+wait <= signInRetryWithin; try, wait = try+1, 2*wait {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("make the Dev environment token: %w", err)
+		case <-time.After(wait):
+		}
+		secret, err = d.executionToken(ctx, e, parent, want)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("make the Dev environment token: %w", err)
 	}
