@@ -45,8 +45,8 @@ class ApiToken < ApplicationRecord
   end
   private_class_method :save_with_secret!
 
-  # Only issue_sign_in! makes a token with these scopes (sign_in_of_switch),
-  # so each sign-in token has the scopes as their JSON text, in this order.
+  # A sign-in token has exactly the scopes of Oauth::Scopes::SIGN_IN, in that
+  # order, as sign_in? says. Only issue_sign_in! makes one (sign_in_of_switch).
   scope :sign_ins, -> { where(parent_id: nil).where("api_tokens.scopes = ?", Oauth::Scopes::SIGN_IN.to_json) }
 
   def self.issue_child!(parent:, name:, scopes:, expires_at:, agent_session_ids: nil, project_id: nil)
@@ -80,7 +80,7 @@ class ApiToken < ApplicationRecord
   end
 
   def sign_in?
-    parent_id.nil? && scopes.is_a?(Array) && scopes.sort == Oauth::Scopes::SIGN_IN.sort
+    parent_id.nil? && scopes == Oauth::Scopes::SIGN_IN
   end
 
   def scopes_for_children

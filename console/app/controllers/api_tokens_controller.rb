@@ -3,6 +3,8 @@
 class ApiTokensController < ApplicationController
   include ApiTokenFields
 
+  SIGN_IN_OFF = "API token revoked. Sign in my Dev environments is now off: turn it on again in Settings → Account."
+
   def create
     fields = params.require(:api_token)
     token, secret = ApiToken.issue!(
@@ -19,11 +21,24 @@ class ApiTokensController < ApplicationController
   end
 
   def destroy
-    current_user.api_tokens.find(params[:id]).destroy!
+    token = current_user.api_tokens.find(params[:id])
+    return revoke_sign_in(token) if token.sign_in?
+
+    token.destroy!
     redirect_back_or_to tokens_page, notice: "API token revoked"
   end
 
   private
+
+  # Revoking the sign-in token turns "Sign in my Dev environments" off, so
+  # DevEnvironmentSignInDefaultJob does not make a new one.
+  def revoke_sign_in(token)
+    DevEnvironmentSignIn.new(user: current_user, organization: token.organization).turn_off
+    redirect_back_or_to tokens_page, notice: SIGN_IN_OFF
+  rescue Dispatcher::Refused, Dispatcher::Unavailable => e
+    redirect_back_or_to tokens_page, notice: SIGN_IN_OFF,
+                                     alert: "The Dispatcher did not clear its copy of the token: #{e.message}"
+  end
 
   def tokens_page
     organization = home_organization

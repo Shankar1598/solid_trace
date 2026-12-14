@@ -120,7 +120,7 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
   end
 
   test "a member cannot make the sign-in token or the Dispatcher's token on the API tokens page" do
-    [ SIGN_IN_SCOPES, [ "run_events:write", "issues:comment", "tokens:create", "mcp:read" ] ].each do |scopes|
+    [ SIGN_IN_SCOPES, SIGN_IN_SCOPES.reverse, [ "run_events:write", "issues:comment", "tokens:create", "mcp:read" ] ].each do |scopes|
       assert_no_difference -> { ApiToken.count } do
         post api_tokens_url, params: { api_token: { name: "Mine", scopes: scopes, organization_id: @acme.id } }, as: :json
       end
@@ -169,7 +169,34 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
     end
     assert_match "tokens:create", error.message
     token, = ApiToken.issue_sign_in!(user: @member, organization: @acme)
-    assert token.sign_in?
+    assert token.reload.sign_in?
+    assert_equal [ token ], ApiToken.sign_ins.to_a
+    assert_not ApiToken.new(scopes: SIGN_IN_SCOPES.reverse).sign_in?, "the rule of ApiToken.sign_ins: these scopes, in order"
+  end
+
+  test "a revoke of the sign-in token on the API tokens page turns the switch off, so the default job does not turn it on again" do
+    token, = switch_on
+    stub_request(:delete, SIGN_IN_URL).to_return(answer(body: { set_at: nil }))
+
+    delete api_token_url(token)
+
+    assert_empty ApiToken.all
+    assert_not_nil membership.dev_environment_sign_in_off_at
+    assert_requested(:delete, SIGN_IN_URL) { |request| as?(request, @member) }
+    assert_match "Sign in my Dev environments is now off", flash[:notice]
+    DevEnvironmentSignInDefaultJob.perform_now
+    assert_empty ApiToken.all
+  end
+
+  test "a revoke of the sign-in token on the API tokens page says when the Dispatcher did not clear its copy" do
+    token, = switch_on
+    stub_request(:delete, SIGN_IN_URL).to_timeout
+
+    delete api_token_url(token)
+
+    assert_empty ApiToken.all
+    assert_not_nil membership.dev_environment_sign_in_off_at
+    assert_match "The Dispatcher did not clear its copy of the token", flash[:alert]
   end
 
   private
