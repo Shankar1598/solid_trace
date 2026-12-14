@@ -46,6 +46,21 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("the values of a person who took over before", func(t *testing.T) {
+		os.WriteFile(filepath.Join(config, ".claude.json"), []byte(`{"hasCompletedOnboarding": false,
+			"projects": {"`+checkout+`": {"hasTrustDialogAccepted": false}}}`), 0o600)
+		if err := prepareClaudeJSON(config, template, false, checkout); err != nil {
+			t.Fatal(err)
+		}
+		got := readClaudeJSON(t, config)
+		if got["hasCompletedOnboarding"] != true {
+			t.Errorf("hasCompletedOnboarding is %v, want the template's true", got["hasCompletedOnboarding"])
+		}
+		if trust := projectOf(t, got, checkout)["hasTrustDialogAccepted"]; trust != true {
+			t.Errorf("the checkout's hasTrustDialogAccepted is %v, want true", trust)
+		}
+	})
+
 	t.Run("no template: the trust only", func(t *testing.T) {
 		other := filepath.Join(dir, "other")
 		if err := prepareClaudeJSON(other, filepath.Join(dir, "missing.json"), false, checkout); err == nil {
@@ -55,6 +70,28 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 			t.Errorf("the checkout's hasTrustDialogAccepted is %v, want true", trust)
 		}
 	})
+}
+
+func TestALinkedClaudeJSONStaysALink(t *testing.T) {
+	dir := t.TempDir()
+	template := filepath.Join(dir, "claude.json")
+	os.WriteFile(template, []byte(`{"hasCompletedOnboarding": true}`), 0o644)
+	config := filepath.Join(dir, "config")
+	os.MkdirAll(filepath.Join(dir, "dotfiles"), 0o700)
+	os.MkdirAll(config, 0o700)
+	os.WriteFile(filepath.Join(dir, "dotfiles", ".claude.json"), []byte(`{"theme": "light"}`), 0o600)
+	os.Symlink("../dotfiles/.claude.json", filepath.Join(config, ".claude.json"))
+
+	if err := prepareClaudeJSON(config, template, true, "/workspace/repo"); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := os.Readlink(filepath.Join(config, ".claude.json")); err != nil || link != "../dotfiles/.claude.json" {
+		t.Errorf(".claude.json is not the person's link: %q %v", link, err)
+	}
+	got := readClaudeJSON(t, filepath.Join(dir, "dotfiles"))
+	if got["theme"] != "light" || got["hasCompletedOnboarding"] != true {
+		t.Errorf("the link's target is %v, want the person's theme and the template's key", got)
+	}
 }
 
 func readClaudeJSON(t *testing.T, config string) map[string]any {

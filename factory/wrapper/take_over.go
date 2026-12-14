@@ -547,10 +547,12 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 // <config>/.claude.json, and keeps the other keys that the Executions
 // before wrote there. With them, the interactive Claude Code opens at its
 // prompt, with no first-run dialog. With keep (a dev environment, whose home
-// is the person's), it writes a key only when the file does not have it.
-// It runs as the run user (harness-env, prepare-shells), so it writes only
-// what that user can write. With no template, it writes the trust, and
-// gives the error.
+// is the person's), it writes a key of the template only when the file does
+// not have it. It always writes the trust. Claude Code writes false when
+// `claude -p` runs in a folder, so a false is not the person's choice. When
+// the file is a link, it writes at the link's target. It runs as the run
+// user (harness-env, prepare-shells), so it writes only what that user can
+// write. With no template, it writes the trust, and gives the error.
 func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error {
 	path := filepath.Join(config, ".claude.json")
 	got := map[string]any{}
@@ -570,9 +572,10 @@ func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error
 			templateErr = fmt.Errorf("the template %s: %w", template, err)
 		}
 		for name, value := range keys {
-			if _, has := got[name]; name != "projects" && !(keep && has) {
-				got[name] = value
+			if _, has := got[name]; name == "projects" || keep && has {
+				continue
 			}
+			got[name] = value
 		}
 	}
 	projects, _ := got["projects"].(map[string]any)
@@ -584,9 +587,7 @@ func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error
 		if project == nil {
 			project = map[string]any{}
 		}
-		if _, has := project["hasTrustDialogAccepted"]; !(keep && has) {
-			project["hasTrustDialogAccepted"] = true
-		}
+		project["hasTrustDialogAccepted"] = true
 		projects[dir] = project
 	}
 	got["projects"] = projects
@@ -597,19 +598,7 @@ func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error
 	if err := os.MkdirAll(config, 0o700); err != nil {
 		return err
 	}
-	part, err := os.CreateTemp(config, ".claude.json.part")
-	if err != nil {
-		return err
-	}
-	_, err = part.Write(b)
-	if cerr := part.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(part.Name(), path)
-	}
-	if err != nil {
-		os.Remove(part.Name())
+	if err := replaceFile(path, b, 0o600); err != nil {
 		return err
 	}
 	return templateErr

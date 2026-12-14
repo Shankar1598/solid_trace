@@ -361,6 +361,24 @@ func TestAKeptHomeWithALinkedClaudeFolderGivesTheShellWithANoteAndTheWrapperDoes
 	}
 }
 
+func TestAStartThatCannotPrepareTheShellsGivesTheShellWithANote(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	first, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `rm "$HOME/.bashrc" && mkdir "$HOME/.bashrc" && echo done-$((1+1))`, "done-2")
+	stopAndFreeDisk(t, env, ana, first)
+
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	note := regexp.MustCompile(`(?m)^SolidTrace: the wrapper could not prepare your shells \(.*read \S+/\.bashrc: ` +
+		`is a directory\)\. A new shell can start in your home, and claude can show its first-start screens\.$`)
+	if got := shellNote(t, env, terminal); !note.MatchString(got) {
+		t.Errorf("the shell's note is %q, want the note of the shells that the wrapper could not prepare", got)
+	}
+	typeLine(t, env, terminal, `echo read-$((1+2))`, "read-3")
+	if run := getRun(t, ana, second); run.State != dispatcherapi.StateTakenOver {
+		t.Errorf("the dev environment is %s (%q), want the shell", run.State, run.Reason)
+	}
+}
+
 func TestADevEnvironmentDoesNotStartOnTheBootDiskOfAVMWhoseDataDiskIsNotMounted(t *testing.T) {
 	env, ana := dataDiskEnv(t, "")
 	env.Runner.NoDataDiskMount()

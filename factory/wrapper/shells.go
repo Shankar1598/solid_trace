@@ -1,7 +1,6 @@
 package wrapper
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -51,40 +50,23 @@ func (e *execution) prepareShells(ctx context.Context, environ []string) {
 	}
 }
 
-// PrepareShells writes the shell file in HOME, adds its include line to the
+// PrepareShells writes the shell file in HOME, puts its include line in the
 // person's startup files, and puts the onboarding and the trust of each DIR
-// in CONFIG/.claude.json, with the values that the person has kept.
+// in CONFIG/.claude.json.
 func PrepareShells(args []string, stderr io.Writer) int {
 	if len(args) < 4 {
 		fmt.Fprintln(stderr, "wrapper prepare-shells: give HOME FILE TEMPLATE CONFIG [DIR...]")
 		return 2
 	}
 	home, file, template, config, dirs := args[0], args[1], args[2], args[3], args[4:]
-	err := errors.Join(writeShellFile(home, file), prepareClaudeJSON(config, template, true, dirs...))
+	err := errors.Join(replaceFile(filepath.Join(home, shellFileName), []byte(file), 0o644),
+		addShellInclude(filepath.Join(home, ".bashrc")), addShellInclude(loginFile(home)),
+		prepareClaudeJSON(config, template, true, dirs...))
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper prepare-shells:", err)
 		return 1
 	}
 	return 0
-}
-
-func writeShellFile(home, content string) error {
-	part, err := os.CreateTemp(home, shellFileName+".part")
-	if err != nil {
-		return err
-	}
-	_, err = part.WriteString(content)
-	if cerr := part.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(part.Name(), filepath.Join(home, shellFileName))
-	}
-	if err != nil {
-		os.Remove(part.Name())
-		return err
-	}
-	return errors.Join(addShellInclude(filepath.Join(home, ".bashrc")), addShellInclude(loginFile(home)))
 }
 
 // loginFile is the startup file that a login bash reads: the first of
@@ -99,9 +81,9 @@ func loginFile(home string) string {
 	return filepath.Join(home, ".profile")
 }
 
-// addShellInclude adds the include line at the end of path, only when path
-// does not have the exact line. The open follows a link, as the person's
-// shell does when it reads the file.
+// addShellInclude puts the include line at the start of path, only when path
+// does not have the exact line. At the start, a line of the person that
+// stops the read of the file (a return, or an exec of tmux) cannot skip it.
 func addShellInclude(path string) error {
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -112,17 +94,38 @@ func addShellInclude(path string) error {
 			return nil
 		}
 	}
-	add := shellInclude + "\n"
-	if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
-		add = "\n" + add
+	return replaceFile(path, append([]byte(shellInclude+"\n"), b...), 0o644)
+}
+
+// replaceFile writes b to path with a temporary file and a rename, so a
+// shell never reads a part of the file. When path is a link, it writes at
+// the link's target, as includeScript does, so the link stays. It keeps the
+// mode of the file that is there; a new file gets perm.
+func replaceFile(path string, b []byte, perm os.FileMode) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
+	}
+	part, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".part")
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString(add)
-	if cerr := f.Close(); err == nil {
+	_, err = part.Write(b)
+	if err == nil {
+		err = part.Chmod(perm)
+	}
+	if cerr := part.Close(); err == nil {
 		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(part.Name(), path)
+	}
+	if err != nil {
+		os.Remove(part.Name())
 	}
 	return err
 }
