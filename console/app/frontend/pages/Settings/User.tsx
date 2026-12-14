@@ -247,7 +247,7 @@ function DevEnvironmentSignInCard({ on_since, path }: { on_since: string | null;
           />
           <Label htmlFor="dev-environment-sign-in" data-fact="dev-environment-sign-in-state">
             {on_since
-              ? <>On since <time dateTime={on_since}>{new Date(on_since).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time>.</>
+              ? <span>On since <time dateTime={on_since}>{new Date(on_since).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time>.</span>
               : 'Off: the CLI and the MCP server in your dev environments ask you to sign in.'}
           </Label>
         </div>

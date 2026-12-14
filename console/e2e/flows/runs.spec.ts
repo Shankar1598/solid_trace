@@ -342,7 +342,7 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
   expect(errors).toEqual([])
 })
 
-test('a member sets their Personal Bitbucket and Claude tokens, starts a dev environment over MCP, commits as themselves, its shells have the Claude token, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
+test('a member sets their Personal Bitbucket and Claude tokens and turns on the sign-in, starts a dev environment over MCP, commits as themselves, its shells have the Claude token and sign in as them, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(180_000)
   const origin = new URL(baseURL!).origin
   const memberPage = await signedInPage(browser, MEMBER)
@@ -397,6 +397,16 @@ test('a member sets their Personal Bitbucket and Claude tokens, starts a dev env
     await expect(claudeCard.getByLabel('New Personal Claude token', { exact: true })).toHaveValue('')
     expect(await memberPage.content(), 'the page never holds the Claude token').not.toContain(claudeSecret)
     await claudeCard.screenshot({ path: testInfo.outputPath('claude-token-set.png') })
+
+    const signInCard = memberPage.locator('[data-section="dev-environment-sign-in"]')
+    await expect(signInCard.locator('[data-fact="dev-environment-sign-in-state"]')).toContainText('Off')
+    await signInCard.locator('[data-action="dev-environment-sign-in"]').click()
+    await expect(signInCard.locator('[data-fact="dev-environment-sign-in-state"]')).toContainText('On since')
+    await signInCard.screenshot({ path: testInfo.outputPath('dev-environment-sign-in-on.png') })
+    const signInScopes = JSON.parse(rails(`
+      print ApiToken.sign_ins_of(User.find_by!(email: ${JSON.stringify(MEMBER.email)}), Organization.find_by!(slug: ${JSON.stringify(ORG)})).map(&:scopes).to_json
+    `))
+    expect(signInScopes).toEqual([['sessions:write', 'mcp', 'tokens:create']])
     const pushesBefore = await memberPushes()
 
     const started = await tool('start_run', { project: PROJECT, kind: 'environment', machine_kind: 'local' })
@@ -469,6 +479,36 @@ test('a member sets their Personal Bitbucket and Claude tokens, starts a dev env
       shell: true, want: `claude-${claudeSecret}.`,
       line: 'bash -lic \'echo "claude-${CLAUDE_CODE_OAUTH_TOKEN:-none}."\' 2>/dev/null',
     })
+    // The same login shell has the dev environment token: the CLI signs in as the member, the token works on
+    // MCP as the member, and the checkout's local-scope solidtrace server has it.
+    const check = join(work, 'sign-in-check.sh')
+    writeFileSync(check, [
+      'f="$SOLIDTRACE_TOKEN_FILE"',
+      'token=$(python3 -c \'import json,sys;print(json.load(open(sys.argv[1]))["token"])\' "$f")',
+      'mcp=$(python3 -c \'import json,sys;print(json.load(open(sys.argv[1]))["mcp_url"])\' "$f")',
+      '"$1" capture status | grep "Sign-in"',
+      'curl -s "$mcp" -H "Authorization: Bearer $token" -H "Accept: application/json, text/event-stream" ' +
+        '-H "Content-Type: application/json" ' +
+        '-d \'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","arguments":{}}}\' ' +
+        '| grep -o "$2" | head -1 | sed "s/^/mcp-as-/"',
+      'python3 -c \'import json,os,sys; p=json.load(open(os.environ["CLAUDE_CONFIG_DIR"]+"/.claude.json"))["projects"][sys.argv[1]]; ' +
+        's=p["mcpServers"]["solidtrace"]; ' +
+        'print("mcp-entry-" + ("ok" if s["headers"]["Authorization"] == "Bearer "+sys.argv[2] and "solidtrace" in p["disabledMcpjsonServers"] else "bad"))\' ' +
+        '"$(git rev-parse --show-toplevel)" "$token"',
+      'echo "sign-in-$((1+4))"',
+    ].join('\n') + '\n')
+    const signedIn = await control('POST', `/terminals/${terminals}/type`, {
+      shell: true, want: 'sign-in-5', line: `bash -lc 'sh ${check} ${flow.cli} ${MEMBER.email}' 2>/dev/null`,
+    })
+    expect(signedIn.screen).toContain(`as ${MEMBER.email}, in the Organization`)
+    expect(signedIn.screen).toMatch(/✓ Sign-in/)
+    expect(signedIn.screen).toContain(`mcp-as-${MEMBER.email}`)
+    expect(signedIn.screen).toContain('mcp-entry-ok')
+    const children = JSON.parse(rails(`
+      user = User.find_by!(email: ${JSON.stringify(MEMBER.email)})
+      print ApiToken.sign_ins_of(user, Organization.find_by!(slug: ${JSON.stringify(ORG)})).sole.children.map(&:scopes).to_json
+    `))
+    expect(children).toEqual([['sessions:write', 'mcp']])
 
     memberPage.once('dialog', dialog => dialog.accept())
     await memberPage.locator('[data-action="stop-run"]').click()
@@ -480,6 +520,10 @@ test('a member sets their Personal Bitbucket and Claude tokens, starts a dev env
     await expect(memberPage.locator('[data-environment="attach"]')).toHaveCount(0)
     const ended = await tool('get_run', { run: runId })
     expect([ended.run.state, ended.attach, ended.ready]).toEqual(['stopped', null, false])
+    await expect.poll(() => rails(`
+      user = User.find_by!(email: ${JSON.stringify(MEMBER.email)})
+      print ApiToken.sign_ins_of(user, Organization.find_by!(slug: ${JSON.stringify(ORG)})).sole.children.count
+    `), { message: 'the Dispatcher revokes the dev environment token at the end', timeout: 30_000 }).toBe('0')
 
     expect(await memberPushes(), 'pushes with the member\'s token').toBeGreaterThan(pushesBefore)
     const wip = await control('GET', `/commits?repo=${repo}&ref=refs/agent-wip/${runId}`)
@@ -494,9 +538,16 @@ test('a member sets their Personal Bitbucket and Claude tokens, starts a dev env
     await claudeCard.locator('[data-action="clear-claude-token"]').click()
     await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Not set')
     await expect(claudeCard.locator('[data-action="clear-claude-token"]')).toHaveCount(0)
+    memberPage.once('dialog', dialog => dialog.accept())
+    await signInCard.locator('[data-action="dev-environment-sign-in"]').click()
+    await expect(signInCard.locator('[data-fact="dev-environment-sign-in-state"]')).toContainText('Off')
+    expect(rails(`print ApiToken.sign_ins_of(User.find_by!(email: ${JSON.stringify(MEMBER.email)}), Organization.find_by!(slug: ${JSON.stringify(ORG)})).size`)).toBe('0')
   } finally {
     if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
-    rails(`ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all`)
+    rails(`
+      ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all
+      ApiToken.where(user: User.find_by!(email: ${JSON.stringify(MEMBER.email)}), name: ApiToken::SIGN_IN_NAME).destroy_all
+    `)
   }
 
   await memberPage.context().close()
