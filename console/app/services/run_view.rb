@@ -212,8 +212,15 @@ class RunView
   def detail(kind, attributes)
     return "#{attributes['account.old']} to #{attributes['account.new']}" if kind == "account_switched" && attributes["account.new"].present?
     return logs_stopped(attributes) if kind == "logs_stopped"
+    return plugins(attributes) if kind == "plugins"
 
     DETAILS[kind] && attributes[DETAILS[kind]].presence
+  end
+
+  # The repository's Claude Code plugins that a task Run loads, and the ones that failed, with each reason.
+  def plugins(attributes)
+    loaded, failed = attributes.values_at("plugins.loaded", "plugins.failed").map(&:presence)
+    [ loaded && "loaded #{loaded}", failed && "failed #{failed}" ].compact.join("; ").presence
   end
 
   def logs_stopped(attributes)

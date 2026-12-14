@@ -337,6 +337,19 @@ class RunPageTest < ActionDispatch::IntegrationTest
       view["events"][2..4].map { |e| e.values_at("kind", "detail") }
   end
 
+  test "a plugins event shows the plugins that the Run loaded and the ones that failed, with each reason" do
+    stub_run([
+      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
+      event(2, "2026-10-03T10:01:00Z", "plugins", "running", "execution.id" => "x1", "plugins.loaded" => "hello@team"),
+      event(3, "2026-10-03T10:02:00Z", "plugins", "running", "execution.id" => "x2", "plugins.loaded" => "hello@team",
+        "plugins.failed" => "nope@team: not found")
+    ])
+    sign_in_as(@member)
+
+    assert_equal [ "loaded hello@team", "loaded hello@team; failed nope@team: not found" ],
+      page["events"][1..2].map { |e| e["detail"] }
+  end
+
   test "a logs_stopped event with a reason shows the reason, after the drain time when it has one" do
     list = [
       event(1, "2026-10-03T10:01:00Z", "execution_started", "running", "execution.id" => "x1", "logs.project" => "run-logs"),
