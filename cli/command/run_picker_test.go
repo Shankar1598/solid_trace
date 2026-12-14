@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/solidtrace/cli/command"
 	"github.com/solidtrace/cli/credentials"
@@ -296,6 +297,99 @@ func TestAnArrowKeyThatTwoReadsCutStaysOneKey(t *testing.T) {
 		if got.code != 0 || !slices.Equal(got.calls, []string{c.want}) {
 			t.Errorf("%q: exit %d, calls %q, stderr %q; want %s", c.keys, got.code, got.calls, got.stderr, c.want)
 		}
+	}
+}
+
+// screenOf gives the rows that the bytes leave on a terminal of the given
+// columns: a character that does not fit on its row goes to the next row.
+// A character from U+1100 up, other than "…", takes 2 columns.
+func screenOf(b string, columns int) []string {
+	var rows [][]rune
+	row, col := 0, 0
+	at := func() *[]rune {
+		for len(rows) <= row {
+			rows = append(rows, nil)
+		}
+		return &rows[row]
+	}
+	clearFrom := func(col int) { r := at(); *r = (*r)[:min(len(*r), col)] }
+	for len(b) > 0 {
+		if strings.HasPrefix(b, "\x1b[") {
+			end := strings.IndexAny(b, "AJK")
+			count := 1
+			fmt.Sscanf(b[2:end], "%d", &count)
+			switch b[end] {
+			case 'A':
+				row = max(row-count, 0)
+			case 'K':
+				clearFrom(col)
+			case 'J':
+				clearFrom(col)
+				rows = rows[:min(len(rows), row+1)]
+			}
+			b = b[end+1:]
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(b)
+		b = b[size:]
+		switch r {
+		case '\r':
+			col = 0
+		case '\n':
+			row++
+		default:
+			width := 1
+			if r >= 0x1100 && r != '…' {
+				width = 2
+			}
+			if col+width > columns {
+				row, col = row+1, 0
+			}
+			line := at()
+			for len(*line) < col {
+				*line = append(*line, ' ')
+			}
+			*line = append((*line)[:col], r)
+			for range width - 1 {
+				*line = append(*line, 0)
+			}
+			col += width
+		}
+	}
+	screen := make([]string, len(rows))
+	for i, r := range rows {
+		screen[i] = strings.ReplaceAll(string(r), "\x00", "")
+	}
+	return screen
+}
+
+func TestThePickerCutsWideTitlesToTheColumnsOfTheTerminal(t *testing.T) {
+	runs := []dispatcherapi.Run{
+		activeRun("r1", dispatcherapi.StateRunning,
+			"🐛 Fix the rounding of the tax in the cart when a coupon and a gift card are both used"),
+		activeRun("r2", dispatcherapi.StateRunning,
+			"検索インデックスを新しいクラスターに移動し、古いクラスターのデータを削除する"),
+		activeRun("r3", dispatcherapi.StateRunning, "Update the docs"),
+	}
+	got := picker{active: runs, keys: []string{keyDown, keyDown, keyEnter}, rows: 24}.run(t, "stop")
+
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r3/stop"}) {
+		t.Fatalf("exit %d, calls %q, stderr %q; want the stop of r3", got.code, got.calls, got.stderr)
+	}
+	bytes := got.terminal.screen.String()
+	erase := strings.LastIndex(bytes, "\x1b[4A")
+	last := screenOf(bytes[:erase], 80)
+	want := []string{
+		"Select a Run that you can stop (↑ ↓ and Enter, Esc cancels):",
+		"  r1  running  shop  🐛 Fix the rounding of the tax in the cart when a coupon …",
+		"  r2  running  shop  検索インデックスを新しいクラスターに移動し、古いクラスタ…",
+		"> r3  running  shop  Update the docs",
+	}
+	if !slices.Equal(last, want) {
+		t.Errorf("the screen before Enter:\n%s\nwant:\n%s", strings.Join(last, "\n"), strings.Join(want, "\n"))
+	}
+	if after := screenOf(bytes, 80); strings.Join(after, "") != "" {
+		t.Errorf("the screen after Enter:\n%s\nwant no line of the picker", strings.Join(after, "\n"))
 	}
 }
 

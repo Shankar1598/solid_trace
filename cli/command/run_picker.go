@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/cli/internal/axi"
@@ -194,6 +195,50 @@ func keysOf(b []byte, full bool) ([]pickerKey, []byte) {
 	return keys, nil
 }
 
+// cutToColumns cuts s, a line with no line break, to n terminal columns,
+// with "…" at the end of a cut line.
+func cutToColumns(s string, n int) string {
+	total := 0
+	for _, r := range s {
+		total += columnsOf(r)
+	}
+	if total <= n {
+		return s
+	}
+	used := 0
+	for i, r := range s {
+		if used += columnsOf(r); used > n-1 {
+			return s[:i] + "…"
+		}
+	}
+	return s
+}
+
+// columnsOf is how many terminal columns r takes. It gives 2 for each
+// East Asian wide character and each emoji, and also for the symbols that
+// some terminals show in 1 column and others in 2: a line that the picker
+// cuts too short does not wrap, but a line that it cuts too long wraps,
+// and the picker then cannot erase its lines.
+func columnsOf(r rune) int {
+	switch {
+	case r == 0xfe0f:
+		// The emoji form of the character before it, which can then take
+		// 2 columns.
+		return 1
+	case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf):
+		return 0
+	case r >= 0x1100 && r <= 0x115f, r >= 0x231a && r <= 0x231b, r >= 0x2329 && r <= 0x232a,
+		r >= 0x23e9 && r <= 0x23f3, r >= 0x25fd && r <= 0x25fe, r >= 0x2600 && r <= 0x27bf,
+		r >= 0x2b1b && r <= 0x2b1c, r == 0x2b50, r == 0x2b55, r >= 0x2e80 && r <= 0xa4cf,
+		r >= 0xa960 && r <= 0xa97f, r >= 0xac00 && r <= 0xd7a3, r >= 0xf900 && r <= 0xfaff,
+		r >= 0xfe10 && r <= 0xfe19, r >= 0xfe30 && r <= 0xfe6f, r >= 0xff00 && r <= 0xff60,
+		r >= 0xffe0 && r <= 0xffe6, r >= 0x16fe0 && r <= 0x1b2ff, r >= 0x1f000 && r <= 0x1faff,
+		r >= 0x20000 && r <= 0x3fffd:
+		return 2
+	}
+	return 1
+}
+
 func selectLine(term io.ReadWriter, title string, lines []string, size TerminalSize) (int, bool, error) {
 	shown := min(len(lines), max(1, size.Rows-2))
 	width := max(size.Columns-1, 10)
@@ -205,11 +250,11 @@ func selectLine(term io.ReadWriter, title string, lines []string, size TerminalS
 			if i == cursor {
 				mark = "> "
 			}
-			b.WriteString("\r\x1b[K" + mark + firstLine(lines[i], width-2) + "\r\n")
+			b.WriteString("\r\x1b[K" + mark + cutToColumns(lines[i], width-2) + "\r\n")
 		}
 		io.WriteString(term, b.String())
 	}
-	io.WriteString(term, firstLine(title, width)+"\r\n")
+	io.WriteString(term, cutToColumns(title, width)+"\r\n")
 	draw()
 	erase := func() { fmt.Fprintf(term, "\x1b[%dA\r\x1b[J", shown+1) }
 	buf := make([]byte, 64)
