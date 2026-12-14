@@ -312,7 +312,7 @@ func fillPluginCache(ctx context.Context, claude, dir, entry string, plan cacheP
 	}
 	maps.Copy(record.Plugins, installed)
 	b, _ := json.Marshal(record)
-	if err := writeFileAtomic(filepath.Join(entry, "plugins.json"), b); err != nil {
+	if err := replaceFile(filepath.Join(entry, "plugins.json"), b, 0o600); err != nil {
 		fmt.Fprintln(os.Stderr, "wrapper repo-plugins: record the plugin cache:", err)
 	}
 	return record, installErrs, nil
@@ -401,28 +401,7 @@ func lockEntry(ctx context.Context, entry string) (func(), error) {
 	return func() { f.Close() }, nil
 }
 
-func writeFileAtomic(path string, b []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		os.Remove(f.Name())
-	}
-	return err
-}
-
 func exists(path string) bool {
-	if path == "" {
-		return false
-	}
 	_, err := os.Stat(path)
 	return err == nil
 }
