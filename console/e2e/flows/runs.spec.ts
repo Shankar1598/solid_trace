@@ -372,6 +372,13 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     (await control('GET', '/pushes')).pushes.filter((p: { repo: string; user: string }) => p.repo === repo && p.user === MEMBER.email).length
   const membership = `User.find_by!(email: ${JSON.stringify(MEMBER.email)}).organization_users.find_by!(organization: Organization.find_by!(slug: ${JSON.stringify(ORG)}))`
   const signIns = `ApiToken.sign_ins.where(user: User.find_by!(email: ${JSON.stringify(MEMBER.email)}), organization: Organization.find_by!(slug: ${JSON.stringify(ORG)}))`
+  // The default job's step for the member alone. The job turns the sign-in on for each member of each Organization
+  // with a Dispatcher, and the flow must leave no sign-in token of another person.
+  const turnOnByDefault = `
+    membership = ${membership}
+    print OrganizationUser.without_dev_environment_sign_in.exists?(membership.id)
+    DevEnvironmentSignIn.new(user: membership.user, organization: membership.organization).turn_on_by_default
+  `
 
   try {
     const refused = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local'])
@@ -400,8 +407,10 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     expect(await memberPage.content(), 'the page never holds the Claude token').not.toContain(claudeSecret)
     await claudeCard.screenshot({ path: testInfo.outputPath('claude-token-set.png') })
 
-    // A run of this flow before turned the sign-in off at its end: start as a member who did not choose.
-    rails(`${membership}.update!(dev_environment_sign_in_off_at: nil); DevEnvironmentSignInDefaultJob.perform_now`)
+    // The flow ends with the sign-in off, so clear the off choice first. When the stack's own default job turns it
+    // on first, the member is not missing (false) and the flow makes no second token.
+    rails(`${membership}.update!(dev_environment_sign_in_off_at: nil)`)
+    expect(rails(`${turnOnByDefault}; print ${signIns}.count`), 'the default turns the sign-in on for the member').toMatch(/^(true|false)1$/)
     await memberPage.reload()
     const signInCard = memberPage.locator('[data-section="dev-environment-sign-in"]')
     await expect(signInCard.locator('[data-fact="dev-environment-sign-in-state"]')).toContainText('On since')
@@ -544,7 +553,7 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     memberPage.once('dialog', dialog => dialog.accept())
     await signInCard.locator('[data-action="dev-environment-sign-in"]').click()
     await expect(signInCard.locator('[data-fact="dev-environment-sign-in-state"]')).toContainText('Off')
-    expect(rails(`DevEnvironmentSignInDefaultJob.perform_now; print ${signIns}.size`), 'the default job keeps the off choice').toBe('0')
+    expect(rails(`${turnOnByDefault}; print ${signIns}.size`), 'the default keeps the off choice').toBe('false0')
   } finally {
     if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
     rails(`
