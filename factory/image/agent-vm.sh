@@ -23,6 +23,8 @@ VECTOR_SHA256=f69d412daca83eb4bd7bf561c92202b2ddf29123a8766412866a3d3a9a11f2cf
 here="$(cd "$(dirname "$0")" && pwd)"
 phase="${1:-all}"
 run_user=agent
+# The wrapper's default (WRAPPER_PLUGIN_MARKETPLACE).
+plugin_marketplace=/opt/solidtrace/marketplace
 access_group="${FACTORY_ACCESS_GROUP-factory-access}"
 proxy_url="${FACTORY_PROXY_URL:-}"
 dispatcher_host="${FACTORY_DISPATCHER_HOST:-}"
@@ -256,13 +258,13 @@ data_disk() {
 factory_binaries() {
   put "$bin_dir/factory-wrapper" /usr/local/bin/factory-wrapper 755
   put "$bin_dir/solidtrace" /usr/local/bin/solidtrace 755
-  install -d -o root -g root -m 755 /opt/solidtrace
-  rm -rf /opt/solidtrace/marketplace.new
-  cp -R "$bin_dir/marketplace" /opt/solidtrace/marketplace.new
-  chown -R root:root /opt/solidtrace/marketplace.new
-  chmod -R u=rwX,go=rX /opt/solidtrace/marketplace.new
-  rm -rf /opt/solidtrace/marketplace
-  mv /opt/solidtrace/marketplace.new /opt/solidtrace/marketplace
+  install -d -o root -g root -m 755 "$(dirname "$plugin_marketplace")"
+  rm -rf "$plugin_marketplace.new"
+  cp -R "$bin_dir/marketplace" "$plugin_marketplace.new"
+  chown -R root:root "$plugin_marketplace.new"
+  chmod -R u=rwX,go=rX "$plugin_marketplace.new"
+  rm -rf "$plugin_marketplace"
+  mv "$plugin_marketplace.new" "$plugin_marketplace"
 }
 
 if [ "$phase" != factory ]; then

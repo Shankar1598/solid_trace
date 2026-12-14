@@ -214,11 +214,12 @@ assert "working" in state.get("enum", []) or "working" in state.get("description
 # wrapper and the CLI, and only root can change a file of it.
 plugin_folder_is_the_releases_and_roots() {
   local sums='find . -type f | LC_ALL=C sort | xargs -d "\n" sha256sum; find . -type f -perm -u+x | LC_ALL=C sort'
-  local got want
+  local got expected
   got="$(as root sh -c "cd /opt/solidtrace/marketplace && $sums")" || want "/opt/solidtrace/marketplace"
-  want="$(cd "$work" && rm -rf release && mkdir -p release/cli && cp -R "$repo/.claude-plugin" release/ &&
+  expected="$(cd "$work" && rm -rf release && mkdir -p release/cli && cp -R "$repo/.claude-plugin" release/ &&
     cp -R "$repo/cli/plugin" release/cli/ && cd release && sh -c "$sums")"
-  [ "$got" = "$want" ] || want "the marketplace file and the plugin of the checkout: $(diff <(echo "$want") <(echo "$got") | head -n 8)"
+  [ "$got" = "$expected" ] ||
+    want "the marketplace file and the plugin of the checkout: $(diff <(echo "$expected") <(echo "$got") | head -n 8)"
   [ -z "$(as root find /opt/solidtrace ! -user root -o ! -group root -o -perm /022)" ] ||
     want "root:root and no write for others on each file in /opt/solidtrace"
   as agent test -r /opt/solidtrace/marketplace/cli/plugin/.claude-plugin/plugin.json || want "the plugin readable by the run user"

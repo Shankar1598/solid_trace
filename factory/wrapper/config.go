@@ -112,7 +112,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		limitEvery:        limitEvery,
 		hc:                getenv(EnvHC),
 		claudeTemplate:    getenv(EnvClaudeTemplate),
-		pluginMarketplace: cmp.Or(getenv(EnvPluginMarketplace), "/opt/solidtrace/marketplace"),
+		pluginMarketplace: cmp.Or(getenv(EnvPluginMarketplace), defaultPluginMarketplace),
 		machine:           machineAt(getenv(EnvMachineRoot)),
 		mount:             cmp.Or(getenv(EnvMount), "mount"),
 	}

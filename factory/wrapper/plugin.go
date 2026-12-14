@@ -23,6 +23,10 @@ const pluginID = "solidtrace@solidtrace"
 // at the path that factory/image/build gives it.
 const PluginManifest = "cli/plugin/.claude-plugin/plugin.json"
 
+// defaultPluginMarketplace is the folder where factory/image/agent-vm.sh puts
+// the marketplace (plugin_marketplace there).
+const defaultPluginMarketplace = "/opt/solidtrace/marketplace"
+
 // pluginWait is a minute: the install takes less than a second with no network, so a longer one is a hung claude.
 const pluginWait = time.Minute
 
