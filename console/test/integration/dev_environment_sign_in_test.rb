@@ -42,13 +42,15 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
     assert_requested :put, SIGN_IN_URL, times: 1
   end
 
-  test "a token that the Dispatcher does not take is revoked at once, and the page says why" do
+  test "a token that the Dispatcher does not take is revoked at once and its copy cleared, and the page says why" do
     stub_request(:put, SIGN_IN_URL).to_return(answer(status: 503, body: { error: "the Dispatcher is busy" }))
+    stub_request(:delete, SIGN_IN_URL).to_timeout
 
     put PATH, headers: inertia
 
     assert_redirected_to "/acme/settings/user"
     assert_empty @member.api_tokens.reload
+    assert_requested :delete, SIGN_IN_URL, times: 1
     assert_equal({ "dev_environment_sign_in" => "The Dispatcher is busy" }, inertia_errors)
     assert_nil sign_in_prop["on_since"]
   end

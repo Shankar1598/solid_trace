@@ -12,9 +12,14 @@ class DevEnvironmentSignInDefaultJobTest < ActiveSupport::TestCase
     @acme = create(:organization, slug: "acme", dispatcher_url: ACME)
     @beta = create(:organization, slug: "beta", dispatcher_url: BETA)
     @sent = Hash.new { |hash, key| hash[key] = [] }
+    @cleared = Hash.new { |hash, key| hash[key] = [] }
     [ ACME, BETA ].each do |url|
       stub_request(:put, url + PATH).with { |r| @sent[url] << JSON.parse(r.body)["token"] }
         .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { set_at: "x" }.to_json)
+      stub_request(:delete, url + PATH).to_return do |request|
+        @cleared[url] << user_of(request)
+        ok
+      end
     end
   end
 
@@ -139,6 +144,7 @@ class DevEnvironmentSignInDefaultJobTest < ActiveSupport::TestCase
 
     assert_not ApiToken.exists?(user: refused)
     others.each { |user| assert ApiToken.sign_ins.exists?(user: user, organization: @acme) }
+    assert_not_requested :delete, ACME + PATH
   end
 
   test "a 5xx refusal skips the Organization for this run" do
@@ -161,6 +167,63 @@ class DevEnvironmentSignInDefaultJobTest < ActiveSupport::TestCase
     assert_empty ApiToken.all
     assert_not_nil @acme.organization_users.find_by!(user: user).dev_environment_sign_in_off_at
     assert_not_requested :put, %r{#{PATH}\z}
+  end
+
+  test "a PUT that times out or ends in a 5xx may have stored the token: Console revokes it and clears the Dispatcher's copy" do
+    held = {}
+    2.times { member_of(@acme) }
+    member_of(@beta)
+    { ACME => -> { raise Net::ReadTimeout }, BETA => -> { { status: 503, body: "{}" } } }.each do |url, failure|
+      stub_request(:put, url + PATH).to_return do |request|
+        held[[ url, user_of(request) ]] = JSON.parse(request.body)["token"]
+        failure.call
+      end
+      stub_request(:delete, url + PATH).to_return do |request|
+        held.delete([ url, user_of(request) ])
+        ok
+      end
+    end
+
+    DevEnvironmentSignInDefaultJob.perform_now
+
+    assert_empty ApiToken.all
+    assert_empty held
+    assert_requested :put, ACME + PATH, times: 1
+  end
+
+  test "a clear that fails after a PUT that timed out keeps the PUT's error, so the job skips the Organization" do
+    2.times { member_of(@acme) }
+    stub_request(:put, ACME + PATH).to_timeout
+    stub_request(:delete, ACME + PATH).to_return(status: 503, headers: { "Content-Type" => "application/json" }, body: "{}")
+
+    DevEnvironmentSignInDefaultJob.perform_now
+
+    assert_requested :put, ACME + PATH, times: 1
+    assert_requested :delete, ACME + PATH, times: 1
+    assert_empty ApiToken.all
+  end
+
+  test "an Off and an On of the person while the job's PUT runs: the Dispatcher keeps the token of the person's On" do
+    user = member_of(@acme)
+    held = nil
+    raced = false
+    stub_request(:put, ACME + PATH).to_return do |request|
+      held = JSON.parse(request.body)["token"]
+      unless raced
+        raced = true
+        DevEnvironmentSignIn.new(user: user, organization: @acme).turn_off
+        DevEnvironmentSignIn.new(user: user, organization: @acme).turn_on
+      end
+      ok
+    end
+    stub_request(:delete, ACME + PATH).to_return do
+      held = nil
+      ok
+    end
+
+    2.times { DevEnvironmentSignInDefaultJob.perform_now }
+
+    assert_equal ApiToken.sign_ins.sole, ApiToken.find_by_secret(held.to_s)
   end
 
   test "an Off or a revoke while the Dispatcher takes the token clears the Dispatcher's copy" do
@@ -187,6 +250,10 @@ class DevEnvironmentSignInDefaultJobTest < ActiveSupport::TestCase
   end
 
   private
+
+  def ok
+    { status: 200, headers: { "Content-Type" => "application/json" }, body: "{}" }
+  end
 
   def user_of(request)
     Oauth::ConsoleToken.find_live(request.headers["Authorization"].to_s.delete_prefix("Bearer ")).user

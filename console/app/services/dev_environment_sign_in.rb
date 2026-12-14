@@ -36,8 +36,9 @@ class DevEnvironmentSignIn
 
     begin
       person_token.set(secret)
-    rescue Dispatcher::Refused, Dispatcher::Unavailable
+    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
       token.destroy!
+      clear_unless_on_after_failure if e.is_a?(Dispatcher::Unavailable) || e.server_fault?
       raise
     end
     withdraw_if_turned_off(token)
@@ -47,7 +48,19 @@ class DevEnvironmentSignIn
     return if ApiToken.exists?(token.id) && membership.dev_environment_sign_in_off_at.nil?
 
     token.destroy
-    person_token.clear
+    clear_unless_on
+  end
+
+  # A newer sign-in token's own PUT replaced the Dispatcher's copy.
+  def clear_unless_on
+    person_token.clear unless tokens.exists?
+  end
+
+  # The Dispatcher may have stored the token before the failure.
+  def clear_unless_on_after_failure
+    clear_unless_on
+  rescue Dispatcher::Refused, Dispatcher::Unavailable
+    nil
   end
 
   def membership
