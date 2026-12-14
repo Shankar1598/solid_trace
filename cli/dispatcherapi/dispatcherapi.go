@@ -1814,8 +1814,9 @@ func (c *Client) Environments(ctx context.Context) ([]Run, error) {
 
 // ActiveRuns reads the token's person's Active Runs, newest first: the
 // Runs that the person started, and the Runs with a take-over of the
-// person that has not ended. They have no Executions. A Dispatcher from
-// before the Run picker answers 404.
+// person that has not ended. A taken-over Run is one of them only while
+// the person holds its take-over. They have no Executions. A Dispatcher
+// from before the Run picker answers 404.
 func (c *Client) ActiveRuns(ctx context.Context) ([]Run, error) {
 	var runs Runs
 	err := c.call(ctx, http.MethodGet, "/active-runs", nil, &runs)

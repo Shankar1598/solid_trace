@@ -707,15 +707,19 @@ func (s *store) runs(organizationID string, limit int) ([]dispatcherapi.Run, err
 
 // activeRuns gives the person's Active Runs, newest first: the Runs that
 // the person started, and the Runs with a take-over of the person that
-// has not ended. stoppable has each state but done, failed and stopped.
+// has not ended. A taken-over Run is one of them only while the person
+// holds its take-over: the Run picker does not offer a Run that another
+// person works in.
 func (s *store) activeRuns(organizationID, personID string, limit int) ([]dispatcherapi.Run, error) {
-	return s.queryRuns(`SELECT `+runColumns+` FROM runs WHERE organization_id = ? AND closed_at IS NULL
-		AND (state IN `+inList(len(stoppable))+` OR pr_id != 0)
-		AND ((started_by_kind = '' AND started_by_id = ?) OR EXISTS (SELECT 1 FROM executions e
-			WHERE e.run_id = runs.id AND e.taken_over_by_id = ? AND e.state != ?))
+	const holds = `EXISTS (SELECT 1 FROM executions e WHERE e.run_id = runs.id AND e.taken_over_by_id = ?
+		AND e.state != ?)`
+	return s.queryRuns(`SELECT `+runColumns+` FROM runs WHERE organization_id = ?
+		AND `+activeRunSQL(dispatcherapi.StateTakenOver)+`
+		AND ((started_by_kind = '' AND started_by_id = ?) OR `+holds+`) AND (state != ? OR `+holds+`)
 		ORDER BY created_at DESC, id DESC LIMIT ?`,
-		slices.Concat([]any{organizationID}, anys(stoppable),
-			[]any{personID, personID, dispatcherapi.ExecutionEnded, limit})...)
+		slices.Concat([]any{organizationID}, activeRunArgs(dispatcherapi.StateTakenOver),
+			[]any{personID, personID, dispatcherapi.ExecutionEnded, dispatcherapi.StateTakenOver, personID,
+				dispatcherapi.ExecutionEnded, limit})...)
 }
 
 func (s *store) queryRuns(query string, args ...any) ([]dispatcherapi.Run, error) {

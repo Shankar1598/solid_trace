@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -25,13 +26,15 @@ const (
 	closeNoActivity = "no_activity"
 )
 
-func activeRunSQL() string {
-	return `(closed_at IS NULL AND (state IN ` + inList(len(activeStates)) + ` OR pr_id != 0))`
+// activeRunSQL is the condition of an Active Run. Each state in also
+// counts as one more active state, and activeRunArgs gets the same states.
+func activeRunSQL(also ...string) string {
+	return `(closed_at IS NULL AND (state IN ` + inList(len(activeStates)+len(also)) + ` OR pr_id != 0))`
 }
 
 const noLiveExecutionSQL = `NOT EXISTS (SELECT 1 FROM executions e WHERE e.run_id = runs.id AND e.state != ?)`
 
-func activeRunArgs() []any { return anys(activeStates) }
+func activeRunArgs(also ...string) []any { return anys(slices.Concat(activeStates, also)) }
 
 func (d *Dispatcher) closeLoop(ctx context.Context) {
 	var nextCheck time.Time
