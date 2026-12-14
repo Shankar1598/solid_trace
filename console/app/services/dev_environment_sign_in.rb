@@ -21,8 +21,7 @@ class DevEnvironmentSignIn
   def turn_on
     return if on_since
 
-    token, secret = ApiToken.issue!(user: @user, organization_id: @organization.id, name: ApiToken::SIGN_IN_NAME,
-                                    scopes: Oauth::Scopes::SIGN_IN, made_by_sign_in_switch: true)
+    token, secret = ApiToken.issue_sign_in!(user: @user, organization: @organization)
     begin
       person_token.set(secret)
     rescue Dispatcher::Refused, Dispatcher::Unavailable

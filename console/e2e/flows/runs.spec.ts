@@ -480,7 +480,8 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
       line: 'bash -lic \'echo "claude-${CLAUDE_CODE_OAUTH_TOKEN:-none}."\' 2>/dev/null',
     })
     // The same login shell has the dev environment token: the CLI signs in as the member, the token works on
-    // MCP as the member, and the checkout's local-scope solidtrace server has it.
+    // MCP as the member, and the checkout's local-scope solidtrace server reads it with its headersHelper, so
+    // .claude.json on the data disk does not hold it.
     const check = join(work, 'sign-in-check.sh')
     writeFileSync(check, [
       'f="$SOLIDTRACE_TOKEN_FILE"',
@@ -491,10 +492,14 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
         '-H "Content-Type: application/json" ' +
         '-d \'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","arguments":{}}}\' ' +
         '| grep -o "$2" | head -1 | sed "s/^/mcp-as-/"',
-      'python3 -c \'import json,os,sys; p=json.load(open(os.environ["CLAUDE_CONFIG_DIR"]+"/.claude.json"))["projects"][sys.argv[1]]; ' +
+      'top="$(git rev-parse --show-toplevel)"',
+      'helper=$(python3 -c \'import json,os,sys; p=json.load(open(os.environ["CLAUDE_CONFIG_DIR"]+"/.claude.json"))["projects"][sys.argv[1]]; ' +
         's=p["mcpServers"]["solidtrace"]; ' +
-        'print("mcp-entry-" + ("ok" if s["headers"]["Authorization"] == "Bearer "+sys.argv[2] and "solidtrace" in p["disabledMcpjsonServers"] else "bad"))\' ' +
-        '"$(git rev-parse --show-toplevel)" "$token"',
+        'local=os.path.join(sys.argv[1], ".claude", "settings.local.json"); ' +
+        'moved=json.load(open(local)).get("disabledMcpjsonServers", []) if os.path.exists(local) else []; ' +
+        'print(s["headersHelper"] if "Authorization" not in s.get("headers", {}) and "solidtrace" in p.get("disabledMcpjsonServers", []) + moved else "")\' "$top")',
+      'sh -c "$helper" | grep -o "Bearer $token" | sed "s/^Bearer .*/mcp-helper-ok/"',
+      'grep -c "$token" "$CLAUDE_CONFIG_DIR/.claude.json" | sed "s/^/token-in-claude-json-/"',
       'echo "sign-in-$((1+4))"',
     ].join('\n') + '\n')
     const signedIn = await control('POST', `/terminals/${terminals}/type`, {
@@ -503,7 +508,8 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
     expect(signedIn.screen).toContain(`as ${MEMBER.email}, in the Organization`)
     expect(signedIn.screen).toMatch(/✓ Sign-in/)
     expect(signedIn.screen).toContain(`mcp-as-${MEMBER.email}`)
-    expect(signedIn.screen).toContain('mcp-entry-ok')
+    expect(signedIn.screen).toContain('mcp-helper-ok')
+    expect(signedIn.screen).toContain('token-in-claude-json-0')
     const children = JSON.parse(rails(`
       user = User.find_by!(email: ${JSON.stringify(MEMBER.email)})
       print ApiToken.sign_ins_of(user, Organization.find_by!(slug: ${JSON.stringify(ORG)})).sole.children.map(&:scopes).to_json
@@ -544,9 +550,15 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
     expect(rails(`print ApiToken.sign_ins_of(User.find_by!(email: ${JSON.stringify(MEMBER.email)}), Organization.find_by!(slug: ${JSON.stringify(ORG)})).size`)).toBe('0')
   } finally {
     if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
+    // Console's own off: it revokes the sign-in token and clears the Dispatcher's sealed copy.
     rails(`
       ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all
-      ApiToken.where(user: User.find_by!(email: ${JSON.stringify(MEMBER.email)}), name: ApiToken::SIGN_IN_NAME).destroy_all
+      begin
+        DevEnvironmentSignIn.new(user: User.find_by!(email: ${JSON.stringify(MEMBER.email)}),
+                                 organization: Organization.find_by!(slug: ${JSON.stringify(ORG)})).turn_off
+      rescue Dispatcher::Refused, Dispatcher::Unavailable => e
+        warn "the Dispatcher did not clear its copy of the sign-in token: #{e.message}"
+      end
     `)
   }
 

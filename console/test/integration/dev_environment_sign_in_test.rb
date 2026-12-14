@@ -111,6 +111,49 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a sign-in token and its child are not the Dispatcher's token for Issue comments, introspection or the token list" do
+    parent, secret = switch_on
+    _, child = make_child(secret)
+    _, caller = ApiToken.issue!(user: create(:user), name: "Service")
+
+    post oauth_introspect_url, params: { token: child }, headers: { "Authorization" => "Bearer #{caller}" }
+    assert_equal({ "id" => parent.id, "name" => ApiToken::SIGN_IN_NAME, "dispatcher" => false },
+                 response.parsed_body["parent"])
+
+    listed = ApiTokenSerializer.new(parent).as_json
+    assert_equal false, listed[:dispatcher]
+    assert_not listed.key?(:children)
+
+    [ secret, child ].each do |token|
+      post issue_comments_api_url, params: { project: "shop", issue: 1, body: "The cause.", run_id: "r1" },
+                                   headers: { "Authorization" => "Bearer #{token}" }, as: :json
+      assert_response :forbidden
+    end
+  end
+
+  test "an Organization with no Dispatcher has no switch, and refuses an on and an off with no token" do
+    @acme.update!(dispatcher_url: nil)
+
+    assert_nil sign_in_prop
+
+    assert_no_difference -> { ApiToken.count } do
+      put PATH, headers: inertia
+      assert_response :not_found
+      delete PATH, headers: inertia
+      assert_response :not_found
+    end
+    assert_not_requested :any, /#{DISPATCHER}/
+  end
+
+  test "only the switch makes a sign-in token" do
+    error = assert_raises(ActiveRecord::RecordInvalid) do
+      ApiToken.issue!(user: @member, name: "Mine", scopes: SIGN_IN_SCOPES, organization_id: @acme.id)
+    end
+    assert_match "tokens:create", error.message
+    token, = ApiToken.issue_sign_in!(user: @member, organization: @acme)
+    assert token.sign_in?
+  end
+
   private
 
   def switch_on

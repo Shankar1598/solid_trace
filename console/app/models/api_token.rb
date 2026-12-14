@@ -16,9 +16,9 @@ class ApiToken < ApplicationRecord
   belongs_to :parent, class_name: "ApiToken", optional: true, inverse_of: :children
   has_many :children, class_name: "ApiToken", foreign_key: :parent_id, inverse_of: :parent, dependent: :delete_all
 
-  # Only the switch "Sign in my Dev environments" sets it: it alone makes a
-  # Dev environment sign-in token.
-  attribute :made_by_sign_in_switch, :boolean, default: false
+  # Only issue_sign_in! sets it: only the switch "Sign in my Dev
+  # environments" makes a Dev environment sign-in token.
+  attr_accessor :made_by_sign_in_switch
 
   validates :name, presence: true, length: { maximum: 100 }
   validates :token_digest, presence: true, uniqueness: true
@@ -27,14 +27,27 @@ class ApiToken < ApplicationRecord
            on: :create
 
   def self.issue!(user:, name:, scopes: [], organization_id: nil, expires_at: nil, agent_session_ids: nil, project_id: nil,
-                  parent: nil, made_by_sign_in_switch: false)
+                  parent: nil)
+    save_with_secret!(new(user: user, name: name.to_s.strip, scopes: scopes.is_a?(Array) ? scopes.uniq : scopes,
+                          organization_id: organization_id.presence, expires_at: expires_at.presence,
+                          agent_session_ids: agent_session_ids, project_id: project_id.presence, parent: parent))
+  end
+
+  # The Dev environment sign-in token of user in organization. Only the
+  # switch "Sign in my Dev environments" calls it.
+  def self.issue_sign_in!(user:, organization:)
+    token = new(user: user, organization: organization, name: SIGN_IN_NAME, scopes: Oauth::Scopes::SIGN_IN)
+    token.made_by_sign_in_switch = true
+    save_with_secret!(token)
+  end
+
+  def self.save_with_secret!(token)
     secret = PREFIX + SecureRandom.urlsafe_base64(SECRET_BYTES)
-    token = create!(user: user, name: name.to_s.strip, token_digest: digest(secret),
-                    scopes: scopes.is_a?(Array) ? scopes.uniq : scopes, organization_id: organization_id.presence,
-                    expires_at: expires_at.presence, agent_session_ids: agent_session_ids,
-                    project_id: project_id.presence, parent: parent, made_by_sign_in_switch: made_by_sign_in_switch)
+    token.token_digest = digest(secret)
+    token.save!
     [ token, secret ]
   end
+  private_class_method :save_with_secret!
 
   def self.sign_ins_of(user, organization)
     where(user: user, organization: organization, parent_id: nil).select(&:sign_in?)
