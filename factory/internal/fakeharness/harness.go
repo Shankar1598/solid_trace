@@ -187,7 +187,7 @@ func ParseScript(b []byte) ([]map[string]any, error) {
 		if step, ok := o["fake"]; ok {
 			switch step {
 			case "about", "await_message", "await_interrupt", "busy", "deliver", "sleep", "exit", "run", "tool", "stop",
-				"await_eof":
+				"await_eof", "skill":
 			default:
 				return nil, fmt.Errorf("line %d: no step %q", n+1, step)
 			}
