@@ -786,14 +786,14 @@ func executionsIn(ctx context.Context, q contextQuerier, runID, vmSSH string) ([
 		var dispatched int64
 		var started, ended, delivered, exit, ready sql.NullInt64
 		var byID, byName string
+		var zone, runUser string
 		var kind dispatcherapi.RunKind
-		machine := place{}
 		if err := rows.Scan(&e.ID, &e.State, &dispatched, &started, &ended, &delivered, &e.EndReason, &exit,
-			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &machine.zone, &machine.runUser, &byID, &byName,
+			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &zone, &runUser, &byID, &byName,
 			&ready, &e.LogsProject, &kind); err != nil {
 			return nil, err
 		}
-		machine.vm, machine.terminal = e.VM, terminalOf(kind, e.Form)
+		machine := placeOf(e.VM, zone, runUser, kind, e.Form)
 		if c := machine.commands(vmSSH); c.attach != "" {
 			e.Attach, e.Shell, e.RootShell, e.HerdrVia, e.Terminal = c.attach, c.shell, c.rootShell, c.herdrVia,
 				machine.terminal

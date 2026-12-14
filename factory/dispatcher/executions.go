@@ -336,6 +336,12 @@ type place struct {
 	vm, zone, runUser, terminal string
 }
 
+// placeOf is the place of an Execution, with the terminal of its Run kind
+// and form.
+func placeOf(vm, zone, runUser string, kind dispatcherapi.RunKind, form string) place {
+	return place{vm: vm, zone: zone, runUser: runUser, terminal: terminalOf(kind, form)}
+}
+
 func terminalOf(kind dispatcherapi.RunKind, form string) string {
 	switch {
 	case kind == dispatcherapi.RunEnvironment:
@@ -371,6 +377,12 @@ func (p place) commands(vmSSH string) reachCommands {
 		// connect, the one Herdr command that the image's sudo rule allows.
 		herdrVia: prefix + "-T sudo -n -u " + p.runUser + " -H hc connect #",
 	}
+}
+
+// details are the commands as the details of a run event.
+func (c reachCommands) details() map[string]string {
+	return map[string]string{"execution.attach": c.attach, "execution.shell": c.shell,
+		"execution.root_shell": c.rootShell, "execution.herdr_via": c.herdrVia}
 }
 
 func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request, e storedExecution) {

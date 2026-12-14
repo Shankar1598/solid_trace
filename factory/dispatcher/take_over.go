@@ -215,18 +215,18 @@ func (s *store) addPlaceAndCommands(tx *sql.Tx, executionID string, details map[
 	if details["execution.form"] != dispatcherapi.FormInteractive {
 		return nil
 	}
+	var vm, zone, runUser string
 	var kind dispatcherapi.RunKind
-	machine := place{}
 	if err := tx.QueryRow(`SELECT e.vm, e.zone, e.run_user, r.kind FROM executions e JOIN runs r ON r.id = e.run_id
-		WHERE e.id = ?`, executionID).Scan(&machine.vm, &machine.zone, &machine.runUser, &kind); err != nil {
+		WHERE e.id = ?`, executionID).Scan(&vm, &zone, &runUser, &kind); err != nil {
 		return err
 	}
-	machine.terminal = terminalOf(kind, dispatcherapi.FormInteractive)
-	if c := machine.commands(s.vmSSH); c.attach != "" {
-		details["execution.attach"] = c.attach
-		details["execution.shell"] = c.shell
-		details["execution.root_shell"] = c.rootShell
-		details["execution.herdr_via"] = c.herdrVia
+	c := placeOf(vm, zone, runUser, kind, dispatcherapi.FormInteractive).commands(s.vmSSH)
+	if c.attach == "" {
+		return nil
+	}
+	for name, command := range c.details() {
+		details[name] = command
 	}
 	return nil
 }

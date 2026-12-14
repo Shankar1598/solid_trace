@@ -125,13 +125,15 @@ func TestTheDispatcherRefusesACreateCommandWithNoDataDisk(t *testing.T) {
 
 func TestTheConfigurationNamesTheOneWrongNomadSetting(t *testing.T) {
 	cases := map[string]map[string]string{
-		dispatcher.EnvNomadAddress:       {dispatcher.EnvNomadAddress: "nomad:4646"},
-		dispatcher.EnvMachineKinds:       {dispatcher.EnvMachineKinds: ""},
-		dispatcher.EnvDefaultMachineKind: {dispatcher.EnvDefaultMachineKind: "huge"},
-		dispatcher.EnvWrapperURL:         {dispatcher.EnvWrapperURL: ""},
-		dispatcher.EnvWrapperCommand:     {dispatcher.EnvWrapperCommand: "factory-wrapper"},
-		dispatcher.EnvVMSSH:              {dispatcher.EnvVMSSH: "ssh {vm}\nrm -rf /"},
-		dispatcher.EnvVMSSH + " command": {dispatcher.EnvVMSSH: "ssh -t {vm} sudo -u {run_user} hc attach {terminal}"},
+		dispatcher.EnvNomadAddress:        {dispatcher.EnvNomadAddress: "nomad:4646"},
+		dispatcher.EnvMachineKinds:        {dispatcher.EnvMachineKinds: ""},
+		dispatcher.EnvDefaultMachineKind:  {dispatcher.EnvDefaultMachineKind: "huge"},
+		dispatcher.EnvWrapperURL:          {dispatcher.EnvWrapperURL: ""},
+		dispatcher.EnvWrapperCommand:      {dispatcher.EnvWrapperCommand: "factory-wrapper"},
+		dispatcher.EnvVMSSH:               {dispatcher.EnvVMSSH: "ssh {vm}\nrm -rf /"},
+		dispatcher.EnvVMSSH + " command":  {dispatcher.EnvVMSSH: "ssh -t {vm} sudo -u {run_user} hc attach {terminal}"},
+		dispatcher.EnvVMSSH + " run user": {dispatcher.EnvVMSSH: "ssh {run_user}@{vm}"},
+		dispatcher.EnvVMSSH + " terminal": {dispatcher.EnvVMSSH: "ssh {vm} --title {terminal}"},
 	}
 	for _, kinds := range []string{"standard", "standard=0", "standard=12 GB", "a pool=1024", "standard=1024,standard=2048",
 		"standard=1024,dev=30000:environment", "standard=1024,dev=30000:environment:0",
@@ -171,7 +173,9 @@ func TestADispatcherWithTheOldTakeOverSettingRefusesToStartAndGivesTheVMSSHSetti
 			"gcloud compute ssh {vm} --project P --zone {zone} --tunnel-through-iap --strict-host-key-checking=no -- -t sudo -u {run_user} hc attach {terminal}",
 			"", "DISPATCHER_VM_SSH=gcloud compute ssh {vm} --project P --zone {zone} --tunnel-through-iap --strict-host-key-checking=no -- (the part"},
 		{"the old default", "ssh -t {vm} sudo -u {run_user} hc attach {terminal}", "", "DISPATCHER_VM_SSH=ssh {vm} (the part"},
-		{"a setting from before hc attach", "ssh {vm} -- sudo -u {run_user} hc connect", "", "DISPATCHER_VM_SSH=ssh {vm} -- (the part"},
+		{"a setting from before hc attach", "ssh {vm} -- sudo -u {run_user} hc connect", "", "DISPATCHER_VM_SSH=ssh {vm} (the part"},
+		{"a run user in the part that reaches the VM", "ssh {run_user}@{vm} -- sudo -u {run_user} hc connect", "",
+			"set DISPATCHER_VM_SSH to its part that reaches the VM"},
 		{"another command", "my-ssh {vm} {run_user}", "", "set DISPATCHER_VM_SSH to its part that reaches the VM"},
 		{"both settings", "ssh -t {vm} sudo -u {run_user} hc attach {terminal}", "ssh {vm}", "remove " + old},
 	} {

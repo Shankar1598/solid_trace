@@ -254,13 +254,25 @@ func takeOverAttachProblem(old string, hasNew bool) string {
 		return problem
 	}
 	prefix := takeOverAttachCommand.ReplaceAllString(old, "")
-	if prefix == old {
+	if rest, ok := strings.CutPrefix(prefix, "ssh "); ok {
+		// ssh reads -t, and the suffix's -t or -T, only before a "--".
+		prefix = "ssh " + strings.TrimSuffix(strings.TrimPrefix(rest, "-t "), " --")
+	}
+	if prefix == old || vmSSHProblem(prefix) != "" {
 		return problem + ", and set " + EnvVMSSH + " to its part that reaches the VM, before the command"
 	}
-	if rest, ok := strings.CutPrefix(prefix, "ssh -t "); ok {
-		prefix = "ssh " + rest
-	}
 	return problem + ", and set " + EnvVMSSH + "=" + prefix + " (the part of it that reaches the VM)"
+}
+
+func vmSSHProblem(vmSSH string) string {
+	switch {
+	case strings.ContainsAny(vmSSH, "\n\x00"):
+		return EnvVMSSH + " must be one line"
+	case strings.Contains(vmSSH, "{run_user}") || strings.Contains(vmSSH, "{terminal}"):
+		return EnvVMSSH + " is only the command that reaches the VM, with {vm} and {zone}: the Dispatcher adds " +
+			"the command to run there, with the run user and the terminal"
+	}
+	return ""
 }
 
 const (
@@ -480,12 +492,8 @@ func (c Config) Check() error {
 	if c.takeOverAttach != "" {
 		problems = append(problems, takeOverAttachProblem(c.takeOverAttach, c.VMSSH != ""))
 	}
-	if strings.ContainsAny(c.VMSSH, "\n\x00") {
-		problems = append(problems, EnvVMSSH+" must be one line")
-	}
-	if strings.Contains(c.VMSSH, "{run_user}") || strings.Contains(c.VMSSH, "{terminal}") {
-		problems = append(problems, EnvVMSSH+" is only the command that reaches the VM, with {vm} and {zone}: "+
-			"the Dispatcher adds the command to run there, with the run user and the terminal")
+	if problem := vmSSHProblem(c.VMSSH); problem != "" {
+		problems = append(problems, problem)
 	}
 	if c.SquidAllowlist != "" && c.DefaultAllowlist == "" {
 		problems = append(problems, EnvDefaultAllowlist+" (the default allowlist, such as the reference "+
