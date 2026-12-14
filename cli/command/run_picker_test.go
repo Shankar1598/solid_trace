@@ -86,7 +86,11 @@ func (p picker) run(t *testing.T, args ...string) pickResult {
 				http.NotFound(w, r)
 				return
 			}
-			json.NewEncoder(w).Encode(dispatcherapi.Runs{Runs: p.active})
+			listed := slices.Clone(p.active)
+			for i := range listed {
+				listed[i].Executions, listed[i].StartSteps = nil, nil
+			}
+			json.NewEncoder(w).Encode(dispatcherapi.Runs{Runs: listed})
 			return
 		}
 		mu.Lock()
@@ -390,6 +394,25 @@ func TestThePickerCutsWideTitlesToTheColumnsOfTheTerminal(t *testing.T) {
 	}
 	if after := screenOf(bytes, 80); strings.Join(after, "") != "" {
 		t.Errorf("the screen after Enter:\n%s\nwant no line of the picker", strings.Join(after, "\n"))
+	}
+}
+
+func TestAttachOffersARunThatIsQueuedForATerminal(t *testing.T) {
+	takeOver := activeRun("r1", dispatcherapi.StateQueued, "Fix the cart")
+	takeOver.StartSteps = []dispatcherapi.RunStep{{Step: dispatcherapi.StepQueued}}
+	headless := activeRun("r2", dispatcherapi.StateQueued, "Fix the tax")
+	runs := []dispatcherapi.Run{takeOver, headless}
+
+	got := picker{active: runs, keys: []string{}}.run(t, "attach", "--no-attach")
+	byID := picker{active: runs}.run(t, "attach", "--no-attach", "r1")
+
+	if got.code != 0 || !slices.Equal(got.calls, []string{"GET /runs/r1", "GET /runs/r2", "GET /runs/r1"}) {
+		t.Fatalf("exit %d, calls %q, stderr %q; want the read of r1 and r2, then the attach of r1", got.code,
+			got.calls, got.stderr)
+	}
+	want := "Your one Run with a terminal: r1 (queued, shop): Fix the cart\n" + byID.stdout
+	if got.stdout != want || !strings.Contains(byID.stdout, "not known yet") {
+		t.Errorf("stdout:\n%s\nwant the one Run, then what attach r1 prints:\n%s", got.stdout, want)
 	}
 }
 

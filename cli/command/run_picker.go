@@ -20,6 +20,9 @@ type runPick struct {
 	noun, nouns string
 	usable      func(dispatcherapi.Run) bool
 	alwaysAsks  bool
+	// readsQueued: usable needs the start steps of each queued task Run,
+	// and the list of Active Runs gives none.
+	readsQueued bool
 }
 
 func isEnvironment(r dispatcherapi.Run) bool { return r.Kind == dispatcherapi.RunEnvironment }
@@ -27,8 +30,9 @@ func isEnvironment(r dispatcherapi.Run) bool { return r.Kind == dispatcherapi.Ru
 var (
 	attachPick = runPick{verb: "attach", usage: "give one RUN_ID", noun: "Run with a terminal",
 		nouns: "Runs with a terminal", usable: func(r dispatcherapi.Run) bool {
-			return isEnvironment(r) || r.State == dispatcherapi.StateTakenOver
-		}}
+			return isEnvironment(r) || r.State == dispatcherapi.StateTakenOver ||
+				r.State == dispatcherapi.StateQueued && len(r.StartSteps) > 0
+		}, readsQueued: true}
 	stopPick = runPick{verb: "stop", usage: "give one RUN_ID", noun: "Run that you can stop",
 		nouns: "Runs that you can stop", usable: func(r dispatcherapi.Run) bool { return !runEnded(r.State) },
 		alwaysAsks: true}
@@ -75,6 +79,12 @@ func runIDOf(ctx context.Context, env Env, client *dispatcherapi.Client, positio
 	}
 	var usable []dispatcherapi.Run
 	for _, r := range runs {
+		if p.readsQueued && r.State == dispatcherapi.StateQueued && !isEnvironment(r) {
+			if r, err = client.Get(ctx, r.ID); err != nil {
+				fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", p.verb, err)
+				return "", false, 1
+			}
+		}
 		if p.usable(r) {
 			usable = append(usable, r)
 		}

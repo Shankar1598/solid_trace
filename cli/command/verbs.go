@@ -275,7 +275,8 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
     --no-attach, or when stdin or stdout is not a terminal, it does not
     wait: it prints the attach command when the Execution runs, else
     that the command is not known yet.
-` + runPickerHelp(attachPick, "your taken-over Runs and dev environments"),
+` + runPickerHelp(attachPick,
+				"your taken-over Runs, your Runs that are queued for a terminal, and your dev environments"),
 		},
 		{
 			name:     "hand-back",
