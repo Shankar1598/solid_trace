@@ -61,6 +61,23 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("the theme is the person's choice: the template's theme only when the file has none", func(t *testing.T) {
+		other := filepath.Join(dir, "theme")
+		os.MkdirAll(other, 0o700)
+		for _, c := range []struct{ file, want string }{
+			{`{"theme": "light", "projects": {}}`, "light"},
+			{`{"projects": {}}`, "dark"},
+		} {
+			os.WriteFile(filepath.Join(other, ".claude.json"), []byte(c.file), 0o600)
+			if err := prepareClaudeJSON(other, "../image/files/claude.json", false, checkout); err != nil {
+				t.Fatal(err)
+			}
+			if got := readClaudeJSON(t, other)["theme"]; got != c.want {
+				t.Errorf("from %s: the theme is %v, want %s", c.file, got, c.want)
+			}
+		}
+	})
+
 	t.Run("no template: the trust only", func(t *testing.T) {
 		other := filepath.Join(dir, "other")
 		if err := prepareClaudeJSON(other, filepath.Join(dir, "missing.json"), false, checkout); err == nil {

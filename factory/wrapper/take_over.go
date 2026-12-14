@@ -563,7 +563,8 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 // done) and projects[dir].hasTrustDialogAccepted of each dir in
 // <config>/.claude.json, and keeps the other keys that the Executions
 // before wrote there. With them, the interactive Claude Code opens at its
-// prompt, with no first-run dialog.
+// prompt, with no first-run dialog. The theme is the person's choice: the
+// template's theme goes in only when the file has none.
 func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error {
 	path := filepath.Join(config, ".claude.json")
 	got, err := loadJSONObject(path)
@@ -579,7 +580,7 @@ func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error
 			templateErr = fmt.Errorf("the template %s: %w", template, err)
 		}
 		for name, value := range keys {
-			if _, has := got[name]; name == "projects" || keep && has {
+			if _, has := got[name]; name == "projects" || (keep || name == "theme") && has {
 				continue
 			}
 			got[name] = value
