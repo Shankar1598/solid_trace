@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -31,6 +32,10 @@ const RepoPluginsCommand = "repo-plugins"
 // repoPluginsWait is the limit of a fill, with the wait for the fill of
 // another Execution. A fill of four plugins took 9.3 s.
 const repoPluginsWait = 2 * time.Minute
+
+// groupWait is the longest wait for the end of the processes of a killed
+// claude. It is in the margin of loadRepoPlugins's limit.
+const groupWait = 5 * time.Second
 
 // builtinSource is the source of a marketplace that Claude Code has with
 // no add: the Anthropic Directory, which needs the account's sign-in.
@@ -314,19 +319,38 @@ func fillPluginCache(ctx context.Context, claude, dir, entry string, plan cacheP
 }
 
 // runClaude runs claude in dir with the configuration config, and gives
-// its stdout.
+// its stdout. claude has a process group of its own. At the end, the
+// group is killed, and runClaude waits until the group is gone: no child
+// of claude (git) writes in the cache after the fill frees the lock.
 func runClaude(ctx context.Context, claude, dir, config string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, claude, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "CLAUDE_CONFIG_DIR="+config)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	var stdout, out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, &out), &out
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if cmd.Process != nil {
+		killGroup(cmd.Process.Pid)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("claude %s: %v: %s", strings.Join(args, " "), cmp.Or(ctx.Err(), err),
 			lastLines(out.String(), 3))
 	}
 	return stdout.Bytes(), nil
+}
+
+// killGroup kills the process group pgid, and waits until the group has
+// no process, for groupWait at most.
+func killGroup(pgid int) {
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	for deadline := time.Now().Add(groupWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
+			return
+		}
+	}
 }
 
 // listInstalled gives the folder of each plugin of the configuration.
