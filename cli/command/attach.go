@@ -266,7 +266,7 @@ func attach(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	if len(positional) != 1 {
+	if len(positional) > 1 {
 		fmt.Fprintln(env.Stderr, "solidtrace attach: give one RUN_ID")
 		return 2
 	}
@@ -275,7 +275,11 @@ func attach(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)
 		return 1
 	}
-	run, err := client.Get(ctx, positional[0])
+	id, code := runIDOf(ctx, env, client, positional, attachPick)
+	if id == "" {
+		return code
+	}
+	run, err := client.Get(ctx, id)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)
 		return 1

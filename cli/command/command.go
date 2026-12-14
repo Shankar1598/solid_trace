@@ -59,6 +59,10 @@ type Env struct {
 	// environment, and gives its exit code. Nil means that stdin or stdout
 	// is not a terminal, so the CLI prints the command.
 	RunAttach func(command string) (exitCode int, err error)
+	// RawTerminal puts the terminal of stdin and stdout in raw mode, for
+	// the Run picker: a read gives the bytes of one key or more, and Close
+	// restores the mode. Nil means that stdin or stdout is not a terminal.
+	RawTerminal func() (io.ReadWriteCloser, error)
 	// StdoutSize gives the size of stdout's terminal, for the status block
 	// of a start. Nil means that stdout is not a terminal.
 	StdoutSize func() TerminalSize

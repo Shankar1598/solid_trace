@@ -1,0 +1,234 @@
+package command_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/solidtrace/cli/command"
+	"github.com/solidtrace/cli/credentials"
+	"github.com/solidtrace/cli/dispatcherapi"
+)
+
+// keyTerminal gives one key for each read, as a terminal in raw mode
+// does, and keeps what the CLI writes.
+type keyTerminal struct {
+	keys   []string
+	screen strings.Builder
+	closed bool
+}
+
+func (f *keyTerminal) Read(p []byte) (int, error) {
+	if len(f.keys) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, f.keys[0])
+	f.keys = f.keys[1:]
+	return n, nil
+}
+
+func (f *keyTerminal) Write(p []byte) (int, error) { return f.screen.Write(p) }
+
+func (f *keyTerminal) Close() error {
+	f.closed = true
+	return nil
+}
+
+const (
+	keyUp    = "\x1b[A"
+	keyDown  = "\x1b[B"
+	keyEnter = "\r"
+	keyEsc   = "\x1b"
+	keyCtrlC = "\x03"
+)
+
+type picker struct {
+	// active is the person's Active Runs (nil: a Dispatcher from before
+	// the Run picker).
+	active []dispatcherapi.Run
+	// keys are the keys of the person (nil: stdin or stdout is not a
+	// terminal).
+	keys []string
+	rows int
+}
+
+type pickResult struct {
+	code           int
+	stdout, stderr string
+	// calls are the Dispatcher calls after the list of Active Runs.
+	calls    []string
+	terminal *keyTerminal
+}
+
+func (p picker) run(t *testing.T, args ...string) pickResult {
+	t.Helper()
+	var mu sync.Mutex
+	var result pickResult
+	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, dispatcherapi.Path)
+		if path == "/active-runs" {
+			if p.active == nil {
+				http.NotFound(w, r)
+				return
+			}
+			json.NewEncoder(w).Encode(dispatcherapi.Runs{Runs: p.active})
+			return
+		}
+		mu.Lock()
+		result.calls = append(result.calls, r.Method+" "+path)
+		mu.Unlock()
+		id, _, _ := strings.Cut(strings.TrimPrefix(path, "/runs/"), "/")
+		i := slices.IndexFunc(p.active, func(r dispatcherapi.Run) bool { return r.ID == id })
+		if i < 0 {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(p.active[i])
+	}))
+	t.Cleanup(dispatcher.Close)
+	config := t.TempDir()
+	if err := (credentials.Store{Dir: config}).Save(credentials.Credentials{InstanceURL: "https://console.example.com",
+		AccessToken: "access", AccessTokenExpiresAt: time.Now().Add(time.Hour), RefreshToken: "refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	env := command.Env{Stdout: &stdout, Stderr: &stderr, ConfigDir: config, HTTP: dispatcher.Client(), Now: time.Now,
+		Sleep: noWait}
+	if p.keys != nil {
+		result.terminal = &keyTerminal{keys: p.keys}
+		env.RawTerminal = func() (io.ReadWriteCloser, error) { return result.terminal, nil }
+		if p.rows > 0 {
+			env.StdoutSize = func() command.TerminalSize { return command.TerminalSize{Columns: 80, Rows: p.rows} }
+		}
+	}
+	result.code = command.Run(context.Background(), append(args, "--dispatcher", dispatcher.URL), env)
+	result.stdout, result.stderr = stdout.String(), stderr.String()
+	return result
+}
+
+func activeRun(id, state, title string) dispatcherapi.Run {
+	return dispatcherapi.Run{ID: id, State: state, Project: "shop", Title: title, Kind: dispatcherapi.RunTask}
+}
+
+func devEnvironment(id string) dispatcherapi.Run {
+	r := activeRun(id, dispatcherapi.StateTakenOver, "Dev environment on dev-us-east1 from main")
+	r.Kind = dispatcherapi.RunEnvironment
+	return r
+}
+
+var personsRuns = []dispatcherapi.Run{
+	activeRun("r1", dispatcherapi.StateRunning, "Fix the cart"),
+	activeRun("r2", dispatcherapi.StateDone, "Fix the tax\nwith its PR open"),
+	activeRun("r3", dispatcherapi.StateTakenOver, "Fix the tax"),
+	devEnvironment("e1"),
+}
+
+func TestThePickerSelectsTheRunWithTheArrowKeysAndEnter(t *testing.T) {
+	got := picker{active: personsRuns, keys: []string{keyDown, keyDown, keyDown, keyUp, keyEnter}}.run(t, "stop")
+
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r3/stop"}) {
+		t.Fatalf("exit %d, calls %q, stderr %q; want the stop of r3", got.code, got.calls, got.stderr)
+	}
+	first := "Select a Run that you can stop (↑ ↓ and Enter, Esc cancels):\r\n" +
+		"\r\x1b[K> r1  running     shop  Fix the cart\r\n" +
+		"\r\x1b[K  r3  taken_over  shop  Fix the tax\r\n" +
+		"\r\x1b[K  e1  taken_over  shop  Dev environment on dev-us-east1 from main\r\n"
+	if !strings.HasPrefix(got.terminal.screen.String(), first) {
+		t.Errorf("the first screen:\n%q\nwant:\n%q", got.terminal.screen.String(), first)
+	}
+	if !strings.HasSuffix(got.terminal.screen.String(), "\x1b[4A\r\x1b[J") || !got.terminal.closed {
+		t.Errorf("the picker did not erase its lines and restore the terminal: closed %v, screen %q",
+			got.terminal.closed, got.terminal.screen.String())
+	}
+	if !strings.HasPrefix(got.stdout, "Selected r3 (taken_over, shop): Fix the tax\nRun r3 is stopped.") {
+		t.Errorf("stdout:\n%s", got.stdout)
+	}
+}
+
+func TestThePickerScrollsAListLongerThanTheTerminal(t *testing.T) {
+	keys := []string{keyDown, "\x1bOB", "\x1b[1;2B", keyEnter}
+	got := picker{active: personsRuns, keys: keys, rows: 4}.run(t, "stop")
+
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/e1/stop"}) {
+		t.Fatalf("exit %d, calls %q, stderr %q; want the stop of e1", got.code, got.calls, got.stderr)
+	}
+	last := "\x1b[2A\r\x1b[K  r3  taken_over  shop  Fix the tax\r\n" +
+		"\r\x1b[K> e1  taken_over  shop  Dev environment on dev-us-east1 from main\r\n"
+	if !strings.Contains(got.terminal.screen.String(), last) {
+		t.Errorf("the screen:\n%q\nwant a last frame of two lines with e1 selected:\n%q", got.terminal.screen.String(),
+			last)
+	}
+}
+
+func TestEscOrCtrlCInThePickerCancelsTheCommand(t *testing.T) {
+	for _, key := range []string{keyEsc, keyCtrlC} {
+		got := picker{active: personsRuns, keys: []string{keyDown, key}}.run(t, "stop")
+		if got.code != 1 || len(got.calls) != 0 || got.stderr != "solidtrace stop: no Run selected.\n" ||
+			!got.terminal.closed {
+			t.Errorf("%q: exit %d, calls %q, stderr %q, terminal closed %v; want 1, no call and no Run selected",
+				key, got.code, got.calls, got.stderr, got.terminal.closed)
+		}
+	}
+}
+
+func TestThePickerUsesTheOneRunThatTheCommandCanUseAndSaysWhich(t *testing.T) {
+	got := picker{active: personsRuns, keys: []string{}}.run(t, "env", "shell")
+
+	if got.code != 0 || !slices.Equal(got.calls, []string{"GET /runs/e1"}) || got.terminal.screen.Len() != 0 {
+		t.Fatalf("exit %d, calls %q, screen %q, stderr %q; want the read of e1 and no picker", got.code, got.calls,
+			got.terminal.screen.String(), got.stderr)
+	}
+	if want := "Your one dev environment: e1 (taken_over, shop): Dev environment on dev-us-east1 from main\n"; !strings.
+		HasPrefix(got.stdout, want) {
+		t.Errorf("stdout:\n%s\nwant the start:\n%s", got.stdout, want)
+	}
+
+	got = picker{active: personsRuns, keys: []string{}}.run(t, "hand-back")
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r3/hand-back"}) ||
+		!strings.HasPrefix(got.stdout, "Your one taken-over Run: r3 ") {
+		t.Errorf("hand-back: exit %d, calls %q, stdout %q, stderr %q", got.code, got.calls, got.stdout, got.stderr)
+	}
+}
+
+func TestThePickerSaysWhenThePersonHasNoRunThatTheCommandCanUse(t *testing.T) {
+	got := picker{active: personsRuns[:2], keys: []string{}}.run(t, "attach")
+
+	if got.code != 1 || len(got.calls) != 0 || got.stderr != "solidtrace attach: you have no Runs with a terminal.\n" {
+		t.Errorf("exit %d, calls %q, stderr %q", got.code, got.calls, got.stderr)
+	}
+}
+
+func TestWithNoTerminalACommandWithNoRunIDPrintsTheRunsThatItCanUse(t *testing.T) {
+	got := picker{active: personsRuns}.run(t, "attach")
+
+	want := "solidtrace attach: give one RUN_ID. Your Runs with a terminal:\nruns[2]{id,state,project,title}:\n" +
+		"  r3,taken_over,shop,Fix the tax\n  e1,taken_over,shop,Dev environment on dev-us-east1 from main\n"
+	if got.code != 2 || len(got.calls) != 0 || !strings.HasPrefix(got.stderr, want) {
+		t.Errorf("exit %d, calls %q, stderr:\n%s\nwant 2, no call and the start:\n%s", got.code, got.calls, got.stderr,
+			want)
+	}
+
+	got = picker{active: []dispatcherapi.Run{}}.run(t, "hand-back")
+	if want := "solidtrace hand-back: give a RUN_ID, and a message if you have one. You have no taken-over Runs.\n"; got.
+		code != 2 || !strings.HasPrefix(got.stderr, want) {
+		t.Errorf("no Runs: exit %d, stderr %q, want 2 and %q", got.code, got.stderr, want)
+	}
+}
+
+func TestACommandWithNoRunIDOnAnOlderDispatcherAsksForARunID(t *testing.T) {
+	got := picker{keys: []string{}}.run(t, "env", "herdr")
+
+	want := "solidtrace env herdr: give one RUN_ID. The Dispatcher is older than this CLI, and does not list your " +
+		"Active Runs.\n"
+	if got.code != 2 || len(got.calls) != 0 || !strings.HasPrefix(got.stderr, want) {
+		t.Errorf("exit %d, calls %q, stderr %q; want 2 and %q", got.code, got.calls, got.stderr, want)
+	}
+}

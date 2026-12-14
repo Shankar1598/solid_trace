@@ -271,7 +271,7 @@ func runHC(ctx context.Context, hc string, args ...string) ([]byte, error) {
 // cannot go on.
 func readEnvironment(ctx context.Context, env Env, verb, dispatcherURL string,
 	positional []string) (*dispatcherapi.Client, dispatcherapi.Run, int) {
-	if len(positional) != 1 {
+	if len(positional) > 1 {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: give one RUN_ID\n", verb)
 		return nil, dispatcherapi.Run{}, 2
 	}
@@ -280,7 +280,11 @@ func readEnvironment(ctx context.Context, env Env, verb, dispatcherURL string,
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
 		return nil, dispatcherapi.Run{}, 1
 	}
-	run, err := client.Get(ctx, positional[0])
+	id, code := runIDOf(ctx, env, client, positional, environmentPick(verb))
+	if id == "" {
+		return nil, dispatcherapi.Run{}, code
+	}
+	run, err := client.Get(ctx, id)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
 		return nil, dispatcherapi.Run{}, 1

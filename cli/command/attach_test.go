@@ -571,8 +571,8 @@ func TestAnAttachCommandThatCannotStartGivesTheErrorAndExit1(t *testing.T) {
 	}
 }
 
-func TestAttachNeedsOneRunID(t *testing.T) {
-	got := fakeRun{reads: []dispatcherapi.Run{{}}}.run(t, exitCode(0), "attach")
+func TestAttachTakesOneRunIDOnly(t *testing.T) {
+	got := fakeRun{reads: []dispatcherapi.Run{{}}}.run(t, exitCode(0), "attach", "r1", "r2")
 
 	if got.code != 2 || !strings.HasPrefix(got.stderr, "solidtrace attach: give one RUN_ID\n") || got.reads != 0 {
 		t.Errorf("exit %d after %d reads, stderr %q", got.code, got.reads, got.stderr)

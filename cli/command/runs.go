@@ -129,7 +129,7 @@ func stop(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	if len(positional) != 1 {
+	if len(positional) > 1 {
 		fmt.Fprintln(env.Stderr, "solidtrace stop: give one RUN_ID")
 		return 2
 	}
@@ -138,7 +138,11 @@ func stop(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace stop: %v\n", err)
 		return 1
 	}
-	run, err := client.Stop(ctx, positional[0])
+	id, code := runIDOf(ctx, env, client, positional, stopPick)
+	if id == "" {
+		return code
+	}
+	run, err := client.Stop(ctx, id)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace stop: %v\n", err)
 		return 1
@@ -221,17 +225,20 @@ func handBack(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	if len(positional) == 0 {
-		fmt.Fprintln(env.Stderr, "solidtrace hand-back: give a RUN_ID, and a message if you have one")
-		return 2
-	}
-	text := strings.TrimSpace(strings.Join(positional[1:], " "))
 	client, err := env.dispatcher(*dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", err)
 		return 1
 	}
-	run, err := client.HandBack(ctx, positional[0], text)
+	id, code := runIDOf(ctx, env, client, positional, handBackPick)
+	if id == "" {
+		return code
+	}
+	var text string
+	if len(positional) > 1 {
+		text = strings.TrimSpace(strings.Join(positional[1:], " "))
+	}
+	run, err := client.HandBack(ctx, id, text)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", err)
 		return 1

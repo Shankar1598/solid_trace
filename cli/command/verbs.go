@@ -173,7 +173,7 @@ solidtrace env list [--dispatcher URL]
     the machine kind, the branch that each started from, the Run's
     state, if the shell is ready, and the data disk. Attach to one with
     solidtrace attach.
-solidtrace env shell [--root] [--dispatcher URL] RUN_ID
+solidtrace env shell [--root] [--dispatcher URL] [RUN_ID]
     Open one more shell on the dev environment's VM, apart from the
     shell that solidtrace attach attaches to: a login shell of the run
     user, in the checkout. It waits as solidtrace attach does. With
@@ -181,25 +181,25 @@ solidtrace env shell [--root] [--dispatcher URL] RUN_ID
     roles/compute.osAdminLogin on the VM, which the operator gives.
     When stdin or stdout is not a terminal, it does not wait: it
     prints the command at once, and says if the shell is ready.
-solidtrace env herdr [--remove] [--dispatcher URL] RUN_ID
+solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
     Add the dev environment's VM to Herdr on this computer, as the
     machine env-RUN_ID, when its shell is ready. It removes a machine of
     the same name first (a new VM needs a new command), and the
     env-<id> machines of dev environments that ended. It prints the
     command that removes the machine. With no hc on PATH, it prints
     the command that adds it. With --remove, it removes the machine.
-`,
+` + runPickerHelp("your dev environments"),
 		},
 		{
 			name:     "stop",
-			synopsis: "stop RUN_ID  Stop a Run",
+			synopsis: "stop [RUN_ID]  Stop a Run",
 			run:      stop,
-			help: `solidtrace stop [--dispatcher URL] RUN_ID
+			help: `solidtrace stop [--dispatcher URL] [RUN_ID]
     Stop a Run that is queued, running, or waiting on a person or an
     account limit. The Run is stopped at once; its agent is
     interrupted and its Execution ends. A message continues a stopped
     Run.
-`,
+` + runPickerHelp("your Runs that you can stop"),
 		},
 		{
 			name:     "switch-account",
@@ -262,9 +262,9 @@ solidtrace env herdr [--remove] [--dispatcher URL] RUN_ID
 		},
 		{
 			name:     "attach",
-			synopsis: "attach RUN_ID  Attach to the terminal of a taken-over Run or a dev environment",
+			synopsis: "attach [RUN_ID]  Attach to the terminal of a taken-over Run or a dev environment",
 			run:      attach,
-			help: `solidtrace attach [--no-attach] [--dispatcher URL] RUN_ID
+			help: `solidtrace attach [--no-attach] [--dispatcher URL] [RUN_ID]
     Attach to the terminal of a taken-over Run (its Agent session), or
     to the shell of a dev environment, with the attach command that the
     Dispatcher gives. When the terminal is not ready yet, the command
@@ -275,13 +275,13 @@ solidtrace env herdr [--remove] [--dispatcher URL] RUN_ID
     --no-attach, or when stdin or stdout is not a terminal, it does not
     wait: it prints the attach command when the Execution runs, else
     that the command is not known yet.
-`,
+` + runPickerHelp("your taken-over Runs and dev environments"),
 		},
 		{
 			name:     "hand-back",
-			synopsis: "hand-back RUN_ID [MESSAGE]  Hand a taken-over Run back to the agent",
+			synopsis: "hand-back [RUN_ID [MESSAGE]]  Hand a taken-over Run back to the agent",
 			run:      handBack,
-			help: `solidtrace hand-back [--dispatcher URL] RUN_ID [MESSAGE]
+			help: `solidtrace hand-back [--dispatcher URL] [RUN_ID [MESSAGE]]
     Hand a taken-over Run back to the agent. The take-over ends as at
     a stop: the work that you did not commit is saved, and your
     commits are pushed. Then the Run is queued, and a headless
@@ -289,7 +289,7 @@ solidtrace env herdr [--remove] [--dispatcher URL] RUN_ID
     saved work restored, to its report and PR. With no MESSAGE, the
     agent is told to continue the task. Only the person who took the
     Run over, or an Admin, can hand it back.
-`,
+` + runPickerHelp("your taken-over Runs"),
 		},
 		{
 			name:     "wait",
