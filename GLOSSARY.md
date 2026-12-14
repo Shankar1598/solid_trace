@@ -368,6 +368,10 @@ _Avoid_: volume, snapshot
 A token that a person makes in their Atlassian account for the app Bitbucket (not a Console **API token**), and sets in Console, Settings → Account. Each **Dev environment** of the person clones, pushes and saves with it, and commits with the name and the email of the person's Console account at its start. A task **Run** never gets it. The **Dispatcher** keeps one for each person of an **Organization**, encrypted, and Console shows only when it was set. Only Console sets and clears it: no MCP tool, CLI token or **API token** can. In code it is the person's forge token (`personForgeToken`, `PersonForgeToken`), because the forge is generic.
 _Avoid_: person forge token, Bitbucket token (alone), Bitbucket API token, own Bitbucket token
 
+**Personal Claude token**:
+A token that a person makes for their own Claude account with `claude setup-token` on their computer (not an account of the factory's pool), and sets in Console, Settings → Account. Each shell of each **Dev environment** of the person gets it as `CLAUDE_CODE_OAUTH_TOKEN`, so `claude` starts signed in as the person. A task **Run** never gets it. The **Dispatcher** keeps one for each person of an **Organization**, encrypted, and Console shows only when it was set. With no token, a dev environment starts all the same, and `claude` asks for a sign-in. A dev environment keeps the token that it got at its start until it ends, also after a clear. Only Console sets and clears it: no MCP tool, CLI token or **API token** can.
+_Avoid_: Claude token (alone), personal OAuth token, account token
+
 **Active Run**:
 A **Run** that has an **Execution** waiting to start or working, or that waits on a person or an account limit, or whose PR is open.
 _Avoid_: open run, running run
