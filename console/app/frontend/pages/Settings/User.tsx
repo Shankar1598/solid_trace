@@ -232,8 +232,9 @@ function DevEnvironmentSignInCard({ on_since, path }: { on_since: string | null;
         <p className="text-sm text-muted-foreground">
           On: each dev environment that you start gets its own token, which acts as you until the dev environment ends.
           With it, <code>solidtrace capture</code> uploads your Agent sessions and the solidtrace MCP server works in{' '}
-          <code>claude</code>, with no sign-in. Off: Console revokes your sign-in token and the token of each dev
-          environment that runs. Only you can turn it on, here.
+          <code>claude</code>, with no sign-in. It is on by default: Console turns it on for you in 10 minutes or less.
+          Off: Console revokes your sign-in token and the token of each dev environment that runs, and does not turn it
+          on again. Only you can turn it on again, here.
         </p>
         <div className="flex items-center gap-3">
           <Switch
