@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -331,7 +332,8 @@ func runClaude(ctx context.Context, claude, dir, config string, args ...string) 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	var stdout, out bytes.Buffer
+	var stdout bytes.Buffer
+	var out lockedBuffer
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, &out), &out
 	err := cmd.Run()
 	if cmd.Process != nil {
@@ -342,6 +344,25 @@ func runClaude(ctx context.Context, claude, dir, config string, args ...string) 
 			lastLines(out.String(), 3))
 	}
 	return stdout.Bytes(), nil
+}
+
+// lockedBuffer takes the writes of stdout and stderr, which os/exec copies
+// in two goroutines.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func killGroup(pgid int) {
