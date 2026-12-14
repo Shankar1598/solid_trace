@@ -539,7 +539,13 @@ func (e *execution) makeSecrets() error {
 		fmt.Fprintf(e.log, "wrapper: the secrets stay on the disk, because the tmpfs mount at %s failed: %v: %s\n",
 			secrets, err, strings.Join(strings.Fields(lastLines(string(out), 3)), " "))
 	}
-	return e.runUser.share(secrets, 0o750)
+	if err := e.runUser.share(secrets, 0o750); err != nil {
+		return err
+	}
+	if e.task.ClaudeToken == "" {
+		return nil
+	}
+	return writeSecret(e.cfg.claudeToken(), []byte(e.task.ClaudeToken), 0o440, e.runUser.share)
 }
 
 // deleteSecrets deletes the secret files of the Execution, then the tmpfs

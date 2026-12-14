@@ -215,6 +215,10 @@ func (c config) factoryGitConfig() string { return filepath.Join(c.home, ".gitco
 
 func (c config) secrets() string { return filepath.Join(c.dir, "secrets") }
 
+// claudeToken is the file of the Personal Claude token of the person who
+// started a dev environment.
+func (c config) claudeToken() string { return filepath.Join(c.secrets(), "claude-token") }
+
 func (c config) environmentSetupLog() string { return filepath.Join(c.dir, "environment-setup.log") }
 func (c config) socket() string              { return filepath.Join(c.dir, "agent.sock") }
 

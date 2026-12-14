@@ -1,6 +1,7 @@
 package wrapper_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -101,6 +102,54 @@ func TestTheNextDevEnvironmentOfTheBranchKeepsTheCheckoutAndTheHomeOnItsDataDisk
 		"fresh-4")
 	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "old\nfresh-4") {
 		t.Errorf("the fresh dev environment has the earlier work:\n%s", screen)
+	}
+}
+
+// expectClaudeToken checks the Claude token file of the dev environment's
+// first Execution (none when want is ""), and that a new login shell of the
+// run user has the token as CLAUDE_CODE_OAUTH_TOKEN.
+func expectClaudeToken(t *testing.T, env *factorytest.Env, p *factorytest.Person, id, terminal, want string, n int) {
+	t.Helper()
+	execution := getRun(t, p, id).Executions[0].ID
+	path := filepath.Join(filepath.Dir(env.Runner.Socket(execution)), "secrets", "claude-token")
+	b, err := os.ReadFile(path)
+	if want == "" {
+		if !os.IsNotExist(err) {
+			t.Errorf("the dev environment %s has a Claude token file: %v", id, err)
+		}
+	} else if info, statErr := os.Stat(path); err != nil || statErr != nil || string(b) != want ||
+		info.Mode().Perm() != 0o440 {
+		t.Errorf("the Claude token file of %s: %v %v, the token is the person's: %v, want mode 0440", id, err, statErr,
+			string(b) == want)
+	}
+	done := fmt.Sprintf("token-%d", n)
+	screen := typeLine(t, env, terminal, `bash -lic 'echo "${CLAUDE_CODE_OAUTH_TOKEN:-none}"' 2>/dev/null; `+
+		fmt.Sprintf("echo token-$((%d+1))", n-1), done)
+	if got := cmp.Or(want, "none") + "\n" + done; !strings.Contains(screen, got) {
+		t.Errorf("a login shell of %s does not have CLAUDE_CODE_OAUTH_TOKEN %q:\n%s", id, want, screen)
+	}
+}
+
+func TestADevEnvironmentsShellsGetTheStartersClaudeTokenAlsoOnAKeptDataDisk(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	ana.SetClaudeToken("sk-ant-oat01-first")
+	first, terminal := startEnvironment(t, env, ana)
+	expectClaudeToken(t, env, ana, first, terminal, "sk-ant-oat01-first", 1)
+	disk := stopAndFreeDisk(t, env, ana, first)
+
+	ana.SetClaudeToken("sk-ant-oat01-second")
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	expectDisk(t, ana, second, disk, true)
+	expectClaudeToken(t, env, ana, second, terminal, "sk-ant-oat01-second", 2)
+	ana.SetClaudeToken("")
+	expectClaudeToken(t, env, ana, second, terminal, "sk-ant-oat01-second", 3)
+	disk = stopAndFreeDisk(t, env, ana, second)
+
+	third, terminal := startNthEnvironment(t, env, ana, 3)
+	expectDisk(t, ana, third, disk, true)
+	expectClaudeToken(t, env, ana, third, terminal, "", 4)
+	if output := env.Runner.Fake.Output(getRun(t, ana, second).Executions[0].ID); strings.Contains(output, "sk-ant-oat01") {
+		t.Errorf("the wrapper's log holds Ana's Claude token:\n%s", output)
 	}
 }
 

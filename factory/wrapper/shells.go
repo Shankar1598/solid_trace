@@ -25,10 +25,15 @@ const shellInclude = `[ -r ~/` + shellFileName + ` ] && . ~/` + shellFileName
 // shellFile is the content of ~/.profile.factory. Each shell that reads it
 // gets the variables of the dev environment, and an interactive shell that
 // starts in the home or in / goes to the Project's folder. A non-interactive
-// shell (bash -c, as scp and rsync run it) stays where it starts.
+// shell (bash -c, as scp and rsync run it) stays where it starts. A shell
+// of the run user gets the person's Claude token when the secrets have it.
 func (e *execution) shellFile() string {
 	dir := shellQuote(e.workDir)
+	claudeToken := shellQuote(e.cfg.claudeToken())
 	return "# SolidTrace writes this file at each start of the dev environment. The next start replaces it.\n" +
+		"if [ -r " + claudeToken + " ]; then\n" +
+		"\tCLAUDE_CODE_OAUTH_TOKEN=$(cat " + claudeToken + ") && export CLAUDE_CODE_OAUTH_TOKEN\n" +
+		"fi\n" +
 		"export CLAUDE_CONFIG_DIR=" + shellQuote(e.cfg.claudeConfig) + "\n" +
 		"case $- in\n" +
 		`*i*) case $PWD in "$HOME"|/) [ -d ` + dir + ` ] && cd ` + dir + " ;; esac ;;\n" +

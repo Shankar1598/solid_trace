@@ -646,6 +646,19 @@ func (p *Person) SetForgeToken() {
 	}
 }
 
+// SetClaudeToken sets the person's Personal Claude token, as Console does.
+// An empty token clears it.
+func (p *Person) SetClaudeToken(token string) {
+	p.env.t.Helper()
+	method, body := "PUT", any(dispatcherapi.SetPersonToken{Token: token})
+	if token == "" {
+		method, body = "DELETE", nil
+	}
+	if a := p.ConsoleAPI(method, dispatcherapi.Path+dispatcherapi.PersonClaudeTokenPath, body); a.Status != http.StatusOK {
+		p.env.t.Fatalf("set the Claude token of %s: %d %s", p.Answer.Username, a.Status, a.Body)
+	}
+}
+
 func (p *Person) Rename(name, email string) {
 	p.Answer.Name, p.Answer.Username = name, email
 	p.env.SolidTrace.Token(p.Token, p.Answer)
