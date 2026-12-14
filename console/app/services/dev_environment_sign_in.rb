@@ -39,6 +39,7 @@ class DevEnvironmentSignIn
     return unless token
 
     sent_at = Time.current
+    url = @organization.dispatcher_url
     begin
       person_token.set(secret)
     rescue Dispatcher::Refused, Dispatcher::Unavailable => e
@@ -46,13 +47,14 @@ class DevEnvironmentSignIn
       clear_unless_on_after_failure if e.is_a?(Dispatcher::Unavailable) || e.server_fault?
       raise
     end
-    mark_sent_or_withdraw(token, sent_at)
+    mark_sent_or_withdraw(token, sent_at, url)
   end
 
-  def mark_sent_or_withdraw(token, sent_at)
+  def mark_sent_or_withdraw(token, sent_at, url)
     sent = ApiToken.transaction do
       membership = self.membership
-      next false unless ApiToken.exists?(token.id) && membership.dev_environment_sign_in_off_at.nil?
+      next false unless ApiToken.exists?(token.id) && membership.dev_environment_sign_in_off_at.nil? &&
+                        Organization.where(id: @organization.id).pick(:dispatcher_url) == url
 
       membership.update!(dev_environment_sign_in_sent_at: sent_at)
     end

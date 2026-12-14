@@ -251,6 +251,22 @@ class DevEnvironmentSignInDefaultJobTest < ActiveSupport::TestCase
     assert_equal ApiToken.sign_ins.sole, ApiToken.find_by_secret(held.to_s)
   end
 
+  test "a sign-in that loaded the old Dispatcher URL before a change sends nothing that stays live there" do
+    user = member_of(@acme)
+    loaded = Organization.find(@acme.id)
+    moved = "http://10.100.0.9:8080"
+    stub_request(:put, moved + PATH).with { |r| @sent[moved] << JSON.parse(r.body)["token"] }.to_return { ok }
+    Organization.save_dispatcher_urls([ { slug: "acme", dispatcher_url: moved } ])
+
+    DevEnvironmentSignIn.new(user: user, organization: loaded).turn_on_by_default
+    assert_equal 1, @sent[ACME].size
+    assert_empty ApiToken.sign_ins, "the old Dispatcher must not keep a live sign-in token"
+    assert_equal [ user ], @cleared[ACME]
+
+    DevEnvironmentSignInDefaultJob.perform_now
+    assert_equal ApiToken.sign_ins.sole, ApiToken.find_by_secret(@sent[moved].sole)
+  end
+
   test "an Off or a revoke while the Dispatcher takes the token clears the Dispatcher's copy" do
     off = member_of(@acme)
     revoked = member_of(@acme)
