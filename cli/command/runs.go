@@ -159,7 +159,7 @@ func switchAccount(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	if len(positional) != 1 {
+	if len(positional) > 1 {
 		fmt.Fprintln(env.Stderr, "solidtrace switch-account: give one RUN_ID")
 		return 2
 	}
@@ -168,7 +168,11 @@ func switchAccount(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace switch-account: %v\n", err)
 		return 1
 	}
-	switched, err := client.SwitchAccount(ctx, positional[0])
+	id, picked, code := runIDOf(ctx, env, client, positional, switchAccountPick)
+	if !picked {
+		return code
+	}
+	switched, err := client.SwitchAccount(ctx, id)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace switch-account: %v\n", err)
 		return 1
@@ -187,7 +191,7 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	if len(positional) != 1 {
+	if len(positional) > 1 {
 		fmt.Fprintln(env.Stderr, "solidtrace take-over: give one RUN_ID")
 		return 2
 	}
@@ -196,7 +200,11 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace take-over: %v\n", err)
 		return 1
 	}
-	run, err := client.TakeOver(ctx, positional[0])
+	id, picked, code := runIDOf(ctx, env, client, positional, takeOverPick)
+	if !picked {
+		return code
+	}
+	run, err := client.TakeOver(ctx, id)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace take-over: %v\n", err)
 		return 1
@@ -304,17 +312,20 @@ func interrupt(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	if len(positional) == 0 {
-		fmt.Fprintln(env.Stderr, "solidtrace interrupt: give a RUN_ID, and a message if you have one")
-		return 2
-	}
-	text := strings.TrimSpace(strings.Join(positional[1:], " "))
 	client, err := env.dispatcher(*dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace interrupt: %v\n", err)
 		return 1
 	}
-	accepted, err := client.Interrupt(ctx, positional[0], text)
+	id, picked, code := runIDOf(ctx, env, client, positional, interruptPick)
+	if !picked {
+		return code
+	}
+	var text string
+	if len(positional) > 1 {
+		text = strings.TrimSpace(strings.Join(positional[1:], " "))
+	}
+	accepted, err := client.Interrupt(ctx, id, text)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace interrupt: %v\n", err)
 		return 1

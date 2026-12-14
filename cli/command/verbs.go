@@ -203,14 +203,14 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
 		},
 		{
 			name:     "switch-account",
-			synopsis: "switch-account RUN_ID  Move a Run that waits on an account limit to a free account",
+			synopsis: "switch-account [RUN_ID]  Move a Run that waits on an account limit to a free account",
 			run:      switchAccount,
-			help: `solidtrace switch-account [--dispatcher URL] RUN_ID
+			help: `solidtrace switch-account [--dispatcher URL] [RUN_ID]
     Move a Run that waits on an account limit to another subscription
     account that is free. The Run is queued, and a new Execution
     continues its Agent session on that account. With no other account
     free, the switch is refused with the first reset time.
-`,
+` + runPickerHelp(switchAccountPick, "your Runs that wait on an account limit"),
 		},
 		{
 			name:     "message",
@@ -229,20 +229,20 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
 		},
 		{
 			name:     "interrupt",
-			synopsis: "interrupt RUN_ID [MESSAGE]  Interrupt the agent of a running Run",
+			synopsis: "interrupt [RUN_ID [MESSAGE]]  Interrupt the agent of a running Run",
 			run:      interrupt,
-			help: `solidtrace interrupt [--dispatcher URL] RUN_ID [MESSAGE]
+			help: `solidtrace interrupt [--dispatcher URL] [RUN_ID [MESSAGE]]
     Interrupt the agent of a running Run at once: its current tool call
     stops. With MESSAGE, the agent gets it in the same Execution when
     its turn stops, and works on. With no MESSAGE, the Execution ends,
     and the Run waits on a person; a message continues it.
-`,
+` + runPickerHelp(interruptPick, "your running Runs"),
 		},
 		{
 			name:     "take-over",
-			synopsis: "take-over RUN_ID  Take over a Run in a terminal",
+			synopsis: "take-over [RUN_ID]  Take over a Run in a terminal",
 			run:      takeOver,
-			help: `solidtrace take-over [--no-attach] [--dispatcher URL] RUN_ID
+			help: `solidtrace take-over [--no-attach] [--dispatcher URL] [RUN_ID]
     Take over a Run. A running Run: its agent is interrupted, and the same
     Agent session continues in a terminal on the same machine. A Run
     that waits on a person, is done, failed or stopped is queued: a new
@@ -258,7 +258,8 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
     queued. When you exit the Agent session, a report that you made in
     it sets the Run's state; with no report, the Run waits on a person.
     To give the Run back to the agent, use hand-back.
-`,
+` + runPickerHelp(takeOverPick,
+				"your Runs that you can take over: running,\n    waiting on a person, or done, failed or stopped with an open PR"),
 		},
 		{
 			name:     "attach",
@@ -275,7 +276,8 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
     --no-attach, or when stdin or stdout is not a terminal, it does not
     wait: it prints the attach command when the Execution runs, else
     that the command is not known yet.
-` + runPickerHelp(attachPick, "your taken-over Runs and dev environments"),
+` + runPickerHelp(attachPick,
+				"your taken-over Runs, your Runs that are queued for a terminal, and your dev environments"),
 		},
 		{
 			name:     "hand-back",
