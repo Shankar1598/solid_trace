@@ -448,6 +448,10 @@ _Avoid_: attach (for the take-over itself), hijack
 The act of putting your terminal on the terminal of a **Take-over** or the shell of a **Dev environment**, with `solidtrace attach` or the attach command that the **Dispatcher** gives. You leave the terminal with Ctrl-\: the take-over or the dev environment goes on. When you exit the **Agent session**, the take-over ends.
 _Avoid_: connect, join, take over (for the attach)
 
+**Run picker**:
+The list in which a person selects a **Run** with the arrow keys and Enter, when a CLI command that takes one RUN_ID (`attach`, `env shell`, `env herdr`, `stop`, `hand-back`) gets none on a terminal. It lists the person's **Active Runs** that the command can use: the Runs that the person started or took over. With one such Run, the command uses it. With no terminal, the command prints the list and asks for a RUN_ID.
+_Avoid_: Run selector, chooser
+
 **Start step**:
 One step of the start of a **Run**'s terminal, from the ask for the start until a person can **Attach**. There are seven, in this order: queued, VM created, placed, started, cloned, setup returned and shell ready. A start has only its own start steps: VM created only when the **Dispatcher** creates a VM for it, and cloned and setup returned only for a **Dev environment** (a **Take-over** goes from started to shell ready). The Dispatcher records the time of each; the wrapper sends the last three. The CLI shows them in its status block while it waits for the terminal (`solidtrace env start`, `start --interactive`, `take-over` and `attach`). For a Dev environment, the Run page and the MCP tool `get_run` show them too.
 _Avoid_: step (alone), stage, phase
