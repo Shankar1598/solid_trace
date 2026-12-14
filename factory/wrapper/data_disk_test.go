@@ -13,6 +13,7 @@ import (
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/wrapper"
 )
 
 func dataDiskEnv(t *testing.T, factoryFile string, options ...factorytest.Option) (*factorytest.Env,
@@ -124,6 +125,28 @@ func expectClaudeToken(t *testing.T, env *factorytest.Env, p *factorytest.Person
 		fmt.Sprintf("echo token-$((%d+1))", n-1), done)
 	if got := cmp.Or(want, "none") + "\n" + done; !strings.Contains(screen, got) {
 		t.Errorf("a login shell of %s does not have CLAUDE_CODE_OAUTH_TOKEN %q:\n%s", id, want, screen)
+	}
+	expectCoreLikeTheShell(t, env, terminal, wrapper.EnvAccountToken, want)
+}
+
+// expectCoreLikeTheShell checks that a program that Herdr starts in a new
+// terminal with no folder (hc run claude) gets the folder of the shell, and
+// the value of name ("" for none) that the shell file gives.
+func expectCoreLikeTheShell(t *testing.T, env *factorytest.Env, terminal, name, want string) {
+	t.Helper()
+	coreEnv, _ := env.Runner.TakeOver.Core()
+	got := "none"
+	for _, kv := range coreEnv {
+		if value, ok := strings.CutPrefix(kv, name+"="); ok {
+			got = value
+		}
+	}
+	if got != cmp.Or(want, "none") {
+		t.Errorf("the hc core has %s %q, want %q", name, got, cmp.Or(want, "none"))
+	}
+	shellDir, err := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "cwd"))
+	if dir := env.Runner.TakeOver.CoreDir(); err != nil || dir != string(shellDir) {
+		t.Errorf("the hc core runs in %q, want the shell's folder %q (%v)", dir, shellDir, err)
 	}
 }
 

@@ -42,6 +42,11 @@ func expectDevEnvironmentToken(t *testing.T, env *factorytest.Env, p *factorytes
 	if !strings.Contains(screen, wantFile+"\n"+done) {
 		t.Errorf("a login shell of %s does not have SOLIDTRACE_TOKEN_FILE %s:\n%s", id, wantFile, screen)
 	}
+	coreFile := ""
+	if want != "" {
+		coreFile = path
+	}
+	expectCoreLikeTheShell(t, env, terminal, dispatcherapi.EnvTokenFile, coreFile)
 	b, err = os.ReadFile(copied)
 	if err != nil {
 		t.Fatal(err)

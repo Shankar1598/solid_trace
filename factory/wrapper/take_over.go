@@ -234,8 +234,22 @@ func (e *execution) terminalEnded(code *int, reason, why string) dispatcherapi.E
 // checkCore kills such a core, and the next start is the wrapper's own:
 // the early connection drops, and the person attaches again. Only a core
 // that starts again outside each time fails the start.
+//
+// A terminal that a person starts in Herdr with no folder (hc run claude)
+// gets the folder and the environment of the core, not of a login shell.
+// So the core of a dev environment starts in the shell's folder, with the
+// person's tokens that the shell file gives. A take-over's core has none.
 func (e *execution) startCore(environ []string) error {
-	e.coreEnv = coreEnv(e.gitEnv(environ, ""))
+	e.coreEnv, e.coreDir = coreEnv(e.gitEnv(environ, "")), "/"
+	if e.environment() {
+		e.coreDir = e.terminalDir()
+		if e.task.ClaudeToken != "" {
+			e.coreEnv = append(e.coreEnv, EnvAccountToken+"="+e.task.ClaudeToken)
+		}
+		if e.task.DevEnvironmentToken != nil {
+			e.coreEnv = append(e.coreEnv, dispatcherapi.EnvTokenFile+"="+e.cfg.tokenFile())
+		}
+	}
 	for try := 1; ; try++ {
 		if out, err := e.hc("server", "start"); err != nil {
 			fmt.Fprintf(e.log, "wrapper: hc server start: %v: %s\n", err, lastLines(out, 5))
@@ -378,12 +392,14 @@ func (e *execution) hc(args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, e.cfg.hc, args...)
 	// Not e.workDir: the person can delete the Project's folder in the
 	// terminal, and then each hc call fails, and the terminal seems gone.
-	// "hc run" gets the terminal's folder with --cwd.
+	// "hc run" gets the terminal's folder with --cwd. The core starts in
+	// coreDir.
 	cmd.Dir = "/"
 	cmd.Env = e.coreEnv
 	e.runUser.start(cmd)
 	var out bytes.Buffer
 	if len(args) > 1 && args[0] == "server" && args[1] == "start" {
+		cmd.Dir = e.coreDir
 		cmd.Stdout, cmd.Stderr = nil, nil
 	} else {
 		cmd.Stdout, cmd.Stderr = &out, &out

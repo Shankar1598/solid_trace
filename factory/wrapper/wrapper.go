@@ -311,6 +311,7 @@ type execution struct {
 	stopTerminal      func()
 	handBackDue       bool
 	coreEnv           []string
+	coreDir           string
 	shell             atomic.Value
 
 	preemption
