@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/solidtrace/cli/agentsocket"
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
 	"github.com/solidtrace/factory/internal/recorder"
@@ -47,11 +49,14 @@ func expectDevEnvironmentToken(t *testing.T, env *factorytest.Env, p *factorytes
 	if err != nil {
 		t.Fatal(err)
 	}
+	if want != "" && strings.Contains(string(b), want) {
+		t.Errorf("the run user's .claude.json of %s holds the Dev environment token", id)
+	}
 	var claudeJSON struct {
 		Projects map[string]struct {
 			MCPServers map[string]struct {
-				URL     string            `json:"url"`
-				Headers map[string]string `json:"headers"`
+				URL           string `json:"url"`
+				HeadersHelper string `json:"headersHelper"`
 			} `json:"mcpServers"`
 			Disabled []string `json:"disabledMcpjsonServers"`
 		} `json:"projects"`
@@ -59,16 +64,34 @@ func expectDevEnvironmentToken(t *testing.T, env *factorytest.Env, p *factorytes
 	if err := json.Unmarshal(b, &claudeJSON); err != nil {
 		t.Fatal(err)
 	}
-	found := ""
+	found, headers := "", ""
 	for dir, project := range claudeJSON.Projects {
 		if server, ok := project.MCPServers["solidtrace"]; ok {
-			found = fmt.Sprintf("%s: %s %s %v", filepath.Base(dir), server.URL, server.Headers["Authorization"], project.Disabled)
+			found = fmt.Sprintf("%s: %s %v", filepath.Base(dir), server.URL, project.Disabled)
+			out, err := exec.Command("sh", "-c", server.HeadersHelper).Output()
+			headers = fmt.Sprintf("%s%v", out, err)
 		}
 	}
-	if wantServer := "shop: " + env.SolidTrace.URL() + "/mcp Bearer " + want + " [solidtrace]"; want != "" && found != wantServer {
+	if wantServer := "shop: " + env.SolidTrace.URL() + "/mcp [solidtrace]"; want != "" && found != wantServer {
 		t.Errorf("the solidtrace MCP server of %s is %q, want %q", id, found, wantServer)
 	} else if want == "" && found != "" {
 		t.Errorf("the solidtrace MCP server of %s is %q, want none", id, found)
+	}
+	if wantHeaders := `{"Authorization":"Bearer ` + want + `"}` + "\n<nil>"; want != "" && headers != wantHeaders {
+		t.Errorf("the headersHelper of the solidtrace MCP server of %s prints %q, want %q", id, headers, wantHeaders)
+	}
+}
+
+// expectNoAgentSocket checks that the terminal's shell, a child of the hc
+// core, and a login shell in it have no agent's socket: the capture hook
+// of the person's own claude uploads as the person, and does not take
+// itself for the harness of a Run.
+func expectNoAgentSocket(t *testing.T, env *factorytest.Env, terminal string) {
+	t.Helper()
+	screen := typeLine(t, env, terminal, `echo "core=${`+agentsocket.Env+`:-none}"; bash -lic 'echo "login=${`+
+		agentsocket.Env+`:-none}"' 2>/dev/null; echo socket-$((1+1))`, "socket-2")
+	if !strings.Contains(screen, "core=none\nlogin=none\nsocket-2") {
+		t.Errorf("a shell of the dev environment has %s:\n%s", agentsocket.Env, screen)
 	}
 }
 
@@ -83,6 +106,7 @@ func childrenOf(r *recorder.Recorder, parent string) []recorder.ChildToken {
 }
 
 func TestADevEnvironmentSignsInAsTheStarterAlsoOnAKeptDataDisk(t *testing.T) {
+	t.Setenv(agentsocket.Env, "/inherited/agent.sock")
 	env, ana := dataDiskEnv(t, "")
 	parent := ana.SetSignIn(true)
 	first, terminal := startEnvironment(t, env, ana)
@@ -91,6 +115,7 @@ func TestADevEnvironmentSignsInAsTheStarterAlsoOnAKeptDataDisk(t *testing.T) {
 		t.Fatalf("Ana's sign-in token has %d children after the first start, want 1", len(children))
 	}
 	expectDevEnvironmentToken(t, env, ana, first, terminal, children[0].Secret, 1)
+	expectNoAgentSocket(t, env, terminal)
 	disk := stopAndFreeDisk(t, env, ana, first)
 	if children := childrenOf(env.SolidTrace, parent); !children[0].Revoked {
 		t.Errorf("the first dev environment's child token is not revoked after its stop")

@@ -3,7 +3,9 @@ package wrapper
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,7 +25,7 @@ func (h shellHome) writeTokenFile(t *testing.T, token string) {
 	}
 }
 
-func TestAShellGetsTheSignInFileOnlyWhenItCanReadIt(t *testing.T) {
+func TestAShellGetsTheTokenFileOnlyWhenItCanReadIt(t *testing.T) {
 	h := newShellHome(t)
 	h.start(t)
 	if got := h.shell(t, h.home, "${SOLIDTRACE_TOKEN_FILE-unset}", "-il"); got != "unset" {
@@ -58,7 +60,27 @@ func solidtraceServerOf(t *testing.T, h shellHome) (map[string]any, []any) {
 	return server, disabled
 }
 
-func TestTheStartSetsTheSolidTraceServerOfTheSignInAndReplacesOnlyItsOwn(t *testing.T) {
+// wantServer is the solidtrace server that the wrapper writes, with mark.
+func wantServer(t *testing.T, h shellHome, mark string) map[string]any {
+	t.Helper()
+	program, err := ownProgram()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]any{"type": "http", "url": "https://console.example/mcp",
+		"headersHelper": shellQuote(program) + " mcp-headers " + shellQuote(h.e.cfg.tokenFile()),
+		"headers":       map[string]any{solidtraceServerMark: mark}}
+}
+
+// mcpHeaders runs the headersHelper of the wrapper's solidtrace server.
+func mcpHeaders(t *testing.T, h shellHome) (int, string, string) {
+	t.Helper()
+	var stdout, stderr strings.Builder
+	code := MCPHeaders([]string{h.e.cfg.tokenFile()}, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func TestTheStartSetsTheSolidTraceServerOfTheTokenFileAndReplacesOnlyItsOwn(t *testing.T) {
 	h := newShellHome(t)
 	os.MkdirAll(h.config, 0o700)
 	os.WriteFile(h.config+"/.claude.json", []byte(`{"projects": {"`+h.checkout+`": {"disabledMcpjsonServers": ["other"],
@@ -66,20 +88,27 @@ func TestTheStartSetsTheSolidTraceServerOfTheSignInAndReplacesOnlyItsOwn(t *test
 
 	h.writeTokenFile(t, "st_child_first")
 	h.start(t)
-	want := map[string]any{"type": "http", "url": "https://console.example/mcp", "headers": map[string]any{
-		"Authorization": "Bearer st_child_first", solidtraceServerMark: "the dev environment writes this server at each start"}}
-	if server, disabled := solidtraceServerOf(t, h); !reflect.DeepEqual(server, want) ||
+	if server, disabled := solidtraceServerOf(t, h); !reflect.DeepEqual(server, wantServer(t, h, markServerAndDisabling)) ||
 		!reflect.DeepEqual(disabled, []any{"other", "solidtrace"}) {
-		t.Errorf("after a start with a sign-in: server %v, disabled %v; want %v and [other solidtrace]", server,
-			disabled, want)
+		t.Errorf("after a start with a token: server %v, disabled %v; want %v and [other solidtrace]", server,
+			disabled, wantServer(t, h, markServerAndDisabling))
+	}
+	if code, stdout, stderr := mcpHeaders(t, h); code != 0 || stdout != `{"Authorization":"Bearer st_child_first"}`+"\n" {
+		t.Errorf("the headersHelper: exit %d, %q %q; want the token's Authorization header", code, stdout, stderr)
 	}
 
 	h.writeTokenFile(t, "st_child_second")
 	h.start(t)
-	server, disabled := solidtraceServerOf(t, h)
-	if headers, _ := server["headers"].(map[string]any); headers["Authorization"] != "Bearer st_child_second" ||
+	if server, disabled := solidtraceServerOf(t, h); !reflect.DeepEqual(server, wantServer(t, h, markServerAndDisabling)) ||
 		!reflect.DeepEqual(disabled, []any{"other", "solidtrace"}) {
-		t.Errorf("after a second start: server %v, disabled %v; want the new token, and solidtrace once", server, disabled)
+		t.Errorf("after a second start: server %v, disabled %v; want the same server, and solidtrace once", server,
+			disabled)
+	}
+	if _, stdout, _ := mcpHeaders(t, h); !strings.Contains(stdout, "st_child_second") {
+		t.Errorf("the headersHelper after a second start prints %q, want the new token", stdout)
+	}
+	if b, _ := os.ReadFile(h.config + "/.claude.json"); strings.Contains(string(b), "st_child") {
+		t.Errorf(".claude.json holds the Dev environment token:\n%s", b)
 	}
 
 	os.Remove(h.e.cfg.tokenFile())
@@ -87,8 +116,64 @@ func TestTheStartSetsTheSolidTraceServerOfTheSignInAndReplacesOnlyItsOwn(t *test
 	project := projectOf(t, readClaudeJSON(t, h.config), h.checkout)
 	if server, disabled := solidtraceServerOf(t, h); server != nil || !reflect.DeepEqual(disabled, []any{"other"}) ||
 		project["mcpServers"].(map[string]any)["mine"] == nil {
-		t.Errorf("after a start with no sign-in: server %v, disabled %v, servers %v; want only the person's",
+		t.Errorf("after a start with no token: server %v, disabled %v, servers %v; want only the person's",
 			server, disabled, project["mcpServers"])
+	}
+	if code, _, stderr := mcpHeaders(t, h); code == 0 || !strings.Contains(stderr, h.e.cfg.tokenFile()) {
+		t.Errorf("the headersHelper with no token file: exit %d, %q; want a failure that names the file", code, stderr)
+	}
+}
+
+func TestTheStartKeepsTheDisabledEntryOfThePerson(t *testing.T) {
+	h := newShellHome(t)
+	os.MkdirAll(h.config, 0o700)
+	os.WriteFile(h.config+"/.claude.json", []byte(`{"projects": {"`+h.checkout+`": {"disabledMcpjsonServers": ["solidtrace"]}}}`),
+		0o600)
+
+	h.writeTokenFile(t, "st_child_ana")
+	h.start(t)
+	h.start(t)
+	if server, disabled := solidtraceServerOf(t, h); !reflect.DeepEqual(server, wantServer(t, h, markServer)) ||
+		!reflect.DeepEqual(disabled, []any{"solidtrace"}) {
+		t.Errorf("after two starts with a token: server %v, disabled %v; want the wrapper's server, and the "+
+			"person's solidtrace once", server, disabled)
+	}
+	os.Remove(h.e.cfg.tokenFile())
+	h.start(t)
+	if server, disabled := solidtraceServerOf(t, h); server != nil || !reflect.DeepEqual(disabled, []any{"solidtrace"}) {
+		t.Errorf("after a start with no token: server %v, disabled %v; want no server, and the person's entry", server,
+			disabled)
+	}
+}
+
+func TestTheStartAddsNoDisabledListWhenItRemovesItsServer(t *testing.T) {
+	h := newShellHome(t)
+	h.writeTokenFile(t, "st_child_ana")
+	h.start(t)
+	got := readClaudeJSON(t, h.config)
+	delete(projectOf(t, got, h.checkout), "disabledMcpjsonServers")
+	b, _ := json.Marshal(got)
+	os.WriteFile(h.config+"/.claude.json", b, 0o600)
+
+	os.Remove(h.e.cfg.tokenFile())
+	h.start(t)
+	project := projectOf(t, readClaudeJSON(t, h.config), h.checkout)
+	if server, _ := solidtraceServerOf(t, h); server != nil {
+		t.Errorf("after a start with no token, the server is %v, want none", server)
+	}
+	if disabled, ok := project["disabledMcpjsonServers"]; ok {
+		t.Errorf("the start wrote disabledMcpjsonServers %v, which the project did not have", disabled)
+	}
+}
+
+func TestTheHeadersHelperFailsOnATokenFileWithNoToken(t *testing.T) {
+	h := newShellHome(t)
+	os.MkdirAll(h.e.cfg.secrets(), 0o700)
+	for name, content := range map[string]string{"not JSON": "st_raw", "no token": `{"mcp_url": "https://console.example/mcp"}`} {
+		os.WriteFile(h.e.cfg.tokenFile(), []byte(content), 0o600)
+		if code, stdout, stderr := mcpHeaders(t, h); code == 0 || stdout != "" || !strings.Contains(stderr, h.e.cfg.tokenFile()) {
+			t.Errorf("%s: exit %d, %q %q; want a failure that names the file, and no header", name, code, stdout, stderr)
+		}
 	}
 }
 
@@ -110,5 +195,68 @@ func TestTheStartKeepsASolidTraceServerThatThePersonAdded(t *testing.T) {
 		if server, disabled := solidtraceServerOf(t, h); !reflect.DeepEqual(server, before) || disabled != nil {
 			t.Errorf("sign-in %q: server %v, disabled %v; want the person's server as it was", token, server, disabled)
 		}
+	}
+}
+
+func writeLocalSettings(t *testing.T, h shellHome, content string) string {
+	t.Helper()
+	path := filepath.Join(h.checkout, ".claude", "settings.local.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func readLocalSettings(t *testing.T, path string) map[string]any {
+	t.Helper()
+	got, err := loadJSONObject(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestTheStartRemovesItsDisabledEntryAlsoWhereClaudeCodeMovedIt(t *testing.T) {
+	h := newShellHome(t)
+	h.writeTokenFile(t, "st_child_ana")
+	h.start(t)
+	// Claude Code moves the list of the project entry to settings.local.json.
+	got := readClaudeJSON(t, h.config)
+	delete(projectOf(t, got, h.checkout), disabledKey)
+	b, _ := json.Marshal(got)
+	os.WriteFile(h.config+"/.claude.json", b, 0o600)
+	settings := writeLocalSettings(t, h, `{"disabledMcpjsonServers": ["solidtrace"], "permissions": {"allow": ["Bash(ls)"]}}`)
+
+	h.start(t)
+	if server, disabled := solidtraceServerOf(t, h); !reflect.DeepEqual(server, wantServer(t, h, markServerAndDisabling)) ||
+		disabled != nil {
+		t.Errorf("after a start with the entry in settings.local.json: server %v, disabled %v; want the server, and "+
+			"no second entry", server, disabled)
+	}
+	os.Remove(h.e.cfg.tokenFile())
+	h.start(t)
+	want := map[string]any{disabledKey: []any{}, "permissions": map[string]any{"allow": []any{"Bash(ls)"}}}
+	if got := readLocalSettings(t, settings); !reflect.DeepEqual(got, want) {
+		t.Errorf("settings.local.json after a start with no token is %v, want %v", got, want)
+	}
+}
+
+func TestTheStartKeepsTheDisabledEntryOfThePersonInTheLocalSettings(t *testing.T) {
+	h := newShellHome(t)
+	settings := writeLocalSettings(t, h, `{"disabledMcpjsonServers": ["solidtrace"]}`)
+	h.writeTokenFile(t, "st_child_ana")
+	h.start(t)
+	if server, disabled := solidtraceServerOf(t, h); !reflect.DeepEqual(server, wantServer(t, h, markServer)) ||
+		disabled != nil {
+		t.Errorf("after a start: server %v, disabled %v; want the wrapper's server, and no entry of the wrapper",
+			server, disabled)
+	}
+	os.Remove(h.e.cfg.tokenFile())
+	h.start(t)
+	if got := readLocalSettings(t, settings); !reflect.DeepEqual(got[disabledKey], []any{"solidtrace"}) {
+		t.Errorf("settings.local.json after a start with no token is %v, want the person's entry", got)
 	}
 }

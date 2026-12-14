@@ -62,18 +62,22 @@ func (e *execution) prepareShells(ctx context.Context, environ []string) {
 // PrepareShells writes the shell file in HOME, puts its include line in the
 // person's startup files, puts the onboarding and the trust of CHECKOUT and
 // each DIR in CONFIG/.claude.json, and there sets the solidtrace MCP server
-// of CHECKOUT from the sign-in file SIGNIN.
+// of CHECKOUT from the Dev environment token in TOKENFILE.
 func PrepareShells(args []string, stderr io.Writer) int {
 	if len(args) < 6 {
-		fmt.Fprintln(stderr, "wrapper prepare-shells: give HOME FILE TEMPLATE CONFIG SIGNIN CHECKOUT [DIR...]")
+		fmt.Fprintln(stderr, "wrapper prepare-shells: give HOME FILE TEMPLATE CONFIG TOKENFILE CHECKOUT [DIR...]")
 		return 2
 	}
-	home, file, template, config, tokenFile, dirs := args[0], args[1], args[2], args[3], args[4], args[5:]
-	err := errors.Join(replaceFile(filepath.Join(home, shellFileName), []byte(file), 0o644),
-		addShellInclude(filepath.Join(home, ".bashrc")), addShellInclude(loginFile(home)),
-		prepareClaudeJSON(config, template, true, dirs...))
+	home, file, template, config, tokenFile, checkout, dirs := args[0], args[1], args[2], args[3], args[4], args[5],
+		args[6:]
+	program, err := ownProgram()
 	if err == nil {
-		err = setSolidTraceMCP(config, tokenFile, dirs[0])
+		err = errors.Join(replaceFile(filepath.Join(home, shellFileName), []byte(file), 0o644),
+			addShellInclude(filepath.Join(home, ".bashrc")), addShellInclude(loginFile(home)),
+			prepareClaudeJSON(config, template, true, append([]string{checkout}, dirs...)...))
+	}
+	if err == nil {
+		err = setSolidTraceMCP(config, program, tokenFile, checkout)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper prepare-shells:", err)

@@ -55,6 +55,9 @@ func MainIfAsked() {
 		if len(os.Args) > 1 && os.Args[1] == wrapper.PrepareShellsCommand {
 			os.Exit(wrapper.PrepareShells(os.Args[2:], os.Stderr))
 		}
+		if len(os.Args) > 1 && os.Args[1] == wrapper.MCPHeadersCommand {
+			os.Exit(wrapper.MCPHeaders(os.Args[2:], os.Stdout, os.Stderr))
+		}
 		if len(os.Args) > 1 && os.Args[1] == wrapper.InstallPluginCommand {
 			os.Exit(wrapper.InstallPlugin(os.Args[2:], os.Stderr))
 		}
