@@ -159,6 +159,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs/{id}", d.person(d.getRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/environments", d.person(d.listEnvironments))
+	mux.HandleFunc("GET "+dispatcherapi.Path+"/active-runs", d.person(d.listActiveRuns))
 	for _, k := range []personTokenKind{forgeToken, claudeToken} {
 		mux.HandleFunc("GET "+dispatcherapi.Path+k.path, d.person(d.getPersonToken(k)))
 		mux.HandleFunc("PUT "+dispatcherapi.Path+k.path, d.person(d.setPersonToken(k)))
@@ -467,6 +468,18 @@ func (d *Dispatcher) listRuns(w http.ResponseWriter, r *http.Request, p person) 
 	runs, err := d.store.runs(p.organization.id, listLimit)
 	if err != nil {
 		d.serverError(w, "list Runs", err)
+		return
+	}
+	for i := range runs {
+		runs[i] = d.withURL(runs[i], p)
+	}
+	writeJSON(w, http.StatusOK, dispatcherapi.Runs{Runs: runs})
+}
+
+func (d *Dispatcher) listActiveRuns(w http.ResponseWriter, r *http.Request, p person) {
+	runs, err := d.store.activeRuns(p.organization.id, p.id, listLimit)
+	if err != nil {
+		d.serverError(w, "list the Active Runs", err)
 		return
 	}
 	for i := range runs {

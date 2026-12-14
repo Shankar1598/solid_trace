@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -700,8 +701,25 @@ func (s *store) runWithExecutions(organizationID, id string, at time.Time) (disp
 }
 
 func (s *store) runs(organizationID string, limit int) ([]dispatcherapi.Run, error) {
-	rows, err := s.db.Query(`SELECT `+runColumns+` FROM runs WHERE organization_id = ?
+	return s.queryRuns(`SELECT `+runColumns+` FROM runs WHERE organization_id = ?
 		ORDER BY created_at DESC, id DESC LIMIT ?`, organizationID, limit)
+}
+
+// activeRuns gives the person's Active Runs, newest first: the Runs that
+// the person started, and the Runs with a take-over of the person that
+// has not ended. stoppable has each state but done, failed and stopped.
+func (s *store) activeRuns(organizationID, personID string, limit int) ([]dispatcherapi.Run, error) {
+	return s.queryRuns(`SELECT `+runColumns+` FROM runs WHERE organization_id = ? AND closed_at IS NULL
+		AND (state IN `+inList(len(stoppable))+` OR pr_id != 0)
+		AND ((started_by_kind = '' AND started_by_id = ?) OR EXISTS (SELECT 1 FROM executions e
+			WHERE e.run_id = runs.id AND e.taken_over_by_id = ? AND e.state != ?))
+		ORDER BY created_at DESC, id DESC LIMIT ?`,
+		slices.Concat([]any{organizationID}, anys(stoppable),
+			[]any{personID, personID, dispatcherapi.ExecutionEnded, limit})...)
+}
+
+func (s *store) queryRuns(query string, args ...any) ([]dispatcherapi.Run, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
