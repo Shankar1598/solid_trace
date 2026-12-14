@@ -481,6 +481,17 @@ var migrations = []string{
 		SELECT organization_id, person_id, commit_name, commit_email FROM person_forge_tokens;
 	ALTER TABLE person_forge_tokens DROP COLUMN commit_name;
 	ALTER TABLE person_forge_tokens DROP COLUMN commit_email;`,
+
+	// of_starter is 1 for a child of the starter's Dev environment sign-in
+	// token: only that token revokes it.
+	`CREATE TABLE person_sign_in_tokens (
+		organization_id TEXT NOT NULL,
+		person_id TEXT NOT NULL,
+		token BLOB NOT NULL,
+		set_at INTEGER NOT NULL,
+		PRIMARY KEY (organization_id, person_id)
+	);
+	ALTER TABLE execution_tokens ADD COLUMN of_starter INTEGER NOT NULL DEFAULT 0;`,
 }
 
 type store struct {

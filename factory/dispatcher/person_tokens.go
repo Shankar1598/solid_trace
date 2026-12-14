@@ -33,6 +33,9 @@ var (
 	claudeToken = personTokenKind{name: "Personal Claude token", path: dispatcherapi.PersonClaudeTokenPath,
 		table: "person_claude_tokens", purpose: "person claude token",
 		copyAgain: "paste only the token that claude setup-token prints"}
+	signInToken = personTokenKind{name: "Dev environment sign-in token", path: dispatcherapi.PersonSignInTokenPath,
+		table: "person_sign_in_tokens", purpose: "person sign-in token",
+		copyAgain: "turn Sign in my Dev environments off and on again in Console"}
 )
 
 func (k personTokenKind) purposeOf(organizationID, personID string) string {

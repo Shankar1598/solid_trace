@@ -160,7 +160,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/environments", d.person(d.listEnvironments))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/active-runs", d.person(d.listActiveRuns))
-	for _, k := range []personTokenKind{forgeToken, claudeToken} {
+	for _, k := range []personTokenKind{forgeToken, claudeToken, signInToken} {
 		mux.HandleFunc("GET "+dispatcherapi.Path+k.path, d.person(d.getPersonToken(k)))
 		mux.HandleFunc("PUT "+dispatcherapi.Path+k.path, d.person(d.setPersonToken(k)))
 		mux.HandleFunc("DELETE "+dispatcherapi.Path+k.path, d.person(d.clearPersonToken(k)))

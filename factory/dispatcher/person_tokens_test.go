@@ -180,7 +180,8 @@ func TestOnlyConsolesTokenSetsAndClearsAPersonalToken(t *testing.T) {
 		Username: ana.Answer.Username, Name: ana.Answer.Name, Scope: "factory",
 		Organizations: ana.Answer.Organizations})
 
-	for kind, path := range map[string]string{"Personal Bitbucket token": forgeTokenPath, "Personal Claude token": claudeTokenPath} {
+	for kind, path := range map[string]string{"Personal Bitbucket token": forgeTokenPath, "Personal Claude token": claudeTokenPath,
+		"Dev environment sign-in token": dispatcherapi.Path + dispatcherapi.PersonSignInTokenPath} {
 		for name, token := range map[string]string{"the CLI login token": ana.Token, "an API token": apiToken,
 			"an OAuth token": oauthToken} {
 			for _, method := range []string{"PUT", "DELETE"} {

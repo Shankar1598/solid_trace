@@ -255,6 +255,19 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			return
 		}
 	}
+	var signIn *dispatcherapi.SignIn
+	if e.kind == dispatcherapi.RunEnvironment {
+		signIn, err = d.signIn(r.Context(), e, run.startedAt)
+		if errors.Is(err, errEnded) {
+			writeProblem(w, http.StatusConflict, errEnded.Error())
+			return
+		}
+		if err != nil {
+			// The sign-in is optional: with none, the CLI and the MCP server
+			// ask for a sign-in.
+			d.log.Warn("a dev environment starts with no sign-in", "execution", e.id, "error", err)
+		}
+	}
 	writeJSON(w, http.StatusOK, dispatcherapi.Task{
 		RunID:             e.runID,
 		ExecutionID:       e.id,
@@ -273,6 +286,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Committer:         access.committer,
 		AccountToken:      accountToken,
 		ClaudeToken:       starterClaudeToken,
+		SignIn:            signIn,
 		SessionID:         run.sessionID,
 		Resume:            run.resume,
 		IngestURL:         d.config.ingestURL(),

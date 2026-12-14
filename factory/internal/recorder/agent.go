@@ -28,6 +28,9 @@ type ChildToken struct {
 	ProjectID       string
 	Secret          string
 	Revoked         bool
+	// Parent is the token that made the child: the CallerToken, or another
+	// token with tokens:create.
+	Parent string
 }
 
 type Upload struct {
@@ -108,7 +111,9 @@ func answerJSON(w http.ResponseWriter, status int, v any) {
 func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, call Call) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, active := r.answers[r.CallerToken]; call.Authorization != "Bearer "+r.CallerToken || !active {
+	token, _ := strings.CutPrefix(call.Authorization, "Bearer ")
+	parent, active := r.answers[token]
+	if !active || token != r.CallerToken && !slices.Contains(strings.Fields(parent.Scope), "tokens:create") {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		answerJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 		return
@@ -116,7 +121,7 @@ func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, ca
 	if req.Method == http.MethodDelete {
 		id := strings.TrimPrefix(req.URL.Path, ChildTokensPath+"/")
 		for _, c := range r.children {
-			if c.ID == id && !c.Revoked {
+			if c.ID == id && c.Parent == token && !c.Revoked {
 				c.Revoked = true
 				delete(r.answers, c.Secret)
 				w.WriteHeader(http.StatusNoContent)
@@ -153,9 +158,9 @@ func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, ca
 	}
 	n := len(r.children) + 1
 	child := &ChildToken{ID: strconv.Itoa(n), Name: body.Name, Scopes: body.Scopes, ExpiresAt: expires,
-		AgentSessionIDs: body.AgentSessionIDs, ProjectID: body.ProjectID, Secret: fmt.Sprintf("stk_child_%d", n)}
+		AgentSessionIDs: body.AgentSessionIDs, ProjectID: body.ProjectID, Secret: fmt.Sprintf("stk_child_%d", n),
+		Parent: token}
 	r.children = append(r.children, child)
-	parent := r.answers[r.CallerToken]
 	r.answers[child.Secret] = Answer{Sub: parent.Sub, Username: parent.Username, Scope: strings.Join(body.Scopes, " "),
 		Exp: expires.Unix(), Organizations: parent.Organizations}
 	answerJSON(w, http.StatusCreated, map[string]any{"api_token": map[string]any{"id": n, "name": body.Name,
