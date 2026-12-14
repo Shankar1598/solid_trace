@@ -111,7 +111,7 @@ func runIDOf(ctx context.Context, env Env, client *dispatcherapi.Client, positio
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %s. Your %s:\n", p.verb, p.usage, p.nouns)
 		rows := make([][]string, len(usable))
 		for i, r := range usable {
-			rows[i] = []string{r.ID, r.State, r.Project, firstLine(r.Title, 60)}
+			rows[i] = []string{r.ID, r.State, r.Project, titleLine(r, 60)}
 		}
 		axi.Table(env.Stderr, "runs", []string{"id", "state", "project", "title"}, rows)
 		return "", false, 2
@@ -150,7 +150,11 @@ func runIDOf(ctx context.Context, env Env, client *dispatcherapi.Client, positio
 }
 
 func pickedLine(r dispatcherapi.Run) string {
-	return fmt.Sprintf("%s (%s, %s): %s", r.ID, r.State, r.Project, firstLine(r.Title, 60))
+	return fmt.Sprintf("%s (%s, %s): %s", r.ID, r.State, r.Project, titleLine(r, 60))
+}
+
+func titleLine(r dispatcherapi.Run, n int) string {
+	return firstLine(plainText(r.Title), n)
 }
 
 func pickerLines(runs []dispatcherapi.Run) []string {
@@ -162,7 +166,7 @@ func pickerLines(runs []dispatcherapi.Run) []string {
 	lines := make([]string, len(runs))
 	for i, r := range runs {
 		lines[i] = fmt.Sprintf("%-*s  %-*s  %-*s  %s", idWidth, r.ID, stateWidth, r.State, projectWidth, r.Project,
-			firstLine(r.Title, 200))
+			titleLine(r, 200))
 	}
 	return lines
 }

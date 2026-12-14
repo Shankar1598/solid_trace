@@ -569,3 +569,22 @@ func TestACommandWithThePickerRefusesAnEmptyRunID(t *testing.T) {
 		}
 	}
 }
+
+func TestThePickerShowsTheControlCharactersOfATitleAsText(t *testing.T) {
+	title := "Fix the cart\x1b]52;c;ZXZpbA==\x07\x1b[2J"
+	active := []dispatcherapi.Run{activeRun("r1", dispatcherapi.StateRunning, title),
+		activeRun("r2", dispatcherapi.StateRunning, "Fix the tax")}
+	got := picker{active: active, keys: []string{keyEnter}}.run(t, "stop")
+
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r1/stop"}) {
+		t.Fatalf("exit %d, calls %q, stderr %q; want the stop of r1", got.code, got.calls, got.stderr)
+	}
+	for name, out := range map[string]string{"the screen": got.terminal.screen.String(), "stdout": got.stdout} {
+		if strings.Contains(out, "\x1b]") || strings.Contains(out, "\x07") || strings.Contains(out, "\x1b[2J") {
+			t.Errorf("%s has the title's control characters:\n%q", name, out)
+		}
+		if !strings.Contains(out, `Fix the cart\x1b]52;c;ZXZpbA==\a\x1b[2J`) {
+			t.Errorf("%s does not show the title's control characters as text:\n%q", name, out)
+		}
+	}
+}
