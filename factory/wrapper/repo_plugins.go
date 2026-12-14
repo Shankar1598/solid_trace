@@ -458,7 +458,11 @@ func (e *execution) loadRepoPlugins(ctx context.Context, environ []string) {
 	}
 	fmt.Fprintf(e.log, "wrapper: the harness loads the repository's plugins %v\n", ev.Loaded)
 	for _, f := range ev.Failed {
-		fmt.Fprintf(e.log, "wrapper: warning: the plugin %s does not load: %s\n", f.Plugin, f.Reason)
+		if f.Plugin == dispatcherapi.AllPlugins {
+			fmt.Fprintf(e.log, "wrapper: warning: no plugin of the repository loads: %s\n", f.Reason)
+		} else {
+			fmt.Fprintf(e.log, "wrapper: warning: the plugin %s does not load: %s\n", f.Plugin, f.Reason)
+		}
 	}
 	ev.At = e.cfg.clock().UTC()
 	call, cancelCall := context.WithTimeout(context.Background(), logsCallWait)

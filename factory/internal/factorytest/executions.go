@@ -62,6 +62,10 @@ func MainIfAsked() {
 			os.Exit(wrapper.InstallPlugin(os.Args[2:], os.Stderr))
 		}
 		if len(os.Args) > 1 && os.Args[1] == wrapper.RepoPluginsCommand {
+			if _, err := os.Stat(filepath.Join(filepath.Dir(os.Args[0]), repoPluginsFails)); err == nil {
+				fmt.Fprintln(os.Stderr, "the test makes repo-plugins fail")
+				os.Exit(1)
+			}
 			os.Exit(wrapper.RepoPlugins(os.Args[2:], os.Stdout, os.Stderr))
 		}
 		os.Exit(wrapper.Main(context.Background(), os.Getenv, os.Environ(), os.Stderr))
@@ -326,6 +330,19 @@ func (r *Runner) UploadsEvery(d time.Duration) {
 }
 
 func (r *Runner) Harness() string { return filepath.Join(r.bin, harnessName) }
+
+// repoPluginsFails is the file in the folder of the wrapper's program that
+// makes the wrapper's repo-plugins command fail.
+const repoPluginsFails = "repo-plugins-fails"
+
+// FailRepoPlugins makes the wrapper's repo-plugins command of the next
+// Executions exit 1.
+func (r *Runner) FailRepoPlugins() {
+	r.env.t.Helper()
+	if err := os.WriteFile(filepath.Join(r.bin, repoPluginsFails), nil, 0o644); err != nil {
+		r.env.t.Fatal(err)
+	}
+}
 
 func (r *Runner) UseHarness(program string) {
 	r.mu.Lock()

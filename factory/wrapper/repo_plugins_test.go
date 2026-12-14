@@ -3,6 +3,7 @@ package wrapper_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -191,4 +192,72 @@ func TestExecutionsThatMissTheCacheAtOneTimeFillItOneTime(t *testing.T) {
 	if n := strings.Count(string(b), "install "); n != 2 {
 		t.Errorf("%d Executions at one time ran %d installs, want 2 (one fill):\n%s", fills, n, b)
 	}
+}
+
+func TestTheFillOfThePluginCacheHasTheRunsAccountToken(t *testing.T) {
+	env, ana := newEnv(t)
+	mkt := teamMarketplace(t, env)
+	env.Forge.Push("example/shop", "main", map[string]string{".claude/settings.json": pluginSettings(t, mkt,
+		map[string]bool{"hello@team-mkt": true})}, "Enable the plugin")
+
+	runWithArgs(t, env, ana)
+
+	files, _ := filepath.Glob(filepath.Join(env.Runner.Cache(), "claude-plugins", "*", "config", "plugins",
+		fakeharness.PluginTokens))
+	if len(files) != 1 {
+		t.Fatalf("the cache has the token records %v, want one", files)
+	}
+	b, _ := os.ReadFile(files[0])
+	if got, want := strings.Fields(string(b)), []string{"set", "set", "set"}; !slices.Equal(got, want) {
+		t.Errorf("the account token in the fill's claude plugin commands is %q, want %q (add, install, list)", got, want)
+	}
+}
+
+func TestAFailureOfAllThePluginsGivesAPluginsEventWithOnlyItsReason(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{".claude/settings.json": `{"enabledPlugins": {`},
+		"Settings that are not JSON")
+
+	args, events := runWithArgs(t, env, ana)
+	if got := pluginDirs(args); len(got) != 0 {
+		t.Errorf("the harness got --plugin-dir %v, want none", got)
+	}
+	checkFields(t, eventOf(t, events, "plugins"), map[string]any{"plugins.loaded": "",
+		"plugins.failed": "read .claude/settings.json: unexpected end of JSON input"})
+
+	env.Runner.FailRepoPlugins()
+	args, events = runWithArgs(t, env, ana)
+	if got := pluginDirs(args); len(got) != 0 {
+		t.Errorf("with a repo-plugins command that fails, the harness got --plugin-dir %v, want none", got)
+	}
+	ev := eventOf(t, events, "plugins")
+	failed, _ := ev["plugins.failed"].(string)
+	if !strings.HasPrefix(failed, "find the repository's plugins: ") ||
+		!strings.HasSuffix(failed, "exit status 1: the test makes repo-plugins fail") {
+		t.Errorf("plugins.failed is %q, want the reason of the repo-plugins command", failed)
+	}
+	executions := env.Runner.Dispatched()
+	output := env.Runner.Fake.Output(executions[len(executions)-1])
+	if !strings.Contains(output, "wrapper: warning: no plugin of the repository loads: find the repository's plugins: ") {
+		t.Errorf("the wrapper's log has no warning that no plugin loads:\n%s", output)
+	}
+}
+
+func TestATakeOversClaudeGetsThePluginDirsOfTheRepository(t *testing.T) {
+	env, ana := newEnv(t)
+	mkt := teamMarketplace(t, env)
+	env.Forge.Push("example/shop", "main", map[string]string{".claude/settings.json": pluginSettings(t, mkt,
+		map[string]bool{"hello@team-mkt": true})}, "Enable the plugin")
+	id := inToolCallRun(t, env, ana)
+
+	takeOverCLI(t, env, ana, id)
+	_, terminal := takeOverTerminal(t, env, ana, id)
+
+	plugins, _ := screenInit(t, env.Runner.TakeOver.Screen(terminal))["plugins"].([]any)
+	want := map[string]any{"name": "hello", "path": filepath.Join(mkt, "plugins", "hello"), "source": "hello@inline"}
+	if len(plugins) != 1 || !maps.Equal(plugins[0].(map[string]any), want) {
+		t.Errorf("the take-over's claude has the plugins %v, want only %v", plugins, want)
+	}
+	leave(t, env, terminal)
+	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 }

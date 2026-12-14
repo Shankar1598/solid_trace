@@ -15,6 +15,12 @@ import (
 // adds one line for each claude plugin command, with its arguments.
 const PluginCalls = "fake-plugin-calls"
 
+// PluginTokens is the file in CLAUDE_CONFIG_DIR/plugins where the fake adds
+// one line for each claude plugin command: "set" when the command has the
+// account token (CLAUDE_CODE_OAUTH_TOKEN), else "unset". It never keeps
+// the token.
+const PluginTokens = "fake-plugin-tokens"
+
 // PluginAddFails and PluginRecordsNothing are files that a test puts in a
 // marketplace folder. With PluginAddFails, marketplace add of the folder
 // fails. With PluginRecordsNothing, install and update of a plugin of the
@@ -38,18 +44,25 @@ func WritePluginMarketplace(dir, version string) error {
 // in CLAUDE_CONFIG_DIR/plugins: marketplace add DIR, and install or update
 // of a plugin, which records the version of DIR's plugin.
 func plugin(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
-	if err := pluginCommand(args, filepath.Join(getenv("CLAUDE_CONFIG_DIR"), "plugins"), stdout); err != nil {
+	token := "unset"
+	if getenv(wrapper.EnvAccountToken) != "" {
+		token = "set"
+	}
+	if err := pluginCommand(args, filepath.Join(getenv("CLAUDE_CONFIG_DIR"), "plugins"), token, stdout); err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 1
 	}
 	return 0
 }
 
-func pluginCommand(args []string, dir string, stdout io.Writer) error {
+func pluginCommand(args []string, dir, token string, stdout io.Writer) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	if err := appendLine(filepath.Join(dir, PluginCalls), strings.Join(args, " ")); err != nil {
+		return err
+	}
+	if err := appendLine(filepath.Join(dir, PluginTokens), token); err != nil {
 		return err
 	}
 	marketplace := filepath.Join(dir, "fake-marketplace")
