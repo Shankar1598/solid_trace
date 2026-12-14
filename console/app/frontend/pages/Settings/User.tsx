@@ -144,11 +144,12 @@ const claudeToken: PersonTokenKind = {
   name: 'Personal Claude token',
   about: <>
     Each shell of your dev environments starts <code>claude</code> signed in to your Claude account with your Personal
-    Claude token. Run <code>claude setup-token</code> on your computer, and paste the token that it prints. A dev
-    environment keeps the token that it got at its start until it ends. When the token expires, set a new one.
+    Claude token. Run <code>claude setup-token</code> on your computer, and paste the token that it prints. Each VM of a
+    dev environment gets the token when that VM starts: a set or a clear reaches the next VM, not the VM that runs.
+    When the token expires, set a new one.
   </>,
   notSet: 'Not set: claude in your dev environments asks you to sign in.',
-  clearConfirm: 'Clear your Personal Claude token? A dev environment that runs keeps it until it ends.',
+  clearConfirm: 'Clear your Personal Claude token? A dev environment that runs keeps it until its VM ends.',
 }
 
 function PersonTokenCard({ kind, state }: { kind: PersonTokenKind; state: PersonTokenState }) {
