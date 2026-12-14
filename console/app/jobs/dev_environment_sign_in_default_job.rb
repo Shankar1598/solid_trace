@@ -12,18 +12,29 @@ class DevEnvironmentSignInDefaultJob < ApplicationJob
 
   def perform
     skipped = Set.new
-    DevEnvironmentSignIn.missing.includes(:user, :organization).find_each do |membership|
+    OrganizationUser.without_dev_environment_sign_in.includes(:user, :organization).find_each do |membership|
       next if skipped.include?(membership.organization_id)
-      # The person can turn it off after the query; turn_on would clear that choice.
-      next if membership.reload.dev_environment_sign_in_off_at
 
-      DevEnvironmentSignIn.new(user: membership.user, organization: membership.organization).turn_on
-    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
-      skipped << membership.organization_id
-      Rails.logger.warn("Dev environment sign-in: skipped the Organization #{membership.organization.slug} " \
-                        "until the next run: #{e.message}")
+      DevEnvironmentSignIn.new(user: membership.user, organization: membership.organization).turn_on_by_default
+    rescue Dispatcher::Refused => e
+      # A 4xx refuses only this member; a 5xx is a fault of the Dispatcher.
+      e.status < 500 ? member_failed(membership, e) : skip(skipped, membership, e)
+    rescue Dispatcher::Unavailable => e
+      skip(skipped, membership, e)
     rescue StandardError => e
-      Rails.logger.error("Dev environment sign-in of member #{membership.id}: #{e.class}: #{e.message}")
+      member_failed(membership, e)
     end
+  end
+
+  private
+
+  def skip(skipped, membership, error)
+    skipped << membership.organization_id
+    Rails.logger.warn("Dev environment sign-in: skipped the Organization #{membership.organization.slug} " \
+                      "until the next run: #{error.message}")
+  end
+
+  def member_failed(membership, error)
+    Rails.logger.error("Dev environment sign-in of member #{membership.id}: #{error.class}: #{error.message}")
   end
 end

@@ -50,6 +50,9 @@ class DevEnvironmentSignInDefaultJobTest < ActiveSupport::TestCase
   test "a run with no member to turn on is one query and calls no Dispatcher" do
     user = member_of(@acme)
     ApiToken.issue_sign_in!(user: user, organization: @acme)
+    create(:user, invited: true).tap { |invited| create(:organization_user, organization: @acme, user: invited) }
+    @beta.update!(require_two_factor: true)
+    member_of(@beta)
 
     assert_queries_count(1) { DevEnvironmentSignInDefaultJob.perform_now }
     assert_not_requested :put, %r{#{PATH}\z}
@@ -88,7 +91,106 @@ class DevEnvironmentSignInDefaultJobTest < ActiveSupport::TestCase
     assert ApiToken.sign_ins.exists?(user: second)
   end
 
+  test "finds the token by user and by Organization: another member's token, or a token in another Organization, is not one" do
+    has_one = member_of(@acme)
+    ApiToken.issue_sign_in!(user: has_one, organization: @acme)
+    other = member_of(@acme)
+    in_beta = member_of(@beta)
+    create(:organization_user, organization: @acme, user: in_beta)
+    ApiToken.issue_sign_in!(user: in_beta, organization: @beta)
+
+    DevEnvironmentSignInDefaultJob.perform_now
+
+    expected = [ [ has_one, @acme ], [ in_beta, @beta ], [ other, @acme ], [ in_beta, @acme ] ]
+    assert_equal expected.map { |user, org| [ user.id, org.id ] }.sort,
+                 ApiToken.sign_ins.pluck(:user_id, :organization_id).sort
+    assert_equal 2, @sent[ACME].size
+    assert_empty @sent[BETA]
+  end
+
+  test "skips a person who was only invited, and a member without the two-factor that the Organization requires" do
+    invited = create(:user, invited: true)
+    create(:organization_user, organization: @acme, user: invited)
+    @beta.update!(require_two_factor: true)
+    without = member_of(@beta)
+    with_app = member_of(@beta)
+    with_app.update!(authenticator_confirmed_at: Time.current)
+    with_passkey = member_of(@beta)
+    with_passkey.passkeys.create!(credential_id: "a", public_key: "public key", name: "MacBook", host: "localhost")
+
+    DevEnvironmentSignInDefaultJob.perform_now
+
+    assert_equal [ with_app, with_passkey ].sort_by(&:id), ApiToken.sign_ins.map(&:user).sort_by(&:id)
+    assert_not ApiToken.exists?(user: [ invited, without ])
+  end
+
+  test "a 4xx refusal skips only its member, and the other members of the Organization still get the sign-in" do
+    refused = member_of(@acme)
+    others = [ member_of(@acme), member_of(@acme) ]
+    stub_request(:put, ACME + PATH).to_return do |request|
+      if user_of(request) == refused
+        { status: 403, headers: { "Content-Type" => "application/json" }, body: { error: "no" }.to_json }
+      else
+        { status: 200, headers: { "Content-Type" => "application/json" }, body: "{}" }
+      end
+    end
+
+    DevEnvironmentSignInDefaultJob.perform_now
+
+    assert_not ApiToken.exists?(user: refused)
+    others.each { |user| assert ApiToken.sign_ins.exists?(user: user, organization: @acme) }
+  end
+
+  test "a 5xx refusal skips the Organization for this run" do
+    2.times { member_of(@acme) }
+    stub_request(:put, ACME + PATH).to_return(status: 503, headers: { "Content-Type" => "application/json" }, body: "{}")
+
+    DevEnvironmentSignInDefaultJob.perform_now
+
+    assert_requested :put, ACME + PATH, times: 1
+    assert_empty ApiToken.all
+  end
+
+  test "an Off after the query keeps the off choice, and makes no token" do
+    user = member_of(@acme)
+    queried = OrganizationUser.where(id: OrganizationUser.without_dev_environment_sign_in.ids)
+    @acme.organization_users.find_by!(user: user).update!(dev_environment_sign_in_off_at: 1.minute.ago)
+
+    OrganizationUser.stub(:without_dev_environment_sign_in, queried) { DevEnvironmentSignInDefaultJob.perform_now }
+
+    assert_empty ApiToken.all
+    assert_not_nil @acme.organization_users.find_by!(user: user).dev_environment_sign_in_off_at
+    assert_not_requested :put, %r{#{PATH}\z}
+  end
+
+  test "an Off or a revoke while the Dispatcher takes the token clears the Dispatcher's copy" do
+    off = member_of(@acme)
+    revoked = member_of(@acme)
+    stub_request(:put, ACME + PATH).to_return do |request|
+      user = user_of(request)
+      @acme.organization_users.find_by!(user: off).update!(dev_environment_sign_in_off_at: Time.current) if user == off
+      ApiToken.sign_ins.where(user: user).destroy_all
+      { status: 200, headers: { "Content-Type" => "application/json" }, body: "{}" }
+    end
+    cleared = []
+    stub_request(:delete, ACME + PATH).to_return do |request|
+      cleared << user_of(request)
+      { status: 200, headers: { "Content-Type" => "application/json" }, body: "{}" }
+    end
+
+    DevEnvironmentSignInDefaultJob.perform_now
+
+    assert_empty ApiToken.all
+    assert_equal [ off, revoked ].sort_by(&:id), cleared.sort_by(&:id)
+    assert_not_nil @acme.organization_users.find_by!(user: off).dev_environment_sign_in_off_at
+    assert_nil @acme.organization_users.find_by!(user: revoked).dev_environment_sign_in_off_at
+  end
+
   private
+
+  def user_of(request)
+    Oauth::ConsoleToken.find_live(request.headers["Authorization"].to_s.delete_prefix("Bearer ")).user
+  end
 
   def member_of(organization, role: :member)
     user = create(:user)
