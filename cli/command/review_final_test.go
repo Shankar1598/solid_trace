@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/solidtrace/cli/capture"
 	"github.com/solidtrace/cli/command"
 	"github.com/solidtrace/cli/credentials"
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 const finalSession = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b"
@@ -319,5 +321,23 @@ func TestReviewFinalSignedInGivesTheLinkOfTheRecordsPageByItsPROrItsAgentSession
 				t.Fatalf("exit %d\nstdout: %s\nstderr: %s\nwant the record line, then link: %s", code, stdout.String(), stderr.String(), c.want)
 			}
 		})
+	}
+}
+
+func TestReviewFinalInADevEnvironmentGivesTheLinkOfItsDevEnvironmentToken(t *testing.T) {
+	b, err := json.Marshal(dispatcherapi.DevEnvironmentToken{URL: "https://console.example.com", Token: "st_child",
+		IngestURL: "https://ingest.example.com", ExpiresAt: time.Now().Add(time.Hour), Person: "ana@example.com", Organization: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenFile := writeText(t, "solidtrace-token", string(b))
+	projects, _ := finalProjects(t)
+	var stdout, stderr bytes.Buffer
+	code := command.Run(context.Background(), []string{"review", "final", writeText(t, "record.json", finalRecord)},
+		command.Env{Stdout: &stdout, Stderr: &stderr, ClaudeProjectsDir: projects, ClaudeSessionID: finalSession,
+			ConfigDir: t.TempDir(), TokenFile: tokenFile})
+	want := "link: https://console.example.com/acme/review_records/record?key=local%3A%2Ftmp%2Fpr.md"
+	if lines := strings.Split(strings.TrimSpace(stdout.String()), "\n"); code != 0 || len(lines) != 2 || lines[1] != want {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s\nwant the record line, then %s", code, stdout.String(), stderr.String(), want)
 	}
 }

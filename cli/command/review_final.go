@@ -71,7 +71,10 @@ func reviewFinal(args []string, env Env) int {
 func recordLink(env Env, record review.Record, sessionID string) string {
 	c, err := env.store().Load()
 	if err != nil || c.InstanceURL == "" || c.Organization == nil {
-		return ""
+		// A dev environment can be signed in only by its Dev environment token.
+		if c, err = env.Source().Credentials(); err != nil || c.InstanceURL == "" || c.Organization == nil {
+			return ""
+		}
 	}
 	key := sessionID
 	if record.PR != nil && *record.PR != "" {
