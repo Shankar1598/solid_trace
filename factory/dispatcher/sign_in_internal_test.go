@@ -2,8 +2,10 @@ package dispatcher
 
 import (
 	"bytes"
+	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -158,3 +160,146 @@ func TestADevEnvironmentStartsWhenSolidTraceRefusesTheSignInChild(t *testing.T) 
 		t.Errorf("the task with a refused sign-in child: %d %s, want 200 with no sign-in", rec.Code, rec.Body)
 	}
 }
+
+func TestASecondExecutionsDevEnvironmentTokenEndsWithTheRunsTotalLimit(t *testing.T) {
+	w := newAdminWorld(t)
+	d, first := w.d, w.clock()
+	saveBitbucketProject(t, d, first)
+	setForgeToken(t, d.store, "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, first)
+	turnSignInOn(t, w, first)
+	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, first)
+	if rec, task := taskOf(t, d, "env1", "e-1", first); rec.Code != http.StatusOK || task.DevEnvironmentToken == nil {
+		t.Fatalf("the first task: %d %s, want a Dev environment token", rec.Code, rec.Body)
+	}
+	readyShell(t, d.store, "e-1", first)
+	w.advance(3 * time.Hour)
+	if _, err := d.store.loseMachine("e-1", w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	w.advance(5 * time.Minute)
+
+	rec, task := taskOf(t, d, "env1", "e-2", w.clock())
+	if rec.Code != http.StatusOK || task.DevEnvironmentToken == nil {
+		t.Fatalf("the second task: %d %s, want a Dev environment token", rec.Code, rec.Body)
+	}
+	limit, err := d.store.totalLimit("e-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := first.Add(limit + tokenMargin).Truncate(time.Second)
+	children := childrenOf(w.solidTrace, anaSignInToken)
+	if len(children) != 2 || !task.DevEnvironmentToken.ExpiresAt.Equal(want) || !children[1].ExpiresAt.Equal(want) {
+		t.Errorf("the second Execution's token expires at %v (at SolidTrace %v), want %v: the end of the total "+
+			"limit from the first start, plus the margin", task.DevEnvironmentToken.ExpiresAt, children, want)
+	}
+}
+
+func TestAFailedSignInTokenDoesNotStopTheRevokeOfTheDispatchersChildToken(t *testing.T) {
+	w := newAdminWorld(t)
+	d, now := w.d, w.clock()
+	d.log = slog.New(slog.DiscardHandler)
+	saveBitbucketProject(t, d, now)
+	setForgeToken(t, d.store, "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now)
+	turnSignInOn(t, w, now)
+	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
+	rec, _ := taskOf(t, d, "env1", "e-env", now)
+	e, err := d.store.execution("e-env")
+	if rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("the task: %d %s %v", rec.Code, rec.Body, err)
+	}
+	if _, err := d.executionToken(t.Context(), e, d.children, child{name: "the Dispatcher's child",
+		scopes: mcpScopes, expires: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.store.db.Exec(`UPDATE person_sign_in_tokens SET token = X'00'`); err != nil {
+		t.Fatal(err)
+	}
+
+	d.endByDispatcher("e-env", "the VM stopped", nil)
+
+	var ofDispatcher []recorder.ChildToken
+	for _, c := range w.solidTrace.ChildTokens() {
+		if c.Parent == adminCallerToken {
+			ofDispatcher = append(ofDispatcher, c)
+		}
+	}
+	if len(ofDispatcher) != 1 || !ofDispatcher[0].Revoked {
+		t.Errorf("the Dispatcher's child tokens after the end: %+v, want one, revoked", ofDispatcher)
+	}
+	if left, err := d.store.tokensToRevoke("e-env"); err != nil || len(left) != 1 || !left[0].ofStarter {
+		t.Errorf("tokens to revoke after the end: %+v %v, want only the child of the sign-in token", left, err)
+	}
+}
+
+func TestAChildOfASignInTokenBeforeAnOffAndAnOnIsDoneWithNoWarning(t *testing.T) {
+	w := newAdminWorld(t)
+	d, now := w.d, w.clock()
+	var log bytes.Buffer
+	d.log = slog.New(slog.NewTextHandler(&log, nil))
+	saveBitbucketProject(t, d, now)
+	setForgeToken(t, d.store, "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now)
+	turnSignInOn(t, w, now)
+	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
+	if rec, task := taskOf(t, d, "env1", "e-env", now); rec.Code != http.StatusOK || task.DevEnvironmentToken == nil {
+		t.Fatalf("the task: %d %s, want a Dev environment token", rec.Code, rec.Body)
+	}
+	// Ana turns the switch off and on: Console revokes the old sign-in
+	// token with its child, and sends a new sign-in token.
+	newToken := "st_ana_second_sign_in"
+	w.solidTrace.Token(newToken, recorder.Answer{TokenType: "api_token", Sub: "1",
+		Scope: "sessions:write mcp tokens:create", Organizations: []recorder.Organization{{ID: 7, Slug: "example"}}})
+	if err := d.store.setPersonToken(signInToken, "7", "1", newToken, now); err != nil {
+		t.Fatal(err)
+	}
+
+	d.endByDispatcher("e-env", "the VM stopped", nil)
+
+	var deletes []recorder.Call
+	for _, c := range w.solidTrace.Calls() {
+		if c.Method == http.MethodDelete {
+			deletes = append(deletes, c)
+		}
+	}
+	if len(deletes) != 1 || deletes[0].Authorization != "Bearer "+newToken {
+		t.Errorf("the revokes at SolidTrace are %+v, want one with the new sign-in token", deletes)
+	}
+	if left, err := d.store.tokensToRevoke("e-env"); err != nil || len(left) != 0 {
+		t.Errorf("tokens to revoke after the end: %v %v, want none", left, err)
+	}
+	if strings.Contains(log.String(), "could not revoke") {
+		t.Errorf("the Dispatcher warns about a child that is gone with its parent:\n%s", log.String())
+	}
+}
+
+func TestTheTaskIsAConflictWhenTheExecutionEndsAtTheDevEnvironmentToken(t *testing.T) {
+	w := newAdminWorld(t)
+	d, now := w.d, w.clock()
+	saveBitbucketProject(t, d, now)
+	setForgeToken(t, d.store, "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now)
+	turnSignInOn(t, w, now)
+	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
+	base := d.children.http.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	d.children.http = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			if _, err := d.store.db.Exec(`UPDATE executions SET state = ? WHERE id = 'e-env'`,
+				dispatcherapi.ExecutionEnded); err != nil {
+				t.Error(err)
+			}
+		}
+		return base.RoundTrip(req)
+	})}
+
+	if rec, _ := taskOf(t, d, "env1", "e-env", now); rec.Code != http.StatusConflict {
+		t.Errorf("the task of an Execution that ends at its Dev environment token: %d %s, want 409", rec.Code, rec.Body)
+	}
+	if children := childrenOf(w.solidTrace, anaSignInToken); len(children) != 1 || !children[0].Revoked {
+		t.Errorf("Ana's children: %+v, want one, revoked", children)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

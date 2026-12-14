@@ -381,7 +381,7 @@ The **API token** that the switch **Sign in my Dev environments** makes, of the 
 _Avoid_: consent token, parent token (alone)
 
 **Dev environment token**:
-A child token of a person's **Dev environment sign-in token** that the **Dispatcher** makes at each VM start of a **Dev environment** of that person: `sessions:write` and `mcp`, with no list of **Agent sessions**, until the Run's total limit plus 1 hour. The Dispatcher revokes it when the **Execution** ends. The wrapper writes it, with the Console URL, the ingest URL, the person and the Organization, to the secrets file `solidtrace-token`, which the shells name in `SOLIDTRACE_TOKEN_FILE`, and puts it in the local-scope solidtrace MCP server of the checkout. A task **Run** and the dev environment of another person never get it. In code it is `dispatcherapi.DevEnvironmentToken`, and the wrapper's `tokenFile`.
+A child token of a person's **Dev environment sign-in token** that the **Dispatcher** makes at each VM start of a **Dev environment** of that person: `sessions:write` and `mcp`, with no list of **Agent sessions**, until the end of the Run's total limit (which counts from the first VM start) plus 1 hour. The Dispatcher revokes it when the **Execution** ends. The wrapper writes it, with the Console URL, the ingest URL, the person and the Organization, to the secrets file `solidtrace-token`, which the shells name in `SOLIDTRACE_TOKEN_FILE`, and puts it in the local-scope solidtrace MCP server of the checkout. A task **Run** and the dev environment of another person never get it. In code it is `dispatcherapi.DevEnvironmentToken`, and the wrapper's `tokenFile`.
 _Avoid_: sign-in child, dev token
 
 **Active Run**:

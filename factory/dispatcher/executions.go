@@ -257,7 +257,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	}
 	var devEnvironmentToken *dispatcherapi.DevEnvironmentToken
 	if e.kind == dispatcherapi.RunEnvironment {
-		devEnvironmentToken, err = d.devEnvironmentToken(r.Context(), e, run.startedAt)
+		devEnvironmentToken, err = d.devEnvironmentToken(r.Context(), e, run)
 		if errors.Is(err, errEnded) {
 			writeProblem(w, http.StatusConflict, errEnded.Error())
 			return
