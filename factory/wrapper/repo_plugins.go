@@ -238,10 +238,13 @@ func fillPluginCache(ctx context.Context, claude, dir, entry string, ids []strin
 	r *repoPlugins) pluginRecord {
 	unlock, err := lockEntry(ctx, entry)
 	if err != nil {
+		record := readPluginRecord(entry)
 		for _, id := range ids {
-			r.fail(id, err)
+			if !exists(record.Plugins[id]) {
+				r.fail(id, err)
+			}
 		}
-		return pluginRecord{}
+		return record
 	}
 	defer unlock()
 	record := readPluginRecord(entry)
