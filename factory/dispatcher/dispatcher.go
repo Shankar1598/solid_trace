@@ -159,11 +159,10 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs/{id}", d.person(d.getRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/environments", d.person(d.listEnvironments))
-	for path, k := range map[string]personTokenKind{dispatcherapi.PersonForgeTokenPath: forgeToken,
-		dispatcherapi.PersonClaudeTokenPath: claudeToken} {
-		mux.HandleFunc("GET "+dispatcherapi.Path+path, d.person(d.getPersonToken(k)))
-		mux.HandleFunc("PUT "+dispatcherapi.Path+path, d.person(d.setPersonToken(k)))
-		mux.HandleFunc("DELETE "+dispatcherapi.Path+path, d.person(d.clearPersonToken(k)))
+	for _, k := range []personTokenKind{forgeToken, claudeToken} {
+		mux.HandleFunc("GET "+dispatcherapi.Path+k.path, d.person(d.getPersonToken(k)))
+		mux.HandleFunc("PUT "+dispatcherapi.Path+k.path, d.person(d.setPersonToken(k)))
+		mux.HandleFunc("DELETE "+dispatcherapi.Path+k.path, d.person(d.clearPersonToken(k)))
 	}
 	for a, next := range map[runAction]personHandler{actionMessage: d.sendMessage, actionTakeOver: d.takeOverRun,
 		actionHandBack: d.handBackRun, actionInterrupt: d.interruptRun, actionSwitchAccount: d.switchAccount} {

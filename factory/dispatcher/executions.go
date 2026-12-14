@@ -129,7 +129,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "open the Execution's forge token", err)
 		return
 	}
-	var accountToken, claude string
+	var accountToken, starterClaudeToken string
 	if e.kind != dispatcherapi.RunEnvironment {
 		accountToken, err = d.store.accountToken(e.account)
 		if errors.Is(err, errNotFound) {
@@ -155,13 +155,9 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			d.serverError(w, "open the account's token", err)
 			return
 		}
-	} else {
-		own, err := d.store.starterToken(claudeToken, e.runID)
-		if err != nil && !errors.Is(err, errNotFound) {
-			d.serverError(w, "open the Personal Claude token of the person who started the dev environment", err)
-			return
-		}
-		claude = own.token
+	} else if starterClaudeToken, err = d.store.starterToken(claudeToken, e.runID); err != nil && !errors.Is(err, errNotFound) {
+		// The token is optional: with none, claude asks for a sign-in.
+		d.log.Warn("a dev environment starts with no Personal Claude token", "execution", e.id, "error", err)
 	}
 	file, err := d.store.factoryFile(e.id)
 	if err != nil {
@@ -276,7 +272,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		ForgeToken:        access.token,
 		Committer:         access.committer,
 		AccountToken:      accountToken,
-		ClaudeToken:       claude,
+		ClaudeToken:       starterClaudeToken,
 		SessionID:         run.sessionID,
 		Resume:            run.resume,
 		IngestURL:         d.config.ingestURL(),
@@ -315,14 +311,18 @@ func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, e
 		}
 	}
 	if e.kind == dispatcherapi.RunEnvironment {
-		own, err := d.store.starterToken(forgeToken, e.runID)
+		token, err := d.store.starterToken(forgeToken, e.runID)
 		if errors.Is(err, errNotFound) {
 			return forgeAccess{}, errStarterHasNoForgeToken
 		}
 		if err != nil {
 			return forgeAccess{}, fmt.Errorf("open the Personal Bitbucket token of the person who started the dev environment: %w", err)
 		}
-		return forgeAccess{connection: c, user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
+		committer, err := d.store.starterCommitter(e.runID)
+		if err != nil {
+			return forgeAccess{}, fmt.Errorf("read the committer of the person who started the dev environment: %w", err)
+		}
+		return forgeAccess{connection: c, user: forge.BitbucketAPITokenUser, token: token, committer: &committer}, nil
 	}
 	return forgeAccess{connection: c, token: c.token}, nil
 }

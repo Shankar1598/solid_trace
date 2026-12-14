@@ -6,21 +6,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
-
-const noPersonForgeToken = "a dev environment clones and saves with your Personal Bitbucket token, and you have none: " +
-	"set your Personal Bitbucket token in Settings first (Console, Settings → Account)"
-
-const starterHasNoForgeToken = "the person who started the dev environment has no Personal Bitbucket token: " +
-	"set your Personal Bitbucket token in Settings first (Console, Settings → Account)"
-
-var errStarterHasNoForgeToken = errors.New(starterHasNoForgeToken)
-
-const maxCommitName = 256
 
 // personTokenKind is a kind of token that each person sets for their own
 // dev environments. The Dispatcher keeps one of each kind for each person
@@ -29,48 +17,26 @@ const maxCommitName = 256
 type personTokenKind struct {
 	// name is the token's name in the answers and the log.
 	name string
+	// path is the token's path under dispatcherapi.Path.
+	path string
 	// table has the token of each person, and purpose seals it.
 	table, purpose string
 	// copyAgain tells where to get a token again after a set that is not
 	// valid.
 	copyAgain string
-	// committer: the table also keeps the name and the email of the
-	// person's commits.
-	committer bool
 }
 
 var (
-	forgeToken = personTokenKind{name: "Personal Bitbucket token", table: "person_forge_tokens",
-		purpose: "person forge token", copyAgain: "copy it again from your Atlassian account", committer: true}
-	claudeToken = personTokenKind{name: "Personal Claude token", table: "person_claude_tokens",
-		purpose: "person claude token", copyAgain: "paste only the token that claude setup-token prints"}
+	forgeToken = personTokenKind{name: "Personal Bitbucket token", path: dispatcherapi.PersonForgeTokenPath,
+		table: "person_forge_tokens", purpose: "person forge token",
+		copyAgain: "copy it again from your Atlassian account"}
+	claudeToken = personTokenKind{name: "Personal Claude token", path: dispatcherapi.PersonClaudeTokenPath,
+		table: "person_claude_tokens", purpose: "person claude token",
+		copyAgain: "paste only the token that claude setup-token prints"}
 )
 
 func (k personTokenKind) purposeOf(organizationID, personID string) string {
 	return k.purpose + " " + organizationID + "/" + personID
-}
-
-// commitName is the name of a person's commits: their name with no <, >
-// or control character (git refuses them, or reads them as the email),
-// cut to maxCommitName bytes. A name that has nothing left is the email.
-func commitName(name, email string) string {
-	name = strings.Map(func(r rune) rune {
-		if r == '<' || r == '>' || r == utf8.RuneError || unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, name)
-	if len(name) > maxCommitName {
-		name = strings.ToValidUTF8(name[:maxCommitName], "")
-	}
-	if name = strings.TrimSpace(name); name == "" {
-		return email
-	}
-	return name
-}
-
-func (p person) committer() dispatcherapi.Committer {
-	return dispatcherapi.Committer{Name: commitName(p.name, p.email), Email: p.email}
 }
 
 func (d *Dispatcher) getPersonToken(k personTokenKind) personHandler {
@@ -101,7 +67,7 @@ func (d *Dispatcher) setPersonToken(k personTokenKind) personHandler {
 			writeProblem(w, http.StatusBadRequest, problem)
 			return
 		}
-		if err := d.store.setPersonToken(k, p.organization.id, p.id, token, p.committer(), d.now().UTC()); err != nil {
+		if err := d.store.setPersonToken(k, p.organization.id, p.id, token, d.now().UTC()); err != nil {
 			d.serverError(w, "save your "+k.name, err)
 			return
 		}
@@ -134,32 +100,11 @@ func (d *Dispatcher) writePersonToken(w http.ResponseWriter, k personTokenKind, 
 	writeJSON(w, http.StatusOK, dispatcherapi.PersonToken{SetAt: setAt})
 }
 
-// setPersonToken keeps the person's token of the kind k, and c when the
-// kind keeps the committer.
-func (s *store) setPersonToken(k personTokenKind, organizationID, personID, token string, c dispatcherapi.Committer,
-	at time.Time) error {
-	columns, values, update := "", "", ""
-	args := []any{organizationID, personID, s.sealer.seal(k.purposeOf(organizationID, personID), []byte(token)),
-		at.UnixMicro()}
-	if k.committer {
-		columns, values = ", commit_name, commit_email", ", ?, ?"
-		update = ", commit_name = excluded.commit_name, commit_email = excluded.commit_email"
-		args = append(args, c.Name, c.Email)
-	}
-	_, err := s.db.Exec(`INSERT INTO `+k.table+` (organization_id, person_id, token, set_at`+columns+`)
-		VALUES (?, ?, ?, ?`+values+`) ON CONFLICT (organization_id, person_id) DO UPDATE SET token = excluded.token,
-		set_at = excluded.set_at`+update, args...)
+func (s *store) setPersonToken(k personTokenKind, organizationID, personID, token string, at time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO `+k.table+` (organization_id, person_id, token, set_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (organization_id, person_id) DO UPDATE SET token = excluded.token, set_at = excluded.set_at`,
+		organizationID, personID, s.sealer.seal(k.purposeOf(organizationID, personID), []byte(token)), at.UnixMicro())
 	return err
-}
-
-func (s *store) setStarterCommitter(organizationID, personID string, c dispatcherapi.Committer) (bool, error) {
-	result, err := s.db.Exec(`UPDATE person_forge_tokens SET commit_name = ?, commit_email = ?
-		WHERE organization_id = ? AND person_id = ?`, c.Name, c.Email, organizationID, personID)
-	if err != nil {
-		return false, err
-	}
-	n, err := result.RowsAffected()
-	return n == 1, err
 }
 
 func (s *store) clearPersonToken(k personTokenKind, organizationID, personID string) error {
@@ -182,36 +127,24 @@ func (s *store) personTokenSetAt(k personTokenKind, organizationID, personID str
 	return &at, nil
 }
 
-type personToken struct {
-	token     string
-	committer dispatcherapi.Committer
-}
-
 // starterToken is the token of the kind k of the person who started the
-// Run, with the committer when the kind keeps it. A Run that no person
-// started, such as a scheduled Run, has none (errNotFound).
-func (s *store) starterToken(k personTokenKind, runID string) (personToken, error) {
+// Run. A Run that no person started, such as a scheduled Run, has none
+// (errNotFound).
+func (s *store) starterToken(k personTokenKind, runID string) (string, error) {
 	var organizationID, personID string
 	var sealed []byte
-	var t personToken
-	columns, into := "", []any{&organizationID, &personID, &sealed}
-	if k.committer {
-		columns = ", p.commit_name, p.commit_email"
-		into = append(into, &t.committer.Name, &t.committer.Email)
-	}
-	err := s.db.QueryRow(`SELECT p.organization_id, p.person_id, p.token`+columns+`
+	err := s.db.QueryRow(`SELECT p.organization_id, p.person_id, p.token
 		FROM runs r JOIN `+k.table+` p ON p.organization_id = r.organization_id AND p.person_id = r.started_by_id
-		WHERE r.id = ? AND r.started_by_kind = ''`, runID).Scan(into...)
+		WHERE r.id = ? AND r.started_by_kind = ''`, runID).Scan(&organizationID, &personID, &sealed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return t, errNotFound
+		return "", errNotFound
 	}
 	if err != nil {
-		return t, err
+		return "", err
 	}
 	token, err := s.sealer.open(k.purposeOf(organizationID, personID), sealed)
 	if err != nil {
-		return t, errors.New("the person's " + k.name + " does not open with the Dispatcher's key")
+		return "", errors.New("the person's " + k.name + " does not open with the Dispatcher's key")
 	}
-	t.token = string(token)
-	return t, nil
+	return string(token), nil
 }

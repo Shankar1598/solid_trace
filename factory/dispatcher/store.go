@@ -466,6 +466,20 @@ var migrations = []string{
 		set_at INTEGER NOT NULL,
 		PRIMARY KEY (organization_id, person_id)
 	);`,
+
+	// The committer of a person's dev environments is not a part of a
+	// token: the start of each dev environment writes it.
+	`CREATE TABLE person_committers (
+		organization_id TEXT NOT NULL,
+		person_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		email TEXT NOT NULL,
+		PRIMARY KEY (organization_id, person_id)
+	);
+	INSERT INTO person_committers (organization_id, person_id, name, email)
+		SELECT organization_id, person_id, commit_name, commit_email FROM person_forge_tokens;
+	ALTER TABLE person_forge_tokens DROP COLUMN commit_name;
+	ALTER TABLE person_forge_tokens DROP COLUMN commit_email;`,
 }
 
 type store struct {

@@ -356,10 +356,7 @@ func TestADevEnvironmentGetsNoLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.store.setPersonToken(forgeToken, "7", ana.id, "ATATT-ana", dispatcherapi.Committer{Name: "Ana",
-		Email: ana.name}, w.clock()); err != nil {
-		t.Fatal(err)
-	}
+	setForgeToken(t, d.store, ana.id, "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: ana.name}, w.clock())
 	saveShopSettings(t, w)
 
 	for _, body := range []string{`{}`, `{"knows_logs":true}`} {
