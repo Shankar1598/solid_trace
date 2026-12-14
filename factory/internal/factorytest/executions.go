@@ -55,6 +55,9 @@ func MainIfAsked() {
 		if len(os.Args) > 1 && os.Args[1] == wrapper.PrepareShellsCommand {
 			os.Exit(wrapper.PrepareShells(os.Args[2:], os.Stderr))
 		}
+		if len(os.Args) > 1 && os.Args[1] == wrapper.InstallPluginCommand {
+			os.Exit(wrapper.InstallPlugin(os.Args[2:], os.Stderr))
+		}
 		os.Exit(wrapper.Main(context.Background(), os.Getenv, os.Environ(), os.Stderr))
 	case harnessName:
 		os.Exit(fakeharness.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
@@ -264,6 +267,12 @@ func (r *Runner) clockFile() string { return filepath.Join(r.dir, "clock") }
 // claudeTemplate is the template of .claude.json, as the image has it.
 func (r *Runner) claudeTemplate() string { return filepath.Join(r.dir, "claude.json") }
 
+// PluginMarketplace is the image's marketplace folder of the Executions,
+// with the solidtrace plugin at PluginVersion.
+func (r *Runner) PluginMarketplace() string { return filepath.Join(r.dir, "marketplace") }
+
+const PluginVersion = "0.0.0-test"
+
 func (r *Runner) renewIdentities(next time.Time) {
 	for _, execution := range r.Dispatched() {
 		claims := r.Claims(Workload(execution))
@@ -355,6 +364,9 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 	}
 	if err := os.WriteFile(r.claudeTemplate(), []byte(`{"hasCompletedOnboarding": true, "projects": {}}`),
 		0o644); err != nil {
+		return nil, err
+	}
+	if err := fakeharness.WritePluginMarketplace(r.PluginMarketplace(), PluginVersion); err != nil {
 		return nil, err
 	}
 	if r.key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
@@ -494,6 +506,7 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvHome + "=" + r.Home(x.Execution),
 		wrapper.EnvCache + "=" + r.Cache(),
 		wrapper.EnvClaudeTemplate + "=" + r.claudeTemplate(),
+		wrapper.EnvPluginMarketplace + "=" + r.PluginMarketplace(),
 		harness,
 		"PATH=" + path,
 		"SOLIDTRACE_CONFIG_DIR=" + filepath.Join(r.dir, "agent-config"),

@@ -54,6 +54,9 @@ func Command(stream string) (program string, env []string) {
 }
 
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
+	if len(args) > 0 && args[0] == "plugin" {
+		return plugin(args[1:], stderr, getenv)
+	}
 	f, err := parseFlags(args)
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)

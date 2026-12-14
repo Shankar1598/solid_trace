@@ -58,6 +58,7 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 		}
 	}
 	e.prepareShells(ctx, environ)
+	e.installPlugin(ctx, environ)
 	e.reportStep(dispatcherapi.StepSetup)
 	e.setupDone = true
 	checkpointing, stopCheckpoints := context.WithCancel(e.marked)
