@@ -20,8 +20,13 @@ class RunView
 
   attr_reader :organization, :id
 
+  # The commands that reach the VM of an interactive Execution, as the
+  # Dispatcher made them from its VM-ssh setting.
+  VM_COMMANDS = { attach: "execution.attach", shell: "execution.shell", root_shell: "execution.root_shell",
+                  herdr_via: "execution.herdr_via" }.freeze
+
   def self.execution_form(attributes)
-    { form: attributes["execution.form"].presence, attach: attributes["execution.attach"].presence }.compact
+    { form: attributes["execution.form"].presence, **VM_COMMANDS.transform_values { |name| attributes[name].presence } }.compact
   end
 
   def self.agent_session_ids(events)
@@ -38,7 +43,8 @@ class RunView
     return nil unless run["run_kind"] == RunKind::ENVIRONMENT
 
     live = run["state"] == "taken_over" ? live_execution(run, events) : nil
-    { attach: live&.dig(:attach), ready: !!live && shell_ready?(events, live[:id]), start_steps: start_steps(events) }
+    { **VM_COMMANDS.keys.index_with { |name| live&.dig(name) }, ready: !!live && shell_ready?(events, live[:id]),
+      start_steps: start_steps(events) }
   end
 
   def self.dispatcher_run(user:, organization:, id:)
