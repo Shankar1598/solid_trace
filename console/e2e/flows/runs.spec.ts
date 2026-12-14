@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -398,10 +398,31 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
     await expect.poll(async () => (await tool('get_run', { run: runId })).ready,
       { message: `get_run says that the dev environment's shell is ready\n${flowstackLog()}`, timeout: 90_000 }).toBe(true)
     const got = await tool('get_run', { run: runId })
-    expect(Object.keys(got).slice(0, 3)).toEqual(['attach', 'ready', 'start_steps'])
+    expect(Object.keys(got).slice(0, 6)).toEqual(['attach', 'shell', 'root_shell', 'herdr_via', 'ready', 'start_steps'])
     const vm = `env-${runId.toLowerCase()}`
     expect([got.run.run_kind, got.run.machine_kind, got.run.vm]).toEqual(['environment', 'dev-local', vm])
     expect(got.attach).toMatch(/ hc attach shell$/)
+    expect(got.shell).toMatch(/ -t sudo -n -iu \S+$/)
+    expect(got.root_shell).toMatch(/ -t sudo -n -i$/)
+    expect(got.herdr_via).toMatch(/ -T sudo -n -u \S+ -H hc connect #$/)
+
+    const shell = solidtrace(member(), ['env', 'shell', '--dispatcher', stack().dispatcher_url, runId])
+    expect(shell.code, shell.out + shell.err).toBe(0)
+    expect(shell.out).toBe(`Open the shell with:\n  ${got.shell}\n`)
+
+    const herdrDir = join(work, 'herdr')
+    mkdirSync(herdrDir, { recursive: true })
+    writeFileSync(join(herdrDir, 'hc'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n' +
+      '[ "$1 $2" = "machine ls" ] && echo \'{"machines":[]}\'\nexit 0\n', { mode: 0o755 })
+    const herdrEnv = { ...member().env, HOME: herdrDir, PATH: `${herdrDir}:${process.env.PATH}` }
+    const herdrRun = (args: string[]) => {
+      const r = spawnSync(flow.cli, ['env', 'herdr', '--dispatcher', stack().dispatcher_url, ...args, runId], { env: herdrEnv, timeout: 60_000 })
+      return { code: r.status, out: r.stdout.toString(), err: r.stderr.toString() }
+    }
+    const added = herdrRun([])
+    expect(added.code, added.out + added.err).toBe(0)
+    expect(added.out).toContain(`Added the Herdr machine env-${runId} for dev environment ${runId}`)
+    expect(readFileSync(join(herdrDir, 'calls'), 'utf8')).toBe(`machine ls --json\nmachine add --name env-${runId} --via ${got.herdr_via}\n`)
     expect(got.start_steps.map((s: { name: string }) => s.name)).toEqual(['queued', 'VM ready', 'cloned', 'setup returned', 'shell ready'])
 
     const listed = await tool('list_runs', {})
