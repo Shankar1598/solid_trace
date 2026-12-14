@@ -98,7 +98,7 @@ func TestATakeOverOfARunningRunHasNoVMAndNoPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.advance(time.Minute)
-	if _, err := s.takeOver("7", "r-1", ana, "t-1", w.clock(), DefaultTakeOverAttach); err != nil {
+	if _, err := s.takeOver("7", "r-1", ana, "t-1", w.clock()); err != nil {
 		t.Fatal(err)
 	}
 	wantSteps(t, w, "r-1", "asked", `[{"step":"queued","at":"2026-11-14T09:01:00Z"},{"step":"started"},`+
@@ -132,7 +132,7 @@ func TestAQueuedTakeOverStartsItsStepsWhenThePersonAskedForIt(t *testing.T) {
 	wantSteps(t, w, "r-1", "waiting on a person", "")
 
 	w.advance(time.Hour)
-	if queued, err := s.takeOver("7", "r-1", ana, "unused", w.clock(), DefaultTakeOverAttach); !queued || err != nil {
+	if queued, err := s.takeOver("7", "r-1", ana, "unused", w.clock()); !queued || err != nil {
 		t.Fatalf("the take-over: queued %v, %v", queued, err)
 	}
 	w.advance(time.Minute)

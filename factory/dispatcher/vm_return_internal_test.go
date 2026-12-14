@@ -60,7 +60,7 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 			s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 			at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 			environmentRun(t, s, at, c.started)
-			if err := s.setPlace("e1", place{vm: "env-r1"}, ""); err != nil {
+			if err := s.setPlace("e1", place{vm: "env-r1"}); err != nil {
 				t.Fatal(err)
 			}
 			if c.started {
@@ -80,7 +80,7 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 				t.Errorf("the VM commands are %+v: the VM that is lost is not deleted", cmds)
 			}
 			nextExecution(t, s, "e2", at.Add(time.Hour+time.Second), false)
-			if err := s.setPlace("e2", place{vm: "env-r1"}, ""); err != nil {
+			if err := s.setPlace("e2", place{vm: "env-r1"}); err != nil {
 				t.Fatal(err)
 			}
 			run, err := s.startExecution("e2", at.Add(time.Hour+time.Second), defaultLimits, logsStart{})
@@ -397,7 +397,7 @@ func TestALostVMPastTheReturnWaitGetsANewVMThatTheNextExecutionKnowsIsNew(t *tes
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	environmentRun(t, s, at, false)
-	if err := s.setPlace("e1", place{vm: "env-r1"}, ""); err != nil {
+	if err := s.setPlace("e1", place{vm: "env-r1"}); err != nil {
 		t.Fatal(err)
 	}
 	lost := at.Add(time.Hour)
@@ -423,7 +423,7 @@ func TestALostVMPastTheReturnWaitGetsANewVMThatTheNextExecutionKnowsIsNew(t *tes
 		t.Errorf("the VM commands are %+v, want %+v", got, want)
 	}
 	nextExecution(t, s, "e3", lost.Add(wait), false)
-	if err := s.setPlace("e3", place{vm: "env-r1-2"}, ""); err != nil {
+	if err := s.setPlace("e3", place{vm: "env-r1-2"}); err != nil {
 		t.Fatal(err)
 	}
 	run, err := s.startExecution("e3", lost.Add(wait), defaultLimits, logsStart{})

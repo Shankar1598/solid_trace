@@ -39,7 +39,7 @@ func TestATakeOverCountsItsRunOnOneVM(t *testing.T) {
 	}
 	oneVM := "{machine_kind=\"standard\",placed=\"false\"} 0\n{machine_kind=\"standard\",placed=\"true\"} 1"
 
-	if _, err := s.takeOver("7", "r-1", ana, "t-1", w.clock(), DefaultTakeOverAttach); err != nil {
+	if _, err := s.takeOver("7", "r-1", ana, "t-1", w.clock()); err != nil {
 		t.Fatal(err)
 	}
 	if got := metricLines(t, w); got != oneVM {

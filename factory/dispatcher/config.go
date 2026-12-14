@@ -43,7 +43,7 @@ type Config struct {
 	DefaultMachineKind string
 	WrapperURL         string
 	WrapperCommand     string
-	TakeOverAttach     string
+	VMSSH              string
 
 	SquidAllowlist   string
 	DefaultAllowlist string
@@ -67,6 +67,7 @@ type Config struct {
 	returnWaitProblem          string
 	startWaitProblem           string
 	diskKeepProblem            string
+	takeOverAttach             string
 	machineKindsProblem        string
 	limitProblems              []string
 }
@@ -206,7 +207,7 @@ const (
 	EnvDefaultMachineKind    = "DISPATCHER_DEFAULT_MACHINE_KIND"
 	EnvWrapperURL            = "DISPATCHER_WRAPPER_URL"
 	EnvWrapperCommand        = "DISPATCHER_WRAPPER_COMMAND"
-	EnvTakeOverAttach        = "DISPATCHER_TAKE_OVER_ATTACH"
+	EnvVMSSH                 = "DISPATCHER_VM_SSH"
 	EnvSquidAllowlist        = "DISPATCHER_SQUID_ALLOWLIST"
 	EnvDefaultAllowlist      = "DISPATCHER_DEFAULT_ALLOWLIST"
 	EnvSquidReload           = "DISPATCHER_SQUID_RELOAD"
@@ -233,13 +234,34 @@ const DefaultTriggerWord = "/agent"
 
 func (c Config) triggerWord() string { return cmp.Or(c.TriggerWord, DefaultTriggerWord) }
 
-// DefaultTakeOverAttach is the Take-over setting when the operator sets
-// none. {vm}, {zone} and {run_user} are the names that the Execution's
-// wrapper sends ({zone} is empty off GCE), and {terminal} the name of the
-// Execution's hc terminal. hc attach needs a terminal, so ssh needs -t.
-const DefaultTakeOverAttach = "ssh -t {vm} sudo -u {run_user} hc attach {terminal}"
+// DefaultVMSSH is the VM-ssh setting when the operator sets none: the
+// command prefix that reaches a VM, with {vm} and {zone} (empty off GCE).
+// The Dispatcher adds the command to run there (place.commands).
+const DefaultVMSSH = "ssh {vm}"
 
-func (c Config) takeOverAttach() string { return cmp.Or(c.TakeOverAttach, DefaultTakeOverAttach) }
+func (c Config) vmSSH() string { return cmp.Or(c.VMSSH, DefaultVMSSH) }
+
+// envTakeOverAttach is the setting that DISPATCHER_VM_SSH replaced. A
+// Dispatcher that has it refuses to start, and gives the new value.
+const envTakeOverAttach = "DISPATCHER_TAKE_OVER_ATTACH"
+
+var takeOverAttachCommand = regexp.MustCompile(`\s+(-t\s+)?sudo -u \{run_user\} hc (attach \{terminal\}|connect)$`)
+
+func takeOverAttachProblem(old string, hasNew bool) string {
+	problem := envTakeOverAttach + " is now " + EnvVMSSH + ", with no command to run on the VM: remove " +
+		envTakeOverAttach
+	if hasNew {
+		return problem
+	}
+	prefix := takeOverAttachCommand.ReplaceAllString(old, "")
+	if prefix == old {
+		return problem + ", and set " + EnvVMSSH + " to its part that reaches the VM, before the command"
+	}
+	if rest, ok := strings.CutPrefix(prefix, "ssh -t "); ok {
+		prefix = "ssh " + rest
+	}
+	return problem + ", and set " + EnvVMSSH + "=" + prefix + " (the part of it that reaches the VM)"
+}
 
 const (
 	EnvSenderStartsPerMinute = "DISPATCHER_SENDER_STARTS_PER_MINUTE"
@@ -318,7 +340,8 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 		DefaultMachineKind:    value(EnvDefaultMachineKind),
 		WrapperURL:            strings.TrimRight(value(EnvWrapperURL), "/"),
 		WrapperCommand:        value(EnvWrapperCommand),
-		TakeOverAttach:        value(EnvTakeOverAttach),
+		VMSSH:                 value(EnvVMSSH),
+		takeOverAttach:        value(envTakeOverAttach),
 		SquidAllowlist:        value(EnvSquidAllowlist),
 		DefaultAllowlist:      value(EnvDefaultAllowlist),
 		SquidReload:           value(EnvSquidReload),
@@ -454,8 +477,15 @@ func (c Config) Check() error {
 		problems = append(problems, EnvTriggerWord+" (the word that starts a comment to a Run) must be one word "+
 			"with no spaces, not "+fmt.Sprintf("%q", c.TriggerWord))
 	}
-	if strings.ContainsAny(c.TakeOverAttach, "\n\x00") {
-		problems = append(problems, EnvTakeOverAttach+" must be one line")
+	if c.takeOverAttach != "" {
+		problems = append(problems, takeOverAttachProblem(c.takeOverAttach, c.VMSSH != ""))
+	}
+	if strings.ContainsAny(c.VMSSH, "\n\x00") {
+		problems = append(problems, EnvVMSSH+" must be one line")
+	}
+	if strings.Contains(c.VMSSH, "{run_user}") || strings.Contains(c.VMSSH, "{terminal}") {
+		problems = append(problems, EnvVMSSH+" is only the command that reaches the VM, with {vm} and {zone}: "+
+			"the Dispatcher adds the command to run there, with the run user and the terminal")
 	}
 	if c.SquidAllowlist != "" && c.DefaultAllowlist == "" {
 		problems = append(problems, EnvDefaultAllowlist+" (the default allowlist, such as the reference "+

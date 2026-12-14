@@ -315,15 +315,21 @@ type Execution struct {
 	// Form is FormHeadless or FormInteractive (a take-over).
 	Form string `json:"form,omitempty"`
 	// VM is the machine that the Execution runs on, as its Runner names
-	// it, and Attach the command that attaches a person to a take-over on
-	// it (the Dispatcher's Take-over setting). Terminal is the hc terminal
+	// it, and Attach the command that attaches a person to the terminal
+	// of a take-over or of a dev environment on it. The Dispatcher makes
+	// it, Shell (a login shell as the run user), RootShell (sudo -i, for a
+	// person with general sudo on the VM) and HerdrVia (the --via of `hc
+	// machine add`) from its VM-ssh setting. Terminal is the hc terminal
 	// that Attach attaches to (TerminalTakeOver or TerminalShell). A
-	// Dispatcher sets it only for an Attach that it made from its
-	// Take-over setting: an older Dispatcher gives the command that its
-	// wrapper sent, and no Terminal, and the CLI does not run that command.
-	VM       string `json:"vm,omitempty"`
-	Attach   string `json:"attach,omitempty"`
-	Terminal string `json:"terminal,omitempty"`
+	// Dispatcher sets it only for an Attach that it made from its own
+	// setting: an older Dispatcher gives the command that its wrapper
+	// sent, and no Terminal, and the CLI does not run that command.
+	VM        string `json:"vm,omitempty"`
+	Attach    string `json:"attach,omitempty"`
+	Shell     string `json:"shell,omitempty"`
+	RootShell string `json:"root_shell,omitempty"`
+	HerdrVia  string `json:"herdr_via,omitempty"`
+	Terminal  string `json:"terminal,omitempty"`
 	// TakenOverBy is the person who took the Run over, for an Execution
 	// in the interactive form.
 	TakenOverBy *Person `json:"taken_over_by,omitempty"`
@@ -619,9 +625,9 @@ const (
 )
 
 // TaskRequest is the body of the wrapper's task call. RunUser is the user
-// that runs the agent. The Dispatcher puts it, the Execution's terminal,
-// and the Runner's names of the machine and its zone in its Take-over
-// setting to make the Execution's Attach. The wrapper sends no machine
+// that runs the agent. With it, the Execution's terminal, and the Runner's
+// names of the machine and its zone, the Dispatcher makes the Execution's
+// commands from its VM-ssh setting. The wrapper sends no machine
 // name and no command, because the agent can change what the wrapper
 // sends. RunUser must be empty or a PlaceName.
 //

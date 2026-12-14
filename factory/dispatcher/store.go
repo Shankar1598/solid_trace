@@ -454,6 +454,10 @@ var migrations = []string{
 		machine_kind, last_used_at) WHERE vm = '' AND deleted_at IS NULL;
 	ALTER TABLE vms ADD COLUMN data_disk TEXT NOT NULL DEFAULT '';
 	CREATE INDEX vms_by_data_disk ON vms (data_disk) WHERE data_disk != '';`,
+
+	// The Dispatcher makes the commands that reach a VM when it reads an
+	// Execution, from its VM-ssh setting.
+	`ALTER TABLE executions DROP COLUMN attach;`,
 }
 
 type store struct {
@@ -464,6 +468,7 @@ type store struct {
 	vmWake        chan struct{}
 	waitAtLimit   bool
 	diskKeep      time.Duration
+	vmSSH         string
 }
 
 var errNotFound = errors.New("not found")
@@ -662,7 +667,7 @@ func (s *store) runWithExecutions(organizationID, id string, at time.Time) (disp
 	if err != nil {
 		return r, err
 	}
-	if r.Executions, err = executionsIn(ctx, conn, r.ID); err != nil {
+	if r.Executions, err = executionsIn(ctx, conn, r.ID, s.vmSSH); err != nil {
 		return r, err
 	}
 	if r.StartSteps, err = startStepsIn(ctx, conn, r); err != nil {

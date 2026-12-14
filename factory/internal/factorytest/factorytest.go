@@ -415,7 +415,7 @@ func New(t testing.TB, options ...Option) *Env {
 		SquidAllowlist:   filepath.Join(squid, "allowlist.txt"),
 		DefaultAllowlist: filepath.Join(squid, "default-allowlist.txt"),
 		SquidReload:      "echo reload >> " + filepath.Join(squid, "reloads"),
-		TakeOverAttach:   TakeOverAttach,
+		VMSSH:            VMSSH,
 	}
 	e.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if e.failCall(w, r) {

@@ -104,8 +104,8 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			"'.', '_' and '-' that starts with a letter or a digit")
 		return
 	}
-	machine := place{vm: e.vm, zone: e.zone, runUser: request.RunUser, terminal: terminalOf(e.kind, e.form)}
-	if err := d.store.setPlace(e.id, machine, machine.attach(d.config.takeOverAttach())); err != nil {
+	machine := place{vm: e.vm, zone: e.zone, runUser: request.RunUser}
+	if err := d.store.setPlace(e.id, machine); err != nil {
 		d.serverError(w, "keep the Execution's machine", err)
 		return
 	}
@@ -346,15 +346,31 @@ func terminalOf(kind dispatcherapi.RunKind, form string) string {
 	return ""
 }
 
-// attach gives "" when the Runner names the machine with a name that is
-// not a dispatcherapi.PlaceName: the node reports its own zone.
-func (p place) attach(template string) string {
-	if !dispatcherapi.PlaceName(p.vm) || (p.zone != "" && !dispatcherapi.PlaceName(p.zone)) || p.runUser == "" ||
-		p.terminal == "" {
-		return ""
+// reachCommands are the commands that reach the VM of an Execution, made from
+// the operator's VM-ssh setting when the Dispatcher reads the Execution. ssh
+// reads -t and -T after the host, so one prefix serves each.
+type reachCommands struct {
+	attach, shell, rootShell, herdrVia string
+}
+
+// commands gives none when the Runner names the machine with a name that
+// is not a dispatcherapi.PlaceName (the node reports its own zone), and
+// for an Execution with no terminal.
+func (p place) commands(vmSSH string) reachCommands {
+	if !dispatcherapi.PlaceName(p.vm) || (p.zone != "" && !dispatcherapi.PlaceName(p.zone)) ||
+		!dispatcherapi.PlaceName(p.runUser) || p.terminal == "" {
+		return reachCommands{}
 	}
-	return strings.NewReplacer("{vm}", p.vm, "{zone}", p.zone, "{run_user}", p.runUser, "{terminal}", p.terminal).
-		Replace(template)
+	prefix := strings.NewReplacer("{vm}", p.vm, "{zone}", p.zone).Replace(vmSSH) + " "
+	return reachCommands{
+		attach:    prefix + "-t sudo -u " + p.runUser + " hc attach " + p.terminal,
+		shell:     prefix + "-t sudo -n -iu " + p.runUser,
+		rootShell: prefix + "-t sudo -n -i",
+		// Herdr runs its via as sh -c '<via> "$1"', with its own command
+		// line in $1. The # drops that line, so the VM runs exactly hc
+		// connect, the one Herdr command that the image's sudo rule allows.
+		herdrVia: prefix + "-T sudo -n -u " + p.runUser + " -H hc connect #",
+	}
 }
 
 func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request, e storedExecution) {

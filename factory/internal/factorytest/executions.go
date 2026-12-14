@@ -422,7 +422,8 @@ func VM(execution string) string { return "agent-vm-" + execution }
 
 const Zone = "us-central1-a"
 
-const TakeOverAttach = "docker exec -it -u engineer {vm} sudo -u {run_user} hc attach {terminal}"
+// VMSSH is the VM-ssh setting of the test Dispatcher, not the default.
+const VMSSH = "ssh -J bastion {vm}"
 
 func Workload(execution string) string { return "fake-runner:" + execution }
 
