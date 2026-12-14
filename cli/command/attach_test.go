@@ -37,6 +37,8 @@ type fakeRun struct {
 	// width and rows are the size of the terminal (no terminal when width
 	// is 0; 24 rows when rows is 0).
 	width, rows int
+	// others are the Runs other than r1, by id.
+	others map[string]dispatcherapi.Run
 }
 
 type attachResult struct {
@@ -71,6 +73,12 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 				return
 			}
 			run = f.reads[min(n, len(f.reads)-1)]
+		case r.Method == http.MethodGet && f.others[strings.TrimPrefix(r.URL.Path, dispatcherapi.Path+"/runs/")].State != "":
+			id := strings.TrimPrefix(r.URL.Path, dispatcherapi.Path+"/runs/")
+			other := f.others[id]
+			other.ID = id
+			json.NewEncoder(w).Encode(other)
+			return
 		default:
 			http.NotFound(w, r)
 			return

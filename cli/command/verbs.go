@@ -129,7 +129,7 @@ solidtrace capture status [--all]
 		},
 		{
 			name:     "env",
-			synopsis: "env start|list  Start a dev environment (a shell on a new VM), or list yours",
+			synopsis: "env start|list|shell|herdr  Start a dev environment (a shell on a new VM), list yours, open a shell, add it to Herdr",
 			run:      envCommand,
 			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--fresh] [--no-attach]
         [--dispatcher URL]
@@ -173,6 +173,20 @@ solidtrace env list [--dispatcher URL]
     the machine kind, the branch that each started from, the Run's
     state, if the shell is ready, and the data disk. Attach to one with
     solidtrace attach.
+solidtrace env shell [--root] [--dispatcher URL] RUN_ID
+    Open one more shell on the dev environment's VM, apart from the
+    shell that solidtrace attach attaches to: a login shell of the run
+    user, in the checkout. It waits as solidtrace attach does. With
+    --root, a root shell (sudo -i): it needs the role
+    roles/compute.osAdminLogin on the VM, which the operator gives.
+    When stdin or stdout is not a terminal, it prints the command.
+solidtrace env herdr [--remove] [--dispatcher URL] RUN_ID
+    Add the dev environment's VM to Herdr on this computer, as the
+    machine env-RUN_ID, when its shell is ready. It removes a machine of
+    the same name first (a new VM needs a new command), and the
+    env-<id> machines of dev environments that ended. It prints the
+    command that removes the machine. With no hc on PATH, it prints
+    the command that adds it. With --remove, it removes the machine.
 `,
 		},
 		{
