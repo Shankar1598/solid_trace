@@ -23,7 +23,7 @@ class OrganizationUser < ApplicationRecord
       .joins(:organization).where.not(organizations: { dispatcher_url: [ nil, "" ] })
       .joins(:user).where(users: { invited: false })
       .where("NOT organizations.require_two_factor OR organizations_users.user_id IN (?)", User.with_two_factor.select(:id))
-      .where.not(ApiToken.sign_ins.where("api_tokens.user_id = organizations_users.user_id")
+      .where.not(ApiToken.delivered_sign_ins.where("api_tokens.user_id = organizations_users.user_id")
                    .where("api_tokens.organization_id = organizations_users.organization_id").arel.exists)
   }
 

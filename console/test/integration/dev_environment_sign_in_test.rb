@@ -55,6 +55,23 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
     assert_nil sign_in_prop["on_since"]
   end
 
+  test "a token that Console did not send is On for 15 minutes, while its PUT can run, then Off, and On replaces it" do
+    undelivered, = ApiToken.issue_sign_in!(user: @member, organization: @acme)
+    stub_request(:put, SIGN_IN_URL).to_return(answer(body: { set_at: "x" }))
+
+    travel 14.minutes
+    assert_equal undelivered.created_at.iso8601, sign_in_prop["on_since"]
+    put PATH, headers: inertia
+    assert_not_requested :put, SIGN_IN_URL
+
+    travel 2.minutes
+    assert_nil sign_in_prop["on_since"]
+    put PATH, headers: inertia
+    token = @member.api_tokens.sole
+    assert_not_equal undelivered, token
+    assert_equal token.created_at.iso8601, sign_in_prop["on_since"]
+  end
+
   test "off revokes the sign-in token and each of its child tokens, then clears the Dispatcher's copy" do
     _, secret = switch_on
     _, child = make_child(secret)

@@ -7,7 +7,7 @@ class DevEnvironmentSignIn
   end
 
   def on_since
-    tokens.maximum(:created_at)
+    delivered_tokens.maximum(:created_at)
   end
 
   def turn_on
@@ -19,7 +19,7 @@ class DevEnvironmentSignIn
   end
 
   def turn_off
-    membership.update!(dev_environment_sign_in_off_at: Time.current)
+    membership.update!(dev_environment_sign_in_off_at: Time.current, dev_environment_sign_in_sent_at: nil)
     tokens.destroy_all
     person_token.clear
   end
@@ -27,13 +27,18 @@ class DevEnvironmentSignIn
   private
 
   # A SQLite transaction begins IMMEDIATE, with the write lock, so no other
-  # turn_on or turn_off runs between the check and the new token.
+  # turn_on or turn_off runs between the check and the new token. The new
+  # token replaces an undelivered one.
   def issue
     token, secret = ApiToken.transaction do
-      ApiToken.issue_sign_in!(user: @user, organization: @organization) if yield && !tokens.exists?
+      next unless yield && !delivered_tokens.exists?
+
+      tokens.destroy_all
+      ApiToken.issue_sign_in!(user: @user, organization: @organization)
     end
     return unless token
 
+    sent_at = Time.current
     begin
       person_token.set(secret)
     rescue Dispatcher::Refused, Dispatcher::Unavailable => e
@@ -41,11 +46,17 @@ class DevEnvironmentSignIn
       clear_unless_on_after_failure if e.is_a?(Dispatcher::Unavailable) || e.server_fault?
       raise
     end
-    withdraw_if_turned_off(token)
+    mark_sent_or_withdraw(token, sent_at)
   end
 
-  def withdraw_if_turned_off(token)
-    return if ApiToken.exists?(token.id) && membership.dev_environment_sign_in_off_at.nil?
+  def mark_sent_or_withdraw(token, sent_at)
+    sent = ApiToken.transaction do
+      membership = self.membership
+      next false unless ApiToken.exists?(token.id) && membership.dev_environment_sign_in_off_at.nil?
+
+      membership.update!(dev_environment_sign_in_sent_at: sent_at)
+    end
+    return if sent
 
     token.destroy
     clear_unless_on
@@ -69,6 +80,10 @@ class DevEnvironmentSignIn
 
   def tokens
     ApiToken.sign_ins.where(user: @user, organization: @organization)
+  end
+
+  def delivered_tokens
+    ApiToken.delivered_sign_ins.where(user: @user, organization: @organization)
   end
 
   def person_token

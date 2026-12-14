@@ -53,14 +53,39 @@ class DevEnvironmentSignInDefaultJobTest < ActiveSupport::TestCase
   end
 
   test "a run with no member to turn on is one query and calls no Dispatcher" do
-    user = member_of(@acme)
-    ApiToken.issue_sign_in!(user: user, organization: @acme)
+    delivered = member_of(@acme)
+    DevEnvironmentSignInDefaultJob.perform_now
+    WebMock.reset_executed_requests!
+    travel 1.day
+    in_its_put = member_of(@acme)
+    ApiToken.issue_sign_in!(user: in_its_put, organization: @acme)
     create(:user, invited: true).tap { |invited| create(:organization_user, organization: @acme, user: invited) }
     @beta.update!(require_two_factor: true)
     member_of(@beta)
 
     assert_queries_count(1) { DevEnvironmentSignInDefaultJob.perform_now }
     assert_not_requested :put, %r{#{PATH}\z}
+    assert ApiToken.sign_ins.exists?(user: delivered)
+  end
+
+  test "a token that Console made but did not send, for a stop before the end of its PUT, is replaced after 15 minutes" do
+    user = member_of(@acme)
+    undelivered, = ApiToken.issue_sign_in!(user: user, organization: @acme)
+
+    travel 14.minutes
+    DevEnvironmentSignInDefaultJob.perform_now
+    assert_empty @sent[ACME]
+
+    travel 2.minutes
+    DevEnvironmentSignInDefaultJob.perform_now
+    token = ApiToken.sign_ins.sole
+    assert_not_equal undelivered, token
+    assert_equal [ token ], @sent[ACME].map { |secret| ApiToken.find_by_secret(secret) }
+
+    travel 1.day
+    DevEnvironmentSignInDefaultJob.perform_now
+    assert_equal [ token ], ApiToken.sign_ins.to_a
+    assert_equal 1, @sent[ACME].size
   end
 
   test "a Dispatcher that is down skips its Organization for this run only, and the others go on" do

@@ -9,6 +9,7 @@ class ApiToken < ApplicationRecord
   AGENT_SESSION_ID = /\A[A-Za-z0-9][A-Za-z0-9_-]{0,127}\z/
   MAX_AGENT_SESSION_IDS = 100
   SIGN_IN_NAME = "Dev environment sign-in"
+  SIGN_IN_DELIVERY_TIME = 15.minutes
 
   belongs_to :user
   belongs_to :organization, optional: true
@@ -46,6 +47,15 @@ class ApiToken < ApplicationRecord
   private_class_method :save_with_secret!
 
   scope :sign_ins, -> { where(parent_id: nil).where("api_tokens.scopes = ?", Oauth::Scopes::SIGN_IN.to_json) }
+
+  # The sign-in tokens that the Dispatcher took, and the ones whose PUT can still run. Another sign-in token is
+  # undelivered: Console stopped, or failed, between the token's commit and the end of its PUT.
+  scope :delivered_sign_ins, lambda {
+    sign_ins.joins("JOIN organizations_users memberships ON memberships.user_id = api_tokens.user_id " \
+                   "AND memberships.organization_id = api_tokens.organization_id")
+      .where("memberships.dev_environment_sign_in_sent_at >= api_tokens.created_at OR api_tokens.created_at > ?",
+             SIGN_IN_DELIVERY_TIME.ago)
+  }
 
   def self.issue_child!(parent:, name:, scopes:, expires_at:, agent_session_ids: nil, project_id: nil)
     parent.children.where(expires_at: ..Time.current).delete_all
