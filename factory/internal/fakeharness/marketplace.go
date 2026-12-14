@@ -20,12 +20,21 @@ const (
 	fakeInstalled    = "fake-installed.json"
 )
 
-// listedPlugin is a plugin as claude plugin list --json gives it.
+// listedPlugin is a plugin as claude plugin list --json gives it. Only a
+// plugin of a directory marketplace has readFromFolder.
 type listedPlugin struct {
 	ID             string `json:"id"`
 	Version        string `json:"version"`
 	InstallPath    string `json:"installPath"`
-	ReadFromFolder string `json:"readFromFolder"`
+	ReadFromFolder string `json:"readFromFolder,omitempty"`
+}
+
+// knownMarketplace is a marketplace that the fake added: its folder, and
+// whether it is a git marketplace (a clone of the folder) or the folder
+// itself.
+type knownMarketplace struct {
+	Folder string `json:"folder"`
+	Git    bool   `json:"git"`
 }
 
 func readJSON(path string, v any) error {
@@ -73,7 +82,7 @@ func WriteMarketplace(dir, name, word string, plugins ...string) error {
 	return writeJSON(filepath.Join(dir, marketplaceFile), map[string]any{"name": name, "plugins": entries})
 }
 
-func addMarketplace(dir, source string) error {
+func addMarketplace(dir, source string, git bool) error {
 	source, err := filepath.Abs(source)
 	if err != nil {
 		return err
@@ -84,27 +93,28 @@ func addMarketplace(dir, source string) error {
 	if err := readJSON(filepath.Join(source, marketplaceFile), &m); err != nil || m.Name == "" {
 		return fmt.Errorf("%s has no marketplace name: %v", source, err)
 	}
-	known := map[string]string{}
+	known := map[string]knownMarketplace{}
 	if err := readJSON(filepath.Join(dir, fakeMarketplaces), &known); err != nil {
 		return err
 	}
-	known[m.Name] = source
+	known[m.Name] = knownMarketplace{Folder: source, Git: git}
 	return writeJSON(filepath.Join(dir, fakeMarketplaces), known)
 }
 
 // installPlugin copies the plugin's folder to the cache, as Claude Code
-// does, and records it. A plugin of a folder marketplace also gives that
-// folder as readFromFolder.
+// does, and records it. A plugin of a directory marketplace also gives
+// that folder as readFromFolder; a plugin of a git marketplace does not.
 func installPlugin(dir, id string) error {
 	name, marketplace, _ := strings.Cut(id, "@")
-	known := map[string]string{}
+	known := map[string]knownMarketplace{}
 	if err := readJSON(filepath.Join(dir, fakeMarketplaces), &known); err != nil {
 		return err
 	}
-	source, ok := known[marketplace]
+	added, ok := known[marketplace]
 	if !ok {
 		return fmt.Errorf("Marketplace %q not found", marketplace)
 	}
+	source := added.Folder
 	var m struct {
 		Plugins []struct{ Name, Source string } `json:"plugins"`
 	}
@@ -133,7 +143,11 @@ func installPlugin(dir, id string) error {
 		if err := readJSON(filepath.Join(dir, fakeInstalled), &installed); err != nil {
 			return err
 		}
-		installed[id] = listedPlugin{ID: id, Version: manifest.Version, InstallPath: installPath, ReadFromFolder: folder}
+		listed := listedPlugin{ID: id, Version: manifest.Version, InstallPath: installPath}
+		if !added.Git {
+			listed.ReadFromFolder = folder
+		}
+		installed[id] = listed
 		return writeJSON(filepath.Join(dir, fakeInstalled), installed)
 	}
 	return fmt.Errorf("Plugin %q not found in marketplace %q", name, marketplace)

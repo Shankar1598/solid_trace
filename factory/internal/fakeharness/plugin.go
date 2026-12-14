@@ -68,11 +68,16 @@ func pluginCommand(args []string, dir, token string, stdout io.Writer) error {
 	marketplace := filepath.Join(dir, "fake-marketplace")
 	switch {
 	case len(args) == 3 && args[0] == "marketplace" && args[1] == "add":
-		if exists(filepath.Join(args[2], PluginAddFails)) {
+		// A file:// URL is a git marketplace whose clone is that folder.
+		folder, git := strings.CutPrefix(args[2], "file://")
+		if git {
+			folder, _, _ = strings.Cut(folder, "#")
+		}
+		if exists(filepath.Join(folder, PluginAddFails)) {
 			return fmt.Errorf("the test makes marketplace add of %s fail", args[2])
 		}
-		if exists(filepath.Join(args[2], marketplaceFile)) {
-			return addMarketplace(dir, args[2])
+		if exists(filepath.Join(folder, marketplaceFile)) {
+			return addMarketplace(dir, folder, git)
 		}
 		return os.WriteFile(marketplace, []byte(args[2]), 0o644)
 	case len(args) == 2 && args[0] == "install" && strings.Contains(args[1], "@") && args[1] != "solidtrace@solidtrace":

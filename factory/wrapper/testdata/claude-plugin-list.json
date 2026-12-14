@@ -1,0 +1,24 @@
+[
+  {
+    "id": "frontend-design@claude-plugins-official",
+    "version": "1.1.1",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/tmp/fill/plugins/cache/claude-plugins-official/frontend-design/1.1.1",
+    "installedAt": "2026-12-14T12:29:46.602Z",
+    "lastUpdated": "2026-12-14T12:29:46.602Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "hello@local-mkt",
+    "version": "1.2.3",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "/tmp/fill/plugins/cache/local-mkt/hello/1.2.3",
+    "readFromFolder": "/work/repo/mkt/plugins/hello",
+    "folderVersion": "1.2.3",
+    "installedAt": "2026-12-14T12:29:47.425Z",
+    "lastUpdated": "2026-12-14T12:29:47.425Z",
+    "projectEnabled": true
+  }
+]

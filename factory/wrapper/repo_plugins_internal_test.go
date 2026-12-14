@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -239,5 +240,26 @@ func TestTheAddArgumentOfEachMarketplaceSource(t *testing.T) {
 		if got != c.want || gotErr != c.wantErr {
 			t.Errorf("%s: addArg gives %q, %q; want %q, %q", c.name, got, gotErr, c.want, c.wantErr)
 		}
+	}
+}
+
+// testdata/claude-plugin-list.json is the output of claude plugin list
+// --json of Claude Code 2.1.325, after the install of a plugin of a github
+// marketplace and of a directory marketplace.
+func TestTheFolderOfEachPluginOfTheRealClaudePluginList(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "claude-plugin-list.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	folders, err := parsePluginList(b)
+
+	want := map[string]string{
+		"frontend-design@claude-plugins-official": "/tmp/fill/plugins/cache/claude-plugins-official/frontend-design/1.1.1",
+		"hello@local-mkt":                         "/work/repo/mkt/plugins/hello",
+	}
+	if err != nil || !maps.Equal(folders, want) {
+		t.Errorf("the folders are %v (%v), want %v: the installPath of a github plugin, the readFromFolder of a "+
+			"directory plugin", folders, err, want)
 	}
 }

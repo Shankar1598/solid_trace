@@ -261,3 +261,28 @@ func TestATakeOversClaudeGetsThePluginDirsOfTheRepository(t *testing.T) {
 	leave(t, env, terminal)
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 }
+
+func TestAPluginOfAGitMarketplaceLoadsFromItsCopyInTheCache(t *testing.T) {
+	env, ana := newEnv(t)
+	mkt := teamMarketplace(t, env)
+	b, _ := json.Marshal(map[string]any{"enabledPlugins": map[string]bool{"hello@team-mkt": true},
+		"extraKnownMarketplaces": map[string]any{"team-mkt": map[string]any{
+			"source": map[string]string{"source": "git", "url": "file://" + mkt, "ref": "main"}}}})
+	env.Forge.Push("example/shop", "main", map[string]string{".claude/settings.json": string(b)}, "Enable the plugin")
+
+	args, events := runWithArgs(t, env, ana)
+
+	dirs := pluginDirs(args)
+	if len(dirs) != 1 || !strings.HasPrefix(dirs[0], filepath.Join(env.Runner.Cache(), "claude-plugins")+"/") ||
+		!strings.HasSuffix(dirs[0], "/plugins/cache/team-mkt/hello/1.0.0") {
+		t.Fatalf("the harness got --plugin-dir %v, want the copy of hello in the plugin cache", dirs)
+	}
+	if _, err := os.Stat(filepath.Join(dirs[0], "skills", "greet", "SKILL.md")); err != nil {
+		t.Errorf("the copy in the cache has no skill: %v", err)
+	}
+	checkFields(t, eventOf(t, events, "plugins"), map[string]any{"plugins.loaded": "hello@team-mkt", "plugins.failed": nil})
+	fill := []string{"marketplace add file://" + mkt + "#main", "install hello@team-mkt", "list --json"}
+	if got := cachePluginCalls(t, env); !slices.Equal(got, fill) {
+		t.Errorf("the fill ran claude plugin %q, want %q", got, fill)
+	}
+}
