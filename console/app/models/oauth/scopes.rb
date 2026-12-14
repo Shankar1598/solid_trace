@@ -26,6 +26,11 @@ module Oauth
     ISSUES_COMMENT = "issues:comment"
     DISPATCHER = [ "run_events:write", ISSUES_COMMENT, TOKENS_CREATE, MCP_READ ].freeze
     FOR_CHILDREN = [ "sessions:write", "sessions:read", MCP_READ ].freeze
+    # A person's Dev environment sign-in token, and what its children get:
+    # each Dev environment of the person uploads its Agent sessions and uses
+    # the MCP server as the person.
+    SIGN_IN = [ "sessions:write", MCP, TOKENS_CREATE ].freeze
+    SIGN_IN_CHILDREN = [ "sessions:write", MCP ].freeze
 
     ALL = [
       Scope.new(

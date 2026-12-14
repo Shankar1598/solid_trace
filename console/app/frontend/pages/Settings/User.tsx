@@ -5,12 +5,14 @@ import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/componen
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { SecondStepFields, emptySecondStepAnswer, sendWithPasskeyProof, type SecondStepProof } from '@/components/SecondStepFields'
 import { PasskeysCard, type PasskeyRow } from '@/components/PasskeysCard'
 import { SignedInClientsCard, type SignedInClientRow } from '@/components/SignedInClientsCard'
 import { passkeysSupported, type PasskeyOfferHere } from '@/lib/passkeys'
 import { User } from '@/types'
 import { toast } from 'sonner'
+import { useState } from 'react'
 
 interface SettingsUserProps {
   user: User
@@ -22,6 +24,7 @@ interface SettingsUserProps {
   return_organization: { name: string; slug: string } | null
   forge_token: PersonTokenState | null
   claude_token: PersonTokenState | null
+  dev_environment_sign_in: { on_since: string | null; path: string } | null
 }
 
 interface PersonTokenState {
@@ -30,7 +33,7 @@ interface PersonTokenState {
   error: string | null
 }
 
-export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization, forge_token, claude_token }: SettingsUserProps) {
+export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization, forge_token, claude_token, dev_environment_sign_in }: SettingsUserProps) {
   const { url } = usePage()
   const proof: SecondStepProof = {
     authenticatorApp: !!authenticator_app,
@@ -107,6 +110,7 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
         <SignedInClientsCard clients={signed_in_clients} />
         {forge_token && <PersonTokenCard kind={forgeToken} state={forge_token} />}
         {claude_token && <PersonTokenCard kind={claudeToken} state={claude_token} />}
+        {dev_environment_sign_in && <DevEnvironmentSignInCard {...dev_environment_sign_in} />}
       </div>
     </SettingsLayout>
   )
@@ -202,6 +206,55 @@ function PersonTokenCard({ kind, state }: { kind: PersonTokenKind; state: Person
           </Button>
         </CardFooter>
       </form>
+    </Card>
+  )
+}
+
+function DevEnvironmentSignInCard({ on_since, path }: { on_since: string | null; path: string }) {
+  const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props
+  const [processing, setProcessing] = useState(false)
+  const change = (on: boolean) => {
+    if (!on && !window.confirm('Turn off the sign-in of your dev environments? The dev environments that run lose it at once.')) {
+      return
+    }
+    const options = { preserveScroll: true, onStart: () => setProcessing(true), onFinish: () => setProcessing(false) }
+    if (on) {
+      router.put(path, {}, options)
+    } else {
+      router.delete(path, options)
+    }
+  }
+
+  return (
+    <Card data-section="dev-environment-sign-in">
+      <CardHeader>
+        <CardTitle>Sign in my Dev environments</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4 pb-6">
+        <p className="text-sm text-muted-foreground">
+          On: each dev environment that you start gets its own token, which acts as you until the dev environment ends.
+          With it, <code>solidtrace capture</code> uploads your Agent sessions and the solidtrace MCP server works in{' '}
+          <code>claude</code>, with no sign-in. Off: Console revokes your sign-in token and the token of each dev
+          environment that runs. Only you can turn it on, here.
+        </p>
+        <div className="flex items-center gap-3">
+          <Switch
+            id="dev-environment-sign-in"
+            checked={!!on_since}
+            disabled={processing}
+            onCheckedChange={change}
+            data-action="dev-environment-sign-in"
+          />
+          <Label htmlFor="dev-environment-sign-in" data-fact="dev-environment-sign-in-state">
+            {on_since
+              ? <>On since <time dateTime={on_since}>{new Date(on_since).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time>.</>
+              : 'Off: the CLI and the MCP server in your dev environments ask you to sign in.'}
+          </Label>
+        </div>
+        {errors.dev_environment_sign_in && (
+          <p className="text-sm font-medium text-destructive" data-fact="dev-environment-sign-in-error">{errors.dev_environment_sign_in}</p>
+        )}
+      </CardContent>
     </Card>
   )
 }

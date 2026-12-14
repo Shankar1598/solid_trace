@@ -8,7 +8,8 @@ class ChildTokensController < ActionController::API
                  "the Organization."
   TWO_FACTOR = "The Organization requires Two-factor, and the Admin of the Dispatcher's token has none. The " \
                "Admin sets up Two-factor in Settings → User."
-  NO_SCOPE = "Only the Dispatcher's token (tokens:create) makes and revokes child tokens."
+  NO_SCOPE = "Only a token with tokens:create (the Dispatcher's token, or a Dev environment sign-in token) makes and " \
+             "revokes child tokens."
 
   before_action :authenticate_parent!
 
@@ -47,7 +48,7 @@ class ChildTokensController < ActionController::API
       response.set_header("WWW-Authenticate", %(Bearer error="invalid_token"))
       return render json: { error: "invalid_token", error_description: UNAUTHORIZED }, status: :unauthorized
     end
-    unless token.dispatcher? && token.parent_id.nil?
+    unless token.makes_children? && token.parent_id.nil?
       response.set_header("WWW-Authenticate", %(Bearer error="insufficient_scope", scope="tokens:create"))
       return render json: { error: "insufficient_scope", scope: Oauth::Scopes::TOKENS_CREATE, error_description: NO_SCOPE },
                     status: :forbidden

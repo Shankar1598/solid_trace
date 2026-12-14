@@ -21,6 +21,7 @@ class UserSettingsController < ApplicationController
       return_organization: return_organization&.then { |organization| { name: organization.name, slug: organization.slug } },
       forge_token: person_token_prop("forge_token"),
       claude_token: person_token_prop("claude_token"),
+      dev_environment_sign_in: dev_environment_sign_in_prop,
     }
   end
 
@@ -54,6 +55,13 @@ class UserSettingsController < ApplicationController
     { set_at: PersonToken.new(kind: kind, user: current_user, organization: @current_org).set_at, path: path, error: nil }
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e
     { set_at: nil, path: path, error: FactorySettings.message(e) }
+  end
+
+  def dev_environment_sign_in_prop
+    return nil unless Dispatcher.on?(@current_org)
+
+    on_since = DevEnvironmentSignIn.new(user: current_user, organization: @current_org).on_since
+    { on_since: on_since&.iso8601, path: dev_environment_sign_in_path(org_slug: @current_org.slug) }
   end
 
   def user_params

@@ -6,6 +6,7 @@ class PersonToken
   KINDS = {
     "forge_token" => { path: "/api/v1/me/forge-token", name: "Personal Bitbucket token" },
     "claude_token" => { path: "/api/v1/me/claude-token", name: "Personal Claude token" },
+    "sign_in_token" => { path: "/api/v1/me/sign-in-token", name: "Dev environment sign-in token" },
   }.freeze
 
   def initialize(kind:, user:, organization:)
