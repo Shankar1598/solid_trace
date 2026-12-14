@@ -105,9 +105,6 @@ func TestTheNextDevEnvironmentOfTheBranchKeepsTheCheckoutAndTheHomeOnItsDataDisk
 	}
 }
 
-// expectClaudeToken checks the Claude token file of the dev environment's
-// first Execution (none when want is ""), and that a new login shell of the
-// run user has the token as CLAUDE_CODE_OAUTH_TOKEN.
 func expectClaudeToken(t *testing.T, env *factorytest.Env, p *factorytest.Person, id, terminal, want string, n int) {
 	t.Helper()
 	execution := getRun(t, p, id).Executions[0].ID

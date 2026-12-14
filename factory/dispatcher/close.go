@@ -26,8 +26,6 @@ const (
 	closeNoActivity = "no_activity"
 )
 
-// activeRunSQL is the condition of an Active Run. Each state in also
-// counts as one more active state, and activeRunArgs gets the same states.
 func activeRunSQL(also ...string) string {
 	return `(closed_at IS NULL AND (state IN ` + inList(len(activeStates)+len(also)) + ` OR pr_id != 0))`
 }

@@ -12,18 +12,12 @@ import (
 	"github.com/solidtrace/cli/internal/axi"
 )
 
-// runPick is a command that takes one RUN_ID, for the Run picker: the
-// person's Active Runs that it can use, and what it says.
 type runPick struct {
-	verb string
-	// usage is what the command says when it gets no RUN_ID and the
-	// person cannot select one.
+	verb        string
 	usage       string
 	noun, nouns string
 	usable      func(dispatcherapi.Run) bool
-	// alwaysAsks shows the picker also for one Run, so that the person
-	// confirms it with Enter.
-	alwaysAsks bool
+	alwaysAsks  bool
 }
 
 func isEnvironment(r dispatcherapi.Run) bool { return r.Kind == dispatcherapi.RunEnvironment }
@@ -42,8 +36,6 @@ var (
 		}}
 )
 
-// runPickerHelp is the end of the help of a command with the Run picker,
-// which lists runs.
 func runPickerHelp(p runPick, runs string) string {
 	one := "    If you have one Run only, the command uses it.\n"
 	if p.alwaysAsks {
@@ -60,9 +52,6 @@ func environmentPick(verb string) runPick {
 		usable: isEnvironment}
 }
 
-// runIDOf gives the RUN_ID that the person gave, else the one that the
-// person selects in the Run picker, with true. With no RUN_ID, it gives
-// false and the exit code of the command.
 func runIDOf(ctx context.Context, env Env, client *dispatcherapi.Client, positional []string,
 	p runPick) (string, bool, int) {
 	if len(positional) > 0 {
@@ -138,7 +127,6 @@ func pickedLine(r dispatcherapi.Run) string {
 	return fmt.Sprintf("%s (%s, %s): %s", r.ID, r.State, r.Project, firstLine(r.Title, 60))
 }
 
-// pickerLines gives one line for each Run, in columns.
 func pickerLines(runs []dispatcherapi.Run) []string {
 	var idWidth, stateWidth, projectWidth int
 	for _, r := range runs {
@@ -199,10 +187,6 @@ func keysOf(b []byte) []pickerKey {
 	return keys
 }
 
-// selectLine shows the title and the lines on term, in raw mode, and lets
-// the person move with the arrow keys and select a line with Enter. It
-// gives false when the person cancels with Esc or Ctrl-C. A list longer
-// than the terminal scrolls. It erases what it drew before it returns.
 func selectLine(term io.ReadWriter, title string, lines []string, size TerminalSize) (int, bool, error) {
 	shown := min(len(lines), max(1, size.Rows-2))
 	width := max(size.Columns-1, 10)

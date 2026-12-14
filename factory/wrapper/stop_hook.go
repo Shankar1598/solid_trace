@@ -47,12 +47,8 @@ type runState struct {
 
 const lockWait = 2 * time.Second
 
-// errLockHeld is the error of lockWithin when another process holds the
-// lock until the end of its ctx.
 var errLockHeld = errors.New("another process holds the lock")
 
-// lockWithin takes the lock of f. While another process holds it, it
-// tries again until ctx ends.
 func lockWithin(ctx context.Context, f *os.File) error {
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)

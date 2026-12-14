@@ -774,8 +774,6 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 	}
 	run := takeOverRuns(t, env, ana, id)
 	takeOver := run.Executions[1]
-	// The part of the Herdr via that runs on the VM, as ssh gives it to the
-	// login shell there.
 	connect, ok := strings.CutPrefix(takeOver.HerdrVia, onMachine+"-T ")
 	if !ok {
 		t.Fatalf("the Herdr via is %q", takeOver.HerdrVia)

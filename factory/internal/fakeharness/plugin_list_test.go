@@ -12,8 +12,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakeharness"
 )
 
-// listKeys gives the keys of each plugin of a claude plugin list --json
-// output, by plugin id.
 func listKeys(t *testing.T, b []byte) map[string][]string {
 	t.Helper()
 	var listed []map[string]any
@@ -31,8 +29,6 @@ func listKeys(t *testing.T, b []byte) map[string][]string {
 	return keys
 }
 
-// fakeList adds the marketplace source to a new configuration, installs
-// hello@team-mkt and gives the fake's claude plugin list --json.
 func fakeList(t *testing.T, source string) []byte {
 	t.Helper()
 	config := t.TempDir()
@@ -54,10 +50,6 @@ func fakeList(t *testing.T, source string) []byte {
 	return out.Bytes()
 }
 
-// The keys of the fake's plugin list are keys of the real claude's: a
-// plugin of a directory marketplace has readFromFolder, a plugin of a git
-// marketplace does not (as frontend-design@claude-plugins-official of a
-// github marketplace).
 func TestTheFakesPluginListHasTheKeysOfTheRealClaude(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "wrapper", "testdata", "claude-plugin-list.json"))
 	if err != nil {

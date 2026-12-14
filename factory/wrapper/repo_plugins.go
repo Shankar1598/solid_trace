@@ -23,33 +23,19 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// RepoPluginsCommand is the wrapper's command that finds the Claude Code
-// plugins that the .claude/settings.json of a task Run's folder enables,
-// fills the VM's plugin cache with the ones that it does not have, and
-// prints the folder of each plugin. The wrapper runs it as the run user.
 const RepoPluginsCommand = "repo-plugins"
 
-// repoPluginsWait is the limit of a fill, with the wait for the fill of
-// another Execution. A fill of four plugins took 9.3 s.
 const repoPluginsWait = 2 * time.Minute
 
-// groupWait is the longest wait for the end of the processes of a killed
-// claude. It is in the margin of loadRepoPlugins's limit.
 const groupWait = 5 * time.Second
 
-// builtinSource is the source of a marketplace that Claude Code has with
-// no add: the Anthropic Directory, which needs the account's sign-in.
 const builtinSource = "builtin"
 
-// implicitMarketplaces are the marketplaces that a repository can name
-// with no extraKnownMarketplaces entry. Claude Code reserves the name
-// claude-plugins-official, but a new configuration does not have it.
 var implicitMarketplaces = map[string]marketplaceSource{
 	"claude-plugins-official":    {Source: "github", Repo: "anthropics/claude-plugins-official"},
 	"anthropic-plugin-directory": {Source: builtinSource},
 }
 
-// marketplaceSource is the source of an extraKnownMarketplaces entry.
 type marketplaceSource struct {
 	Source string `json:"source"`
 	Repo   string `json:"repo,omitempty"`
@@ -58,8 +44,6 @@ type marketplaceSource struct {
 	Path   string `json:"path,omitempty"`
 }
 
-// addArg is the source argument of claude plugin marketplace add ("" for
-// a builtin marketplace). A relative path is a path in dir.
 func (s marketplaceSource) addArg(dir string) (string, error) {
 	var arg string
 	switch s.Source {
@@ -92,8 +76,6 @@ type pluginDir struct {
 	Dir string `json:"dir"`
 }
 
-// repoPluginsOutput is what RepoPluginsCommand prints: the plugins that
-// the harness loads, and the ones that it does not load, with the reason.
 type repoPluginsOutput struct {
 	Plugins []pluginDir                   `json:"plugins"`
 	Failed  []dispatcherapi.PluginFailure `json:"failed"`
@@ -103,8 +85,6 @@ func (o *repoPluginsOutput) fail(id string, err error) {
 	o.Failed = append(o.Failed, dispatcherapi.PluginFailure{Plugin: id, Reason: err.Error()})
 }
 
-// pluginRecord is the file plugins.json of a cache entry: the folder of
-// each plugin that the entry's configuration has.
 type pluginRecord struct {
 	Plugins map[string]string `json:"plugins"`
 }
@@ -120,11 +100,6 @@ func readPluginRecord(entry string) pluginRecord {
 	return r
 }
 
-// RepoPlugins prints, as JSON, the folders of the plugins that DIR's
-// .claude/settings.json enables, from the plugin cache in CACHE, which it
-// fills with the program CLAUDE. The solidtrace plugin comes from the
-// image's MARKETPLACE folder. A plugin that it cannot give is in failed,
-// with the reason: the command exits 0.
 func RepoPlugins(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 4 {
 		fmt.Fprintln(stderr, "wrapper repo-plugins: give CLAUDE DIR CACHE MARKETPLACE")
@@ -154,9 +129,6 @@ func pluginsOfCheckout(ctx context.Context, claude, dir, cache, image string) re
 	return out
 }
 
-// readRepoSettings gives the ids of the plugins that DIR's
-// .claude/settings.json enables, sorted, and the source of each
-// marketplace that it declares. With no settings file, it gives none.
 func readRepoSettings(dir string) ([]string, map[string]marketplaceSource, error) {
 	var settings struct {
 		EnabledPlugins         map[string]any `json:"enabledPlugins"`
@@ -188,21 +160,12 @@ func readRepoSettings(dir string) ([]string, map[string]marketplaceSource, error
 	return ids, declared, nil
 }
 
-// cachePlan is the plugins that the plugin cache gives, and their
-// marketplaces.
 type cachePlan struct {
-	ids []string
-	// sources has the source of each marketplace, with the path of a
-	// directory or file source made absolute. It is the key of the cache
-	// entry.
+	ids     []string
 	sources map[string]marketplaceSource
-	// adds has the argument of claude plugin marketplace add of each
-	// marketplace: "" for a builtin marketplace.
-	adds map[string]string
+	adds    map[string]string
 }
 
-// planPlugins puts the image's solidtrace plugin in out, and each id that
-// it cannot give in out's failures. It gives the plan of the other ids.
 func planPlugins(ids []string, declared map[string]marketplaceSource, dir, image string,
 	out *repoPluginsOutput) cachePlan {
 	plan := cachePlan{sources: map[string]marketplaceSource{}, adds: map[string]string{}}
@@ -243,11 +206,7 @@ func planPlugins(ids []string, declared map[string]marketplaceSource, dir, image
 	return plan
 }
 
-// collectCached puts the folder of each plugin of the plan in out, from
-// the cache entry of the plan's marketplaces. When a plugin is not in the
-// entry, it fills the entry first.
 func collectCached(ctx context.Context, claude, dir, cache string, plan cachePlan, out *repoPluginsOutput) {
-	// The key changes with a marketplace's source, not with its commits.
 	key, _ := json.Marshal(plan.sources)
 	sum := sha256.Sum256(key)
 	entry := filepath.Join(cache, "claude-plugins", hex.EncodeToString(sum[:8]))
@@ -274,11 +233,6 @@ func collectCached(ctx context.Context, claude, dir, cache string, plan cachePla
 	}
 }
 
-// fillPluginCache installs each plugin of the plan that the entry does not
-// have into the entry's configuration, with the lock of the entry, so that
-// one Execution fills it and the others wait. It records the folder of
-// each plugin that the configuration has, and gives that record, the error
-// of each plugin that did not install, and an error of the whole fill.
 func fillPluginCache(ctx context.Context, claude, dir, entry string, plan cachePlan) (pluginRecord,
 	map[string]error, error) {
 	unlock, err := lockEntry(ctx, entry)
@@ -318,10 +272,6 @@ func fillPluginCache(ctx context.Context, claude, dir, entry string, plan cacheP
 	return record, installErrs, nil
 }
 
-// runClaude runs claude in dir with the configuration config, and gives
-// its stdout. claude has a process group of its own. At the end, the
-// group is killed, and runClaude waits until the group is gone: no child
-// of claude (git) writes in the cache after the fill frees the lock.
 func runClaude(ctx context.Context, claude, dir, config string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, claude, args...)
 	cmd.Dir = dir
@@ -342,8 +292,6 @@ func runClaude(ctx context.Context, claude, dir, config string, args ...string) 
 	return stdout.Bytes(), nil
 }
 
-// killGroup kills the process group pgid, and waits until the group has
-// no process, for groupWait at most.
 func killGroup(pgid int) {
 	_ = syscall.Kill(-pgid, syscall.SIGKILL)
 	for deadline := time.Now().Add(groupWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
@@ -353,7 +301,6 @@ func killGroup(pgid int) {
 	}
 }
 
-// listInstalled gives the folder of each plugin of the configuration.
 func listInstalled(ctx context.Context, claude, dir, config string) (map[string]string, error) {
 	out, err := runClaude(ctx, claude, dir, config, "plugin", "list", "--json")
 	if err != nil {
@@ -362,9 +309,6 @@ func listInstalled(ctx context.Context, claude, dir, config string) (map[string]
 	return parsePluginList(out)
 }
 
-// parsePluginList reads the output of claude plugin list --json. A plugin
-// of a directory marketplace loads from that folder (readFromFolder), so a
-// marketplace in the repository gives the Run's own files.
 func parsePluginList(b []byte) (map[string]string, error) {
 	var listed []struct {
 		ID             string `json:"id"`
@@ -381,8 +325,6 @@ func parsePluginList(b []byte) (map[string]string, error) {
 	return folders, nil
 }
 
-// lockEntry makes the entry and takes its lock. The kernel frees the lock
-// of a fill that was killed.
 func lockEntry(ctx context.Context, entry string) (func(), error) {
 	if err := os.MkdirAll(entry, 0o755); err != nil {
 		return nil, err
@@ -406,10 +348,7 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// loadRepoPlugins runs RepoPluginsCommand as the run user, with the
-// account's token (a Directory plugin needs the sign-in), and keeps the
-// folders for the harness's --plugin-dir. A plugin that fails never fails
-// the Run: the plugins event says which and why.
+// loadRepoPlugins passes the account's token: a Directory plugin needs the sign-in.
 func (e *execution) loadRepoPlugins(ctx context.Context, environ []string) {
 	ctx, cancel := context.WithTimeout(ctx, repoPluginsWait+15*time.Second)
 	defer cancel()
@@ -451,8 +390,6 @@ func (e *execution) loadRepoPlugins(ctx context.Context, environ []string) {
 	}
 }
 
-// pluginArgs gives the harness one --plugin-dir for each plugin of the
-// repository.
 func (e *execution) pluginArgs() []string {
 	var args []string
 	for _, dir := range e.pluginDirs {

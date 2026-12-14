@@ -547,13 +547,7 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 // done) and projects[dir].hasTrustDialogAccepted of each dir in
 // <config>/.claude.json, and keeps the other keys that the Executions
 // before wrote there. With them, the interactive Claude Code opens at its
-// prompt, with no first-run dialog. With keep (a dev environment, whose home
-// is the person's), it writes a key of the template only when the file does
-// not have it. It always writes the trust. Claude Code writes false when
-// `claude -p` runs in a folder, so a false is not the person's choice. When
-// the file is a link, it writes at the link's target. It runs as the run
-// user (harness-env, prepare-shells), so it writes only what that user can
-// write. With no template, it writes the trust, and gives the error.
+// prompt, with no first-run dialog.
 func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error {
 	path := filepath.Join(config, ".claude.json")
 	got, err := loadJSONObject(path)

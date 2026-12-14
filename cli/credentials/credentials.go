@@ -48,16 +48,10 @@ type Credentials struct {
 	AccessTokenExpiresAt time.Time     `json:"access_token_expires_at,omitzero"`
 	RefreshToken         string        `json:"refresh_token,omitempty"`
 	Organization         *Organization `json:"organization,omitempty"`
-	// Person is the person whom the tokens act as, when the sign-in names
-	// them ("": it does not).
-	Person string `json:"person,omitempty"`
-	// Fixed is a sign-in with a fixed access token and no refresh: the
-	// sign-in of a dev environment.
-	Fixed bool `json:"-"`
+	Person               string        `json:"person,omitempty"`
+	Fixed                bool          `json:"-"`
 }
 
-// SignedIn is true when the credentials hold a refresh token, or are a
-// fixed sign-in.
 func (c Credentials) SignedIn() bool {
 	return c.RefreshToken != "" || c.Fixed
 }

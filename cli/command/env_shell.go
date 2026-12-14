@@ -15,10 +15,6 @@ import (
 	"github.com/solidtrace/cli/internal/axi"
 )
 
-// env shell and env herdr run, on the person's computer, the commands that
-// the Dispatcher makes from its VM-ssh setting. They have no MCP tool: an
-// agent gets the same commands from get_run.
-
 func envShell(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("env shell", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -60,7 +56,6 @@ func envShell(ctx context.Context, args []string, env Env) int {
 	return exit
 }
 
-// shellOf gives the name and the command of the shell or the root shell.
 func shellOf(e dispatcherapi.Execution, root bool) (name, command string) {
 	if root {
 		return "root shell", e.RootShell
@@ -68,8 +63,6 @@ func shellOf(e dispatcherapi.Execution, root bool) (name, command string) {
 	return "shell", e.Shell
 }
 
-// printShellCommand prints the command at once, as printAttachCommand does,
-// when the CLI cannot run it.
 func printShellCommand(env Env, run dispatcherapi.Run, root bool) int {
 	words := wordsOf(run)
 	e, state := terminalOf(run)
@@ -166,7 +159,6 @@ func envHerdr(ctx context.Context, args []string, env Env) int {
 		}
 		fmt.Fprintf(env.Stdout, "Removed the Herdr machine %s: its dev environment is %s.\n", m, other.State)
 	}
-	// A new VM of the same Run needs the via of its own name.
 	if slices.Contains(machines, name) {
 		if _, err := runHC(ctx, hc, "machine", "rm", name); err != nil {
 			fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n", err)
@@ -182,14 +174,10 @@ func envHerdr(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// herdrMachinePrefix starts the name of a dev environment's Herdr machine:
-// Herdr takes 1 to 32 of a-z, 0-9, '-', '_' and '.', and a Run id is 16 of
-// a-z and 2-7.
 const herdrMachinePrefix = "env-"
 
 func herdrMachine(runID string) string { return herdrMachinePrefix + runID }
 
-// runOfHerdrMachine gives the Run id of a dev environment's Herdr machine.
 func runOfHerdrMachine(machine string) (string, bool) {
 	return strings.CutPrefix(machine, herdrMachinePrefix)
 }
@@ -245,13 +233,10 @@ func herdrMachines(ctx context.Context, hc string) ([]string, error) {
 // Login.
 const hcTimeout = 2 * time.Minute
 
-// runHC runs hc with no input, so that it asks nothing, for at most
-// hcTimeout.
 func runHC(ctx context.Context, hc string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, hcTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, hc, args...)
-	// A process that hc starts can keep its output open after hc ends.
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	call := "hc " + strings.Join(args[:min(len(args), 2)], " ")
@@ -267,8 +252,6 @@ func runHC(ctx context.Context, hc string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-// readEnvironment gives a nil client and the exit code when the command
-// cannot go on.
 func readEnvironment(ctx context.Context, env Env, verb, dispatcherURL string,
 	positional []string) (*dispatcherapi.Client, dispatcherapi.Run, int) {
 	if len(positional) > 1 {

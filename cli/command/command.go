@@ -36,10 +36,7 @@ type Env struct {
 	// AgentSocket is the path of the agent's socket inside a Run (""
 	// outside one), for `report`.
 	AgentSocket string
-	// TokenFile is the file of a dev environment's Dev environment token
-	// (dispatcherapi.EnvTokenFile; "": none). The CLI uses it only when it
-	// has no sign-in of `login`.
-	TokenFile string
+	TokenFile   string
 	// ClaudeEffort is CLAUDE_EFFORT, which Claude Code sets in the
 	// environment of its Bash tool: the effort of the agent that runs the
 	// shell, for `review models`.
@@ -62,10 +59,7 @@ type Env struct {
 	// environment with sh -c, the person's terminal and the CLI's
 	// environment, and gives its exit code. Nil means that stdin or stdout
 	// is not a terminal, so the CLI prints the command.
-	RunAttach func(command string) (exitCode int, err error)
-	// RawTerminal puts the terminal of stdin and stdout in raw mode, for
-	// the Run picker: a read gives the bytes of one key or more, and Close
-	// restores the mode. Nil means that stdin or stdout is not a terminal.
+	RunAttach   func(command string) (exitCode int, err error)
 	RawTerminal func() (io.ReadWriteCloser, error)
 	// StdoutSize gives the size of stdout's terminal, for the status block
 	// of a start. Nil means that stdout is not a terminal.
@@ -187,8 +181,6 @@ func captureCommand(ctx context.Context, args []string, env Env) int {
 	if len(args) > 0 && args[0] == "status" {
 		return captureStatus(ctx, args[1:], env)
 	}
-	// Only the harness of a Run has the agent's socket, and the wrapper
-	// uploads the Agent sessions of the Run.
 	if env.AgentSocket != "" {
 		return 0
 	}

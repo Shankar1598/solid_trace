@@ -19,16 +19,11 @@ const RepeatWithin = 40 * time.Second
 var refused = map[string]bool{"invalid_grant": true, "invalid_client": true, "unauthorized_client": true}
 
 type Source struct {
-	Store  credentials.Store
-	Client *Client
-	// TokenFile is the file of a dev environment's Dev environment token
-	// (dispatcherapi.EnvTokenFile; "": none). The Source signs in with its
-	// fixed token only when the Store has no sign-in.
+	Store     credentials.Store
+	Client    *Client
 	TokenFile string
 }
 
-// Credentials gives the sign-in of `solidtrace login` in the Store. With
-// none, it gives the Dev environment token of TokenFile, when it is set.
 func (s *Source) Credentials() (credentials.Credentials, error) {
 	c, err := s.Store.Load()
 	if err == nil && c.SignedIn() {
@@ -99,8 +94,6 @@ func (s *Source) Refreshed(ctx context.Context, rejected string) (string, error)
 	return c.AccessToken, nil
 }
 
-// readTokenFile reads the file of a dev environment's Dev environment
-// token. Each error names the file.
 func readTokenFile(path string) (credentials.Credentials, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

@@ -21,8 +21,6 @@ func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
 	return nil
 }
 
-// rawTerminal is nil when stdin or stdout is not a terminal, as for
-// attachRunner.
 func rawTerminal(stdin, stdout *os.File) func() (io.ReadWriteCloser, error) {
 	if !isTerminal(stdin) || !isTerminal(stdout) {
 		return nil

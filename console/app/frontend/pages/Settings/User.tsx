@@ -117,9 +117,7 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
 }
 
 interface PersonTokenKind {
-  // The prop and the form error of the token, such as forge_token.
   key: string
-  // The data-* names of the card, such as forge-token.
   slug: string
   name: string
   about: React.ReactNode

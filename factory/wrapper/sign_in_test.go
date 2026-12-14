@@ -15,10 +15,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// expectDevEnvironmentToken checks the sign-in file of the dev environment's first
-// Execution (none when want is ""), that a new login shell has
-// SOLIDTRACE_TOKEN_FILE only with the file, and the solidtrace MCP server
-// in the run user's .claude.json.
 func expectDevEnvironmentToken(t *testing.T, env *factorytest.Env, p *factorytest.Person, id, terminal, want string, n int) {
 	t.Helper()
 	execution := getRun(t, p, id).Executions[0].ID
@@ -82,10 +78,6 @@ func expectDevEnvironmentToken(t *testing.T, env *factorytest.Env, p *factorytes
 	}
 }
 
-// expectNoAgentSocket checks that the terminal's shell, a child of the hc
-// core, and a login shell in it have no agent's socket: the capture hook
-// of the person's own claude uploads as the person, and does not take
-// itself for the harness of a Run.
 func expectNoAgentSocket(t *testing.T, env *factorytest.Env, terminal string) {
 	t.Helper()
 	screen := typeLine(t, env, terminal, `echo "core=${`+agentsocket.Env+`:-none}"; bash -lic 'echo "login=${`+

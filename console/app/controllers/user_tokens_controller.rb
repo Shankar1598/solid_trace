@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Sets and clears the person's own token of one kind (the route's kind) at
-# the Dispatcher.
 class UserTokensController < ApplicationController
   before_action :set_current_org
   before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on?(@current_org) }

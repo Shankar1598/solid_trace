@@ -11,27 +11,15 @@ import (
 	"github.com/solidtrace/factory/wrapper"
 )
 
-// PluginCalls is the file in CLAUDE_CONFIG_DIR/plugins where the fake
-// adds one line for each claude plugin command, with its arguments.
 const PluginCalls = "fake-plugin-calls"
 
-// PluginTokens is the file in CLAUDE_CONFIG_DIR/plugins where the fake adds
-// one line for each claude plugin command: "set" when the command has the
-// account token (CLAUDE_CODE_OAUTH_TOKEN), else "unset". It never keeps
-// the token.
 const PluginTokens = "fake-plugin-tokens"
 
-// PluginAddFails and PluginRecordsNothing are files that a test puts in a
-// marketplace folder. With PluginAddFails, marketplace add of the folder
-// fails. With PluginRecordsNothing, install and update of a plugin of the
-// folder exit 0 and record nothing.
 const (
 	PluginAddFails       = "fake-add-fails"
 	PluginRecordsNothing = "fake-records-nothing"
 )
 
-// WritePluginMarketplace makes a marketplace folder, as factory/image/build
-// lays it out, with the solidtrace plugin at version.
 func WritePluginMarketplace(dir, version string) error {
 	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(wrapper.PluginManifest)), 0o755); err != nil {
 		return err
@@ -40,9 +28,6 @@ func WritePluginMarketplace(dir, version string) error {
 	return os.WriteFile(filepath.Join(dir, wrapper.PluginManifest), b, 0o644)
 }
 
-// plugin does the claude plugin commands of the wrapper's plugin install,
-// in CLAUDE_CONFIG_DIR/plugins: marketplace add DIR, and install or update
-// of a plugin, which records the version of DIR's plugin.
 func plugin(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	token := "unset"
 	if getenv(wrapper.EnvAccountToken) != "" {
@@ -68,7 +53,6 @@ func pluginCommand(args []string, dir, token string, stdout io.Writer) error {
 	marketplace := filepath.Join(dir, "fake-marketplace")
 	switch {
 	case len(args) == 3 && args[0] == "marketplace" && args[1] == "add":
-		// A file:// URL is a git marketplace whose clone is that folder.
 		folder, git := strings.CutPrefix(args[2], "file://")
 		if git {
 			folder, _, _ = strings.Cut(folder, "#")

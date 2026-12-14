@@ -42,9 +42,6 @@ func (p person) committer() dispatcherapi.Committer {
 	return dispatcherapi.Committer{Name: commitName(p.name, p.email), Email: p.email}
 }
 
-// setStarterCommitter keeps c as the committer of the dev environments of
-// the person, when the person has a Personal Bitbucket token. It tells
-// whether the person has one.
 func (s *store) setStarterCommitter(organizationID, personID string, c dispatcherapi.Committer) (bool, error) {
 	result, err := s.db.Exec(`INSERT INTO person_committers (organization_id, person_id, name, email)
 		SELECT organization_id, person_id, ?, ? FROM person_forge_tokens WHERE organization_id = ? AND person_id = ?
@@ -57,8 +54,6 @@ func (s *store) setStarterCommitter(organizationID, personID string, c dispatche
 	return n == 1, err
 }
 
-// starterCommitter is the committer of the person who started the dev
-// environment, from its start.
 func (s *store) starterCommitter(runID string) (dispatcherapi.Committer, error) {
 	var c dispatcherapi.Committer
 	err := s.db.QueryRow(`SELECT c.name, c.email

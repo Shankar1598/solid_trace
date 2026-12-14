@@ -274,11 +274,8 @@ func (r *Runner) HoldClock() {
 
 func (r *Runner) clockFile() string { return filepath.Join(r.dir, "clock") }
 
-// claudeTemplate is the template of .claude.json, as the image has it.
 func (r *Runner) claudeTemplate() string { return filepath.Join(r.dir, "claude.json") }
 
-// PluginMarketplace is the image's marketplace folder of the Executions,
-// with the solidtrace plugin at PluginVersion.
 func (r *Runner) PluginMarketplace() string { return filepath.Join(r.dir, "marketplace") }
 
 const PluginVersion = "0.0.0-test"
@@ -331,12 +328,8 @@ func (r *Runner) UploadsEvery(d time.Duration) {
 
 func (r *Runner) Harness() string { return filepath.Join(r.bin, harnessName) }
 
-// repoPluginsFails is the file in the folder of the wrapper's program that
-// makes the wrapper's repo-plugins command fail.
 const repoPluginsFails = "repo-plugins-fails"
 
-// FailRepoPlugins makes the wrapper's repo-plugins command of the next
-// Executions exit 1.
 func (r *Runner) FailRepoPlugins() {
 	r.env.t.Helper()
 	if err := os.WriteFile(filepath.Join(r.bin, repoPluginsFails), nil, 0o644); err != nil {
@@ -457,7 +450,6 @@ func VM(execution string) string { return "agent-vm-" + execution }
 
 const Zone = "us-central1-a"
 
-// VMSSH is the VM-ssh setting of the test Dispatcher, not the default.
 const VMSSH = "ssh -J bastion {vm}"
 
 func Workload(execution string) string { return "fake-runner:" + execution }

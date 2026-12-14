@@ -183,9 +183,6 @@ func (e *execution) runAsRunUser(ctx context.Context, environ []string, name str
 	return e.runAsRunUserTo(ctx, environ, nil, nil, name, args...)
 }
 
-// runAsRunUserTo runs the program as the run user, with extra after the
-// environment of git. With a stdout, the program's output goes there, and
-// only its stderr goes into the error.
 func (e *execution) runAsRunUserTo(ctx context.Context, environ, extra []string, stdout io.Writer, name string,
 	args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)

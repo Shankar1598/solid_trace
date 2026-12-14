@@ -10,20 +10,11 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// personTokenKind is a kind of token that each person sets for their own
-// dev environments. The Dispatcher keeps one of each kind for each person
-// of an Organization, sealed, and gives it only to the dev environments that
-// the person starts.
 type personTokenKind struct {
-	// name is the token's name in the answers and the log.
-	name string
-	// path is the token's path under dispatcherapi.Path.
-	path string
-	// table has the token of each person, and purpose seals it.
+	name           string
+	path           string
 	table, purpose string
-	// copyAgain tells where to get a token again after a set that is not
-	// valid.
-	copyAgain string
+	copyAgain      string
 }
 
 var (
@@ -64,7 +55,6 @@ func (d *Dispatcher) setPersonToken(k personTokenKind) personHandler {
 			return
 		}
 		token := strings.TrimSpace(set.Token)
-		// git's credential helper and the shell file read the token as one line.
 		if problem := checkLineToken(token, "a "+k.name+" is necessary ("+atMostMaxToken+")",
 			"a "+k.name+" is printable ASCII with no space: "+k.copyAgain); problem != "" {
 			writeProblem(w, http.StatusBadRequest, problem)
@@ -130,9 +120,6 @@ func (s *store) personTokenSetAt(k personTokenKind, organizationID, personID str
 	return &at, nil
 }
 
-// starterToken is the token of the kind k of the person who started the
-// Run. A Run that no person started, such as a scheduled Run, has none
-// (errNotFound).
 func (s *store) starterToken(k personTokenKind, runID string) (string, error) {
 	var organizationID, personID string
 	var sealed []byte

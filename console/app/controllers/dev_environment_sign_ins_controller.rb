@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# Turns the person's switch "Sign in my Dev environments" on and off. No MCP
-# tool and no CLI command does this: it gives a token, so it must stay out
-# of a token's reach.
 class DevEnvironmentSignInsController < ApplicationController
   before_action :set_current_org
   before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on?(@current_org) }

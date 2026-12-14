@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# A token that a person sets for their own dev environments, kept by the
-# Dispatcher. Only Console's own token can set and clear it there.
 class PersonToken
   KINDS = {
     "forge_token" => { path: "/api/v1/me/forge-token", name: "Personal Bitbucket token" },

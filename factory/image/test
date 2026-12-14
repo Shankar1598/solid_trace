@@ -210,8 +210,6 @@ assert "working" in state.get("enum", []) or "working" in state.get("description
 ' || want "hc get with status_ms, and a status whose states have working"
 }
 
-# The folder has the marketplace file and the plugin of this checkout, the release of the
-# wrapper and the CLI, and only root can change a file of it.
 plugin_folder_is_the_releases_and_roots() {
   local sums='find . -type f | LC_ALL=C sort | xargs -d "\n" sha256sum; find . -type f -perm -u+x | LC_ALL=C sort'
   local got expected
@@ -287,12 +285,8 @@ take_over_rule_refuses_everything_else() {
 member_runs_the_shell_and_herdrs_hc_connect() {
   local out hello='{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}'
   as root sh -c 'getent passwd person >/dev/null || useradd --create-home --groups eng-team person'
-  # The VM side of 'solidtrace env shell': a login shell as the run user.
   out="$(echo 'echo "IN $(id -un) $0"' | as person sudo -n -iu agent 2>&1)" || want "sudo -iu agent for a member, got: $out"
   [[ $out == *"IN agent -bash"* ]] || want "a login shell of the run user, got: $out"
-  # Herdr runs its via as sh -c '<via> "$1"', with its own command line in $1; the # of the
-  # Dispatcher's Herdr via (factory/dispatcher/executions.go) drops it. Here docker exec takes
-  # the part of ssh.
   out="$(echo "$hello" | timeout 30 sh -c "docker exec -i -u person -w / $container sudo -n -u agent -H hc connect # \"\$1\"" \
     sh "sh -c 'exec herdr-core connect'" 2>&1)"
   grep -q '"id":1,"jsonrpc":"2.0","result":{' <<<"$out" || want "the hello answer of hc connect, got: $out"

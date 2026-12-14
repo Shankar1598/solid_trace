@@ -1,9 +1,4 @@
 #!/bin/sh
-# The local stack's DISPATCHER_VM_SSH: it reaches an agent machine container as ssh reaches a VM.
-#   vm-ssh CONTAINER [-t|-T] COMMAND...
-# As ssh does, it reads -t (a terminal) or -T (no terminal) after the host, and gives the
-# remaining words, joined with spaces, to a shell of the user engineer (a member of the access
-# group) on the machine.
 set -eu
 [ $# -ge 2 ] || { echo "usage: vm-ssh CONTAINER [-t|-T] COMMAND..." >&2; exit 2; }
 container="$1"

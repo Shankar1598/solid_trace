@@ -43,9 +43,6 @@ func (h shellHome) start(t *testing.T) {
 
 const shellMark = "shell-test:"
 
-// shell runs bash with flags in dir, with only HOME and PATH, and gives the
-// value of the words show. A line that the host's /etc/bash.bashrc prints
-// does not change it.
 func (h shellHome) shell(t *testing.T, dir, show string, flags ...string) string {
 	t.Helper()
 	cmd := exec.Command("bash", append(flags, "-c", `echo "`+shellMark+show+`"`)...)

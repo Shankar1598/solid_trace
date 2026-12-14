@@ -14,9 +14,8 @@ import (
 func TestTheActiveRunsAreThoseThatThePersonStartedOrTookOver(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
-	takenOverRun(t, w) // Ana holds the take-over of r-1.
+	takenOverRun(t, w)
 	s := w.d.store
-	// Ben started r-1, but Ana holds its take-over: it is not one of Ben's.
 	if _, err := s.db.Exec(`UPDATE runs SET started_by_id = '202' WHERE id = 'r-1'`); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +30,6 @@ func TestTheActiveRunsAreThoseThatThePersonStartedOrTookOver(t *testing.T) {
 		{"r-6", dispatcherapi.StateWaitingOnPerson, ana.id, `UPDATE runs SET closed_at = 1 WHERE id = 'r-6'`},
 		{"r-7", dispatcherapi.StateWaitingOnPerson, ana.id, ""},
 		{"r-8", dispatcherapi.StateRunning, ana.id, `UPDATE runs SET started_by_kind = 'schedule' WHERE id = 'r-8'`},
-		// Ana's Run in another Organization.
 		{"r-9", dispatcherapi.StateRunning, ana.id, `UPDATE runs SET organization_id = '8' WHERE id = 'r-9'`},
 	} {
 		w.advance(time.Minute)

@@ -156,7 +156,6 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			return
 		}
 	} else if starterClaudeToken, err = d.store.starterToken(claudeToken, e.runID); err != nil && !errors.Is(err, errNotFound) {
-		// The token is optional: with none, claude asks for a sign-in.
 		d.log.Warn("a dev environment starts with no Personal Claude token", "execution", e.id, "error", err)
 	}
 	file, err := d.store.factoryFile(e.id)
@@ -263,8 +262,6 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			return
 		}
 		if err != nil {
-			// The sign-in is optional: with none, the CLI and the MCP server
-			// ask for a sign-in.
 			d.log.Warn("a dev environment starts with no sign-in", "execution", e.id, "error", err)
 		}
 	}
@@ -358,8 +355,6 @@ type place struct {
 	vm, zone, runUser, terminal string
 }
 
-// placeOf is the place of an Execution, with the terminal of its Run kind
-// and form.
 func placeOf(vm, zone, runUser string, kind dispatcherapi.RunKind, form string) place {
 	return place{vm: vm, zone: zone, runUser: runUser, terminal: terminalOf(kind, form)}
 }
@@ -374,16 +369,11 @@ func terminalOf(kind dispatcherapi.RunKind, form string) string {
 	return ""
 }
 
-// reachCommands are the commands that reach the VM of an Execution, made from
-// the operator's VM-ssh setting when the Dispatcher reads the Execution. ssh
-// reads -t and -T after the host, so one prefix serves each.
+// ssh reads -t and -T after the host, so one prefix serves each.
 type reachCommands struct {
 	attach, shell, rootShell, herdrVia string
 }
 
-// commands gives none when the Runner names the machine with a name that
-// is not a dispatcherapi.PlaceName (the node reports its own zone), and
-// for an Execution with no terminal.
 func (p place) commands(vmSSH string) reachCommands {
 	if !dispatcherapi.PlaceName(p.vm) || (p.zone != "" && !dispatcherapi.PlaceName(p.zone)) ||
 		!dispatcherapi.PlaceName(p.runUser) || p.terminal == "" {
@@ -401,7 +391,6 @@ func (p place) commands(vmSSH string) reachCommands {
 	}
 }
 
-// details are the commands as the details of a run event.
 func (c reachCommands) details() map[string]string {
 	return map[string]string{"execution.attach": c.attach, "execution.shell": c.shell,
 		"execution.root_shell": c.rootShell, "execution.herdr_via": c.herdrVia}

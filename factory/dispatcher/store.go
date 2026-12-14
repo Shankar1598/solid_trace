@@ -456,8 +456,6 @@ var migrations = []string{
 	ALTER TABLE vms ADD COLUMN data_disk TEXT NOT NULL DEFAULT '';
 	CREATE INDEX vms_by_data_disk ON vms (data_disk) WHERE data_disk != '';`,
 
-	// The Dispatcher makes the commands that reach a VM when it reads an
-	// Execution, from its VM-ssh setting.
 	`ALTER TABLE executions DROP COLUMN attach;`,
 
 	`CREATE TABLE person_claude_tokens (
@@ -468,8 +466,6 @@ var migrations = []string{
 		PRIMARY KEY (organization_id, person_id)
 	);`,
 
-	// The committer of a person's dev environments is not a part of a
-	// token: the start of each dev environment writes it.
 	`CREATE TABLE person_committers (
 		organization_id TEXT NOT NULL,
 		person_id TEXT NOT NULL,
@@ -482,8 +478,6 @@ var migrations = []string{
 	ALTER TABLE person_forge_tokens DROP COLUMN commit_name;
 	ALTER TABLE person_forge_tokens DROP COLUMN commit_email;`,
 
-	// of_starter is 1 for a child of the starter's Dev environment sign-in
-	// token: only that token revokes it.
 	`CREATE TABLE person_sign_in_tokens (
 		organization_id TEXT NOT NULL,
 		person_id TEXT NOT NULL,
@@ -716,11 +710,6 @@ func (s *store) runs(organizationID string, limit int) ([]dispatcherapi.Run, err
 		ORDER BY created_at DESC, id DESC LIMIT ?`, organizationID, limit)
 }
 
-// activeRuns gives the person's Active Runs, newest first: the Runs that
-// the person started, and the Runs with a take-over of the person that
-// has not ended. A taken-over Run is one of them only while the person
-// holds its take-over: the Run picker does not offer a Run that another
-// person works in.
 func (s *store) activeRuns(organizationID, personID string, limit int) ([]dispatcherapi.Run, error) {
 	const holds = `EXISTS (SELECT 1 FROM executions e WHERE e.run_id = runs.id AND e.taken_over_by_id = ?
 		AND e.state != ?)`

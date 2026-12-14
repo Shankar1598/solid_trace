@@ -474,14 +474,10 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
       shell: true, want: `by-${memberName}-${MEMBER.email}`,
       line: 'echo mine > flow.txt && git add flow.txt && git commit -q -m Mine && git log -1 --format=by-%an-%ae && echo more > more.txt',
     })
-    // A new login shell, as ssh and env shell open, reads the shell file and gets the Claude token from the secrets.
     await control('POST', `/terminals/${terminals}/type`, {
       shell: true, want: `claude-${claudeSecret}.`,
       line: 'bash -lic \'echo "claude-${CLAUDE_CODE_OAUTH_TOKEN:-none}."\' 2>/dev/null',
     })
-    // The same login shell has the dev environment token: the CLI signs in as the member, the token works on
-    // MCP as the member, and the checkout's local-scope solidtrace server reads it with its headersHelper, so
-    // .claude.json on the data disk does not hold it.
     const check = join(work, 'sign-in-check.sh')
     writeFileSync(check, [
       'f="$SOLIDTRACE_TOKEN_FILE"',
@@ -550,7 +546,6 @@ test('a member sets their Personal Bitbucket and Claude tokens and turns on the 
     expect(rails(`print ApiToken.sign_ins_of(User.find_by!(email: ${JSON.stringify(MEMBER.email)}), Organization.find_by!(slug: ${JSON.stringify(ORG)})).size`)).toBe('0')
   } finally {
     if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
-    // Console's own off: it revokes the sign-in token and clears the Dispatcher's sealed copy.
     rails(`
       ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all
       begin

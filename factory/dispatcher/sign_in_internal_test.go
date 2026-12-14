@@ -15,8 +15,6 @@ import (
 
 const anaSignInToken = "st_ana_dev_environment_sign_in"
 
-// turnSignInOn does what Console does when Ana turns on "Sign in my Dev
-// environments": it makes her sign-in token and sends it to the Dispatcher.
 func turnSignInOn(t *testing.T, w *adminWorld, at time.Time) {
 	t.Helper()
 	w.solidTrace.Token(anaSignInToken, recorder.Answer{TokenType: "api_token", Sub: "1",
@@ -129,7 +127,6 @@ func TestAChildTokenOfASwitchThatIsOffIsDoneWithNoRevoke(t *testing.T) {
 	if rec, task := taskOf(t, d, "env1", "e-env", now); rec.Code != http.StatusOK || task.DevEnvironmentToken == nil {
 		t.Fatalf("the task: %d %s, want a sign-in", rec.Code, rec.Body)
 	}
-	// Console revokes the sign-in token with each child, then clears it here.
 	if err := d.store.clearPersonToken(signInToken, "7", "1"); err != nil {
 		t.Fatal(err)
 	}
@@ -243,8 +240,6 @@ func TestAChildOfASignInTokenBeforeAnOffAndAnOnIsDoneWithNoWarning(t *testing.T)
 	if rec, task := taskOf(t, d, "env1", "e-env", now); rec.Code != http.StatusOK || task.DevEnvironmentToken == nil {
 		t.Fatalf("the task: %d %s, want a Dev environment token", rec.Code, rec.Body)
 	}
-	// Ana turns the switch off and on: Console revokes the old sign-in
-	// token with its child, and sends a new sign-in token.
 	newToken := "st_ana_second_sign_in"
 	w.solidTrace.Token(newToken, recorder.Answer{TokenType: "api_token", Sub: "1",
 		Scope: "sessions:write mcp tokens:create", Organizations: []recorder.Organization{{ID: 7, Slug: "example"}}})

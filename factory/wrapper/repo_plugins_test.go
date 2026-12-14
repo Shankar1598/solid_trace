@@ -17,9 +17,6 @@ import (
 	"github.com/solidtrace/factory/wrapper"
 )
 
-// pluginSettings is a .claude/settings.json that enables the plugins in
-// enabled (an id and true or false), from the folder marketplace
-// team-mkt at dir.
 func pluginSettings(t *testing.T, dir string, enabled map[string]bool) string {
 	t.Helper()
 	b, err := json.Marshal(map[string]any{"enabledPlugins": enabled, "extraKnownMarketplaces": map[string]any{
@@ -39,8 +36,6 @@ func teamMarketplace(t *testing.T, env *factorytest.Env) string {
 	return dir
 }
 
-// runWithArgs runs a Run whose agent keeps the harness's arguments, one
-// on each line, and gives them with the Run's events.
 func runWithArgs(t *testing.T, env *factorytest.Env, ana *factorytest.Person) ([]string, []map[string]any) {
 	t.Helper()
 	args := filepath.Join(t.TempDir(), "args")
@@ -65,8 +60,6 @@ func pluginDirs(args []string) []string {
 	return dirs
 }
 
-// cachePluginCalls gives the claude plugin commands of the fills of the
-// plugin cache.
 func cachePluginCalls(t *testing.T, env *factorytest.Env) []string {
 	t.Helper()
 	files, _ := filepath.Glob(filepath.Join(env.Runner.Cache(), "claude-plugins", "*", "config", "plugins",

@@ -12,24 +12,12 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// PrepareShellsCommand is the wrapper's command that prepares the home of a
-// dev environment for each shell of the person. The wrapper runs it as the
-// run user, so it writes only what that user can write, and it follows the
-// links in the home, as the person's own programs do.
 const PrepareShellsCommand = "prepare-shells"
 
 const shellFileName = ".profile.factory"
 
-// shellInclude is the line that reads the shell file in the person's
-// startup files. A second read of the file does no harm.
 const shellInclude = `[ -r ~/` + shellFileName + ` ] && . ~/` + shellFileName
 
-// shellFile is the content of ~/.profile.factory. Each shell that reads it
-// gets the variables of the dev environment, and an interactive shell that
-// starts in the home or in / goes to the Project's folder. A non-interactive
-// shell (bash -c, as scp and rsync run it) stays where it starts. A shell
-// of the run user gets the person's Claude token and sign-in when the
-// secrets have them.
 func (e *execution) shellFile() string {
 	dir := shellQuote(e.workDir)
 	claudeToken, tokenFile := shellQuote(e.cfg.claudeToken()), shellQuote(e.cfg.tokenFile())
@@ -44,8 +32,6 @@ func (e *execution) shellFile() string {
 		"esac\n"
 }
 
-// prepareShells runs PrepareShellsCommand as the run user, before the shell
-// is ready. A failure gives a note in the shell: the dev environment starts.
 func (e *execution) prepareShells(ctx context.Context, environ []string) {
 	program, err := ownProgram()
 	if err == nil {
@@ -59,10 +45,6 @@ func (e *execution) prepareShells(ctx context.Context, environ []string) {
 	}
 }
 
-// PrepareShells writes the shell file in HOME, puts its include line in the
-// person's startup files, puts the onboarding and the trust of CHECKOUT and
-// each DIR in CONFIG/.claude.json, and there sets the solidtrace MCP server
-// of CHECKOUT from the Dev environment token in TOKENFILE.
 func PrepareShells(args []string, stderr io.Writer) int {
 	if len(args) < 6 {
 		fmt.Fprintln(stderr, "wrapper prepare-shells: give HOME FILE TEMPLATE CONFIG TOKENFILE CHECKOUT [DIR...]")
@@ -86,9 +68,6 @@ func PrepareShells(args []string, stderr io.Writer) int {
 	return 0
 }
 
-// loginFile is the startup file that a login bash reads: the first of
-// ~/.bash_profile, ~/.bash_login and ~/.profile that is there. With none,
-// it is ~/.profile, which sh reads too.
 func loginFile(home string) string {
 	for _, name := range []string{".bash_profile", ".bash_login"} {
 		if _, err := os.Stat(filepath.Join(home, name)); err == nil {
@@ -98,9 +77,6 @@ func loginFile(home string) string {
 	return filepath.Join(home, ".profile")
 }
 
-// addShellInclude puts the include line at the start of path, only when path
-// does not have the exact line. At the start, a line of the person that
-// stops the read of the file (a return, or an exec of tmux) cannot skip it.
 func addShellInclude(path string) error {
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -114,10 +90,6 @@ func addShellInclude(path string) error {
 	return replaceFile(path, append([]byte(shellInclude+"\n"), b...), 0o644)
 }
 
-// replaceFile writes b to path with a temporary file and a rename, so a
-// shell never reads a part of the file. When path is a link, it writes at
-// the link's target, as includeScript does, so the link stays. It keeps the
-// mode of the file that is there; a new file gets perm.
 func replaceFile(path string, b []byte, perm os.FileMode) error {
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target

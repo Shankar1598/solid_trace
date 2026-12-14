@@ -17,8 +17,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// fakeClaude makes a program claude that runs script in sh for each
-// command, in the folder of the checkout.
 func fakeClaude(t *testing.T, script string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude")
@@ -28,8 +26,6 @@ func fakeClaude(t *testing.T, script string) string {
 	return path
 }
 
-// checkoutWithSettings makes a checkout whose .claude/settings.json is
-// settings.
 func checkoutWithSettings(t *testing.T, settings string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -68,8 +64,6 @@ func TestAFillAtItsTimeLimitKillsTheChildrenOfClaude(t *testing.T) {
 	}
 }
 
-// cacheClaude is a fake claude that keeps each command in calls, installs
-// a plugin as a folder in p, and lists the installed plugins.
 const cacheClaude = `mkdir -p "$CLAUDE_CONFIG_DIR" && echo "$*" >>"$CLAUDE_CONFIG_DIR/calls"
 case "$2" in
 install) mkdir -p "$CLAUDE_CONFIG_DIR/p/$3" && echo "$3" >>"$CLAUDE_CONFIG_DIR/installed" ;;
@@ -77,7 +71,6 @@ list) printf '['; sort -u "$CLAUDE_CONFIG_DIR/installed" | sed 's|.*|{"id":"&","
   paste -sd, -; echo ']' ;;
 esac`
 
-// gitSettings enables the plugins ids, of the git marketplace team.
 func gitSettings(t *testing.T, ids ...string) string {
 	t.Helper()
 	enabled := map[string]bool{}
@@ -92,8 +85,6 @@ func gitSettings(t *testing.T, ids ...string) string {
 	return string(b)
 }
 
-// fillCalls gives the claude commands of the fills of the cache's one
-// entry.
 func fillCalls(t *testing.T, cache string) []string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(cacheEntry(t, cache), "config", "calls"))
@@ -243,9 +234,6 @@ func TestTheAddArgumentOfEachMarketplaceSource(t *testing.T) {
 	}
 }
 
-// testdata/claude-plugin-list.json is the output of claude plugin list
-// --json of Claude Code 2.1.325, after the install of a plugin of a github
-// marketplace and of a directory marketplace.
 func TestTheFolderOfEachPluginOfTheRealClaudePluginList(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("testdata", "claude-plugin-list.json"))
 	if err != nil {

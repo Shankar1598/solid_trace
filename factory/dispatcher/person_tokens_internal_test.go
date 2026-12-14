@@ -31,8 +31,6 @@ func insertStartedRun(t *testing.T, s *store, id string, kind dispatcherapi.RunK
 	}
 }
 
-// setForgeToken sets the person's Personal Bitbucket token, and keeps c
-// as their committer, as the start of a dev environment does.
 func setForgeToken(t *testing.T, s *store, personID, token string, c dispatcherapi.Committer, at time.Time) {
 	t.Helper()
 	if err := s.setPersonToken(forgeToken, "7", personID, token, at); err != nil {
@@ -95,8 +93,6 @@ func TestAPersonsForgeTokenIsSealedAndOpensOnlyForThatPerson(t *testing.T) {
 	}
 }
 
-// The purposes seal the stored tokens: a change of the forge token's
-// purpose makes each stored Personal Bitbucket token unusable.
 func TestEachPersonTokenOpensOnlyWithItsOwnPurposeAndPerson(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	now := time.Now().UTC()

@@ -22,9 +22,6 @@ test.afterAll(async () => {
   await flow.stop()
 })
 
-// The repository has a marketplace in its folder mkt, with the plugin hello
-// and its skill greet, and its .claude/settings.json enables that plugin
-// and one of a marketplace that it does not name.
 const repository = {
   '.claude/settings.json': JSON.stringify({
     enabledPlugins: { 'hello@team-mkt': true, 'off@team-mkt': false, 'missing@nowhere': true },

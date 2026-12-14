@@ -28,9 +28,7 @@ type ChildToken struct {
 	ProjectID       string
 	Secret          string
 	Revoked         bool
-	// Parent is the token that made the child: the CallerToken, or another
-	// token with tokens:create.
-	Parent string
+	Parent          string
 }
 
 type Upload struct {

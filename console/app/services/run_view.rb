@@ -20,8 +20,6 @@ class RunView
 
   attr_reader :organization, :id
 
-  # The commands that reach the VM of an interactive Execution, as the
-  # Dispatcher made them from its VM-ssh setting.
   VM_COMMANDS = { attach: "execution.attach", shell: "execution.shell", root_shell: "execution.root_shell",
                   herdr_via: "execution.herdr_via" }.freeze
 
@@ -217,7 +215,6 @@ class RunView
     DETAILS[kind] && attributes[DETAILS[kind]].presence
   end
 
-  # The repository's Claude Code plugins that a task Run loads, and the ones that failed, with each reason.
   def plugins(attributes)
     loaded, failed = attributes.values_at("plugins.loaded", "plugins.failed").map(&:presence)
     [ loaded && "loaded #{loaded}", failed && "failed #{failed}" ].compact.join("; ").presence

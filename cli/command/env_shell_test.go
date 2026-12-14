@@ -110,8 +110,6 @@ func TestEnvShellOnAnOlderDispatcherSaysSoAndRunsNothing(t *testing.T) {
 	}
 }
 
-// fakeHC puts a fake hc on PATH, with a throwaway HOME, that lists the
-// machines and logs each call. It never touches the computer's own Herdr.
 func fakeHC(t *testing.T, machines ...string) (log func() []string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -143,8 +141,6 @@ func fakeHC(t *testing.T, machines ...string) (log func() []string) {
 func TestEnvHerdrAddsTheMachineAfterItRemovesTheSameNameAndTheMachinesOfEndedDevEnvironments(t *testing.T) {
 	calls := fakeHC(t, "laptop", "env-r1", "env-oldrun", "env-liverun", "env-donerun", "env-failedrun", "env-unknown",
 		"env-sickrun")
-	// Before the shell is ready, the Execution has another via: env herdr
-	// adds the machine only after it waits for the shell.
 	early := environment(false)
 	early.Executions[0].HerdrVia = "ssh early-vm -T sudo -n -u agent -H hc connect #"
 	f := fakeRun{reads: []dispatcherapi.Run{early, environment(true)},

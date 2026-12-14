@@ -35,9 +35,6 @@ var (
 	errTooManySessions = fmt.Errorf("a Run can have at most %d Agent sessions", maxRunSessions)
 )
 
-// childTokens makes and revokes the child tokens of one parent token: the
-// Dispatcher's own token, or the Dev environment sign-in token of the
-// person who started a Run (ofStarter).
 type childTokens struct {
 	url, token string
 	http       *http.Client
@@ -158,11 +155,6 @@ func (d *Dispatcher) mcpToken(ctx context.Context, e storedExecution, started ti
 	return &dispatcherapi.MCPToken{Token: secret, ExpiresAt: expires, URL: d.config.SolidTraceURL + "/mcp"}, nil
 }
 
-// devEnvironmentToken makes a child token of the Dev environment sign-in
-// token of the person who started the dev environment, with what the CLI
-// needs to sign in. It is nil when the person's switch is off. The token
-// lasts for the time that is left of the dev environment's total limit,
-// which counts from its first Execution.
 func (d *Dispatcher) devEnvironmentToken(ctx context.Context, e storedExecution, run startedRun) (*dispatcherapi.DevEnvironmentToken, error) {
 	parent, err := d.starterChildren(e.runID)
 	if errors.Is(err, errNotFound) {
@@ -186,8 +178,6 @@ func (d *Dispatcher) devEnvironmentToken(ctx context.Context, e storedExecution,
 		Organization: organization}, nil
 }
 
-// starterChildren makes and revokes the children of the Dev environment
-// sign-in token of the person who started the Run (errNotFound: none).
 func (d *Dispatcher) starterChildren(runID string) (*childTokens, error) {
 	token, err := d.store.starterToken(signInToken, runID)
 	if err != nil {
@@ -269,16 +259,11 @@ func (d *Dispatcher) revokeTokens(executionID string) {
 		}
 		switch {
 		case errors.Is(err, errNotFound):
-			// The person turned the switch off: Console revoked the sign-in
-			// token with each of its children.
 		case err != nil:
 			d.log.Warn("could not open a person's sign-in token; the child token stops at its expiry",
 				"execution", executionID, "token", t.id, "error", err)
 			continue
 		default:
-			// After an off and an on of the switch, the child is gone with
-			// its old parent: SolidTrace answers 404 to the new sign-in
-			// token, and revoke takes that as done.
 			if err := parent.revoke(context.Background(), t.id); err != nil {
 				d.log.Warn("could not revoke a child token; it stops at its expiry", "execution", executionID,
 					"token", t.id, "error", err)
@@ -428,8 +413,6 @@ func (s *store) tokensToRevoke(executionID string) ([]executionToken, error) {
 	return tokens, rows.Err()
 }
 
-// runStarter gives the name of the person who started the Run, and the
-// slug of the Run's Organization.
 func (s *store) runStarter(runID string) (name, organizationSlug string, err error) {
 	err = s.db.QueryRow(`SELECT started_by_name, organization_slug FROM runs WHERE id = ?`, runID).
 		Scan(&name, &organizationSlug)

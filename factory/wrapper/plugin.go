@@ -12,28 +12,16 @@ import (
 	"time"
 )
 
-// InstallPluginCommand is the wrapper's command that installs the
-// solidtrace plugin of the image in the Claude Code configuration of a dev
-// environment. The wrapper runs it as the run user.
 const InstallPluginCommand = "install-plugin"
 
 const pluginID = "solidtrace@solidtrace"
 
-// PluginManifest is the plugin's file in the image's marketplace folder,
-// at the path that factory/image/build gives it.
 const PluginManifest = "cli/plugin/.claude-plugin/plugin.json"
 
-// defaultPluginMarketplace is the folder where factory/image/agent-vm.sh puts
-// the marketplace (plugin_marketplace there).
 const defaultPluginMarketplace = "/opt/solidtrace/marketplace"
 
-// pluginWait is a minute: the install takes less than a second with no network, so a longer one is a hung claude.
 const pluginWait = time.Minute
 
-// installPlugin runs InstallPluginCommand as the run user, before the shell
-// is ready. A failure gives a note in the shell: the dev environment starts.
-// When the config has a record of the plugin, the note gives the update: an
-// install of a recorded plugin only says that it is installed.
 func (e *execution) installPlugin(ctx context.Context, environ []string) {
 	ctx, cancel := context.WithTimeout(ctx, pluginWait)
 	defer cancel()
@@ -54,11 +42,6 @@ func (e *execution) installPlugin(ctx context.Context, environ []string) {
 	}
 }
 
-// InstallPlugin installs the solidtrace plugin of the marketplace folder
-// MARKETPLACE in the Claude Code configuration CONFIG with the program
-// CLAUDE, only when CONFIG does not have it at the folder's version. Claude
-// Code loads a plugin of a folder in place, so the install only records it,
-// and on another version, also an older one, an update records that version.
 func InstallPlugin(args []string, stderr io.Writer) int {
 	if len(args) != 3 {
 		fmt.Fprintln(stderr, "wrapper install-plugin: give CLAUDE MARKETPLACE CONFIG")
@@ -103,8 +86,6 @@ func installOrUpdatePlugin(claude, marketplace, config string) error {
 	return nil
 }
 
-// installedPluginVersion gives the version of the solidtrace plugin that
-// Claude Code recorded for the user in config, and whether it has one.
 func installedPluginVersion(config string) (string, bool) {
 	var installed struct {
 		Plugins map[string][]struct {

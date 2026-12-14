@@ -37,9 +37,7 @@ type fakeRun struct {
 	// width and rows are the size of the terminal (no terminal when width
 	// is 0; 24 rows when rows is 0).
 	width, rows int
-	// others are the Runs other than r1, by id.
-	others map[string]dispatcherapi.Run
-	// unavailable are the ids of other Runs whose reads get 503.
+	others      map[string]dispatcherapi.Run
 	unavailable map[string]bool
 }
 

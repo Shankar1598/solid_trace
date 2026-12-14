@@ -19,9 +19,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// keyTerminal gives one key for each read, as a terminal in raw mode
-// does, and keeps what the CLI writes. After the keys, a read gives err
-// (nil: io.EOF).
 type keyTerminal struct {
 	keys   []string
 	err    error
@@ -57,29 +54,19 @@ const (
 )
 
 type picker struct {
-	// active is the person's Active Runs (nil: a Dispatcher from before
-	// the Run picker).
-	active []dispatcherapi.Run
-	// activeStatus, when not 0, is the status of the answer to the list
-	// of Active Runs.
+	active       []dispatcherapi.Run
 	activeStatus int
-	// keys are the keys of the person (nil: stdin or stdout is not a
-	// terminal).
-	keys []string
-	// readErr is what a read of the terminal gives after the keys (nil:
-	// io.EOF).
-	readErr error
-	// rawErr is the error of the change of the terminal to raw mode.
-	rawErr error
-	rows   int
+	keys         []string
+	readErr      error
+	rawErr       error
+	rows         int
 }
 
 type pickResult struct {
 	code           int
 	stdout, stderr string
-	// calls are the Dispatcher calls after the list of Active Runs.
-	calls    []string
-	terminal *keyTerminal
+	calls          []string
+	terminal       *keyTerminal
 }
 
 func (p picker) run(t *testing.T, args ...string) pickResult {

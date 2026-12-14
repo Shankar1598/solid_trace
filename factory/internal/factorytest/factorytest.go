@@ -646,8 +646,6 @@ func (p *Person) SetForgeToken() {
 	}
 }
 
-// SetClaudeToken sets the person's Personal Claude token, as Console does.
-// An empty token clears it.
 func (p *Person) SetClaudeToken(token string) {
 	p.env.t.Helper()
 	method, body := "PUT", any(dispatcherapi.SetPersonToken{Token: token})
@@ -659,9 +657,6 @@ func (p *Person) SetClaudeToken(token string) {
 	}
 }
 
-// SetSignIn turns the person's switch "Sign in my Dev environments" on or
-// off, as Console does: on makes the person's sign-in token at SolidTrace
-// and sends it to the Dispatcher. It gives the sign-in token.
 func (p *Person) SetSignIn(on bool) string {
 	p.env.t.Helper()
 	token := "st_sign_in_of_" + p.Answer.Sub

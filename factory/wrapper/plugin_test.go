@@ -12,8 +12,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakeharness"
 )
 
-// pluginCalls types a line that shows the claude plugin commands of the
-// starts so far, and the plugin's recorded version.
 func pluginCalls(t *testing.T, env *factorytest.Env, terminal, done string) string {
 	t.Helper()
 	screen := typeLine(t, env, terminal, `cat "$HOME/.claude/plugins/`+fakeharness.PluginCalls+`" `+
@@ -55,8 +53,6 @@ func TestADevEnvironmentInstallsTheImagesPluginOneTimeAndAgainForANewVersion(t *
 	}
 }
 
-// pluginNote is the shell's note of a plugin that the wrapper could not
-// install, with the error and the command that the note gives.
 func pluginNote(cause, step string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^SolidTrace: the wrapper could not install the solidtrace plugin for claude \(.*` + cause +
 		`.*\)\. To ` + step + ` it: claude plugin marketplace add \S+ && claude plugin ` + step +

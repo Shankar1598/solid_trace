@@ -165,7 +165,6 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// refusedSignIn is the Sign-in step when SolidTrace refused the sign-in.
 func refusedSignIn(creds credentials.Credentials, err error) step {
 	s := step{name: "Sign-in", text: err.Error(),
 		fix: "Run the 'solidtrace login' command from Console: Settings → Agent sessions → Capture setup."}

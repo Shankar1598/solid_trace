@@ -23,7 +23,6 @@ VECTOR_SHA256=f69d412daca83eb4bd7bf561c92202b2ddf29123a8766412866a3d3a9a11f2cf
 here="$(cd "$(dirname "$0")" && pwd)"
 phase="${1:-all}"
 run_user=agent
-# The wrapper's default (WRAPPER_PLUGIN_MARKETPLACE).
 plugin_marketplace=/opt/solidtrace/marketplace
 access_group="${FACTORY_ACCESS_GROUP-factory-access}"
 proxy_url="${FACTORY_PROXY_URL:-}"
@@ -252,9 +251,6 @@ data_disk() {
   done
 }
 
-# The SolidTrace marketplace and the solidtrace plugin of the same release as the wrapper
-# and the CLI. At each start of a dev environment, the wrapper installs the plugin from
-# this folder, with no network. A second run replaces the folder.
 factory_binaries() {
   put "$bin_dir/factory-wrapper" /usr/local/bin/factory-wrapper 755
   put "$bin_dir/solidtrace" /usr/local/bin/solidtrace 755

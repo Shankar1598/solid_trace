@@ -12,9 +12,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// devEnvironment gives the world the Dev environment token file of a dev
-// environment of ana@example.com, with a token of the Organization slug
-// that the fake server accepts.
 func (w *world) devEnvironment(slug string) {
 	w.t.Helper()
 	b, _ := json.Marshal(dispatcherapi.DevEnvironmentToken{URL: w.oauth.URL(), MCPURL: w.oauth.URL() + "/mcp",
@@ -78,7 +75,6 @@ func TestTheCaptureHookUploadsNothingInsideARun(t *testing.T) {
 	}
 }
 
-// statusLine is the line of the step name in the output of capture status.
 func statusLine(out, name string) string {
 	for _, line := range strings.Split(out, "\n") {
 		if line = strings.TrimSpace(line); strings.HasPrefix(line[min(len(line), len("✗ ")):], name) {

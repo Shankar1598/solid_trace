@@ -206,8 +206,6 @@ func addPlace(tx *sql.Tx, executionID string, details map[string]any) error {
 	return nil
 }
 
-// addPlaceAndCommands also adds the commands that reach the VM of an
-// interactive Execution, for the Run page and get_run.
 func (s *store) addPlaceAndCommands(tx *sql.Tx, executionID string, details map[string]any) error {
 	if err := addPlace(tx, executionID, details); err != nil {
 		return err

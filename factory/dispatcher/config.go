@@ -234,15 +234,10 @@ const DefaultTriggerWord = "/agent"
 
 func (c Config) triggerWord() string { return cmp.Or(c.TriggerWord, DefaultTriggerWord) }
 
-// DefaultVMSSH is the VM-ssh setting when the operator sets none: the
-// command prefix that reaches a VM, with {vm} and {zone} (empty off GCE).
-// The Dispatcher adds the command to run there (place.commands).
 const DefaultVMSSH = "ssh {vm}"
 
 func (c Config) vmSSH() string { return cmp.Or(c.VMSSH, DefaultVMSSH) }
 
-// envTakeOverAttach is the setting that DISPATCHER_VM_SSH replaced. A
-// Dispatcher that has it refuses to start, and gives the new value.
 const envTakeOverAttach = "DISPATCHER_TAKE_OVER_ATTACH"
 
 var takeOverAttachCommand = regexp.MustCompile(`\s+(-t\s+)?sudo -u \{run_user\} hc (attach \{terminal\}|connect)$`)

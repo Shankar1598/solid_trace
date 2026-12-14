@@ -204,10 +204,6 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 	return 0
 }
 
-// runFromDispatcher runs a command that the Dispatcher made, with
-// env.RunAttach, or prints it when runsAttachFrom refuses the Dispatcher.
-// ran tells if the command ran: then code is its exit code, else the exit
-// code of the CLI.
 func runFromDispatcher(env Env, client *dispatcherapi.Client, verb, name, doing, command string) (code int, ran bool) {
 	if !runsAttachFrom(client.URL, proxyOf(client.HTTP)) {
 		printPlainHTTP(env.Stdout, name, command)

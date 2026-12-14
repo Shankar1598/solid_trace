@@ -37,10 +37,7 @@ const (
 	// EnvClaudeTemplate is the image's template of .claude.json (default
 	// /etc/factory/claude.json): the take-over puts its keys in the run
 	// user's .claude.json, so that Claude Code shows no first-run dialog.
-	EnvClaudeTemplate = "WRAPPER_CLAUDE_TEMPLATE"
-	// EnvPluginMarketplace is the image's folder of the SolidTrace
-	// marketplace (default /opt/solidtrace/marketplace): a dev environment
-	// installs the solidtrace plugin from it.
+	EnvClaudeTemplate    = "WRAPPER_CLAUDE_TEMPLATE"
 	EnvPluginMarketplace = "WRAPPER_PLUGIN_MARKETPLACE"
 	EnvMachineRoot       = "WRAPPER_MACHINE_ROOT"
 	// EnvVector is the Vector program that sends the Run Logs of an
@@ -220,12 +217,8 @@ func (c config) factoryGitConfig() string { return filepath.Join(c.home, ".gitco
 
 func (c config) secrets() string { return filepath.Join(c.dir, "secrets") }
 
-// claudeToken is the file of the Personal Claude token of the person who
-// started a dev environment.
 func (c config) claudeToken() string { return filepath.Join(c.secrets(), "claude-token") }
 
-// tokenFile is the file of the Dev environment token of the person who
-// started a dev environment (dispatcherapi.DevEnvironmentToken, as JSON).
 func (c config) tokenFile() string { return filepath.Join(c.secrets(), "solidtrace-token") }
 
 func (c config) environmentSetupLog() string { return filepath.Join(c.dir, "environment-setup.log") }

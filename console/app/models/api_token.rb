@@ -16,8 +16,6 @@ class ApiToken < ApplicationRecord
   belongs_to :parent, class_name: "ApiToken", optional: true, inverse_of: :children
   has_many :children, class_name: "ApiToken", foreign_key: :parent_id, inverse_of: :parent, dependent: :delete_all
 
-  # Only issue_sign_in! sets it: only the switch "Sign in my Dev
-  # environments" makes a Dev environment sign-in token.
   attr_accessor :made_by_sign_in_switch
 
   validates :name, presence: true, length: { maximum: 100 }
@@ -33,8 +31,6 @@ class ApiToken < ApplicationRecord
                           agent_session_ids: agent_session_ids, project_id: project_id.presence, parent: parent))
   end
 
-  # The Dev environment sign-in token of user in organization. Only the
-  # switch "Sign in my Dev environments" calls it.
   def self.issue_sign_in!(user:, organization:)
     token = new(user: user, organization: organization, name: SIGN_IN_NAME, scopes: Oauth::Scopes::SIGN_IN)
     token.made_by_sign_in_switch = true
@@ -79,13 +75,10 @@ class ApiToken < ApplicationRecord
     scopes.is_a?(Array) && scopes.include?(Oauth::Scopes::TOKENS_CREATE)
   end
 
-  # The Dispatcher's own token.
   def dispatcher?
     makes_children? && !sign_in?
   end
 
-  # A person's Dev environment sign-in token: the Dispatcher makes a child
-  # of it for each Dev environment of the person.
   def sign_in?
     parent_id.nil? && scopes.is_a?(Array) && scopes.sort == Oauth::Scopes::SIGN_IN.sort
   end

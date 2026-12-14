@@ -9,9 +9,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// pluginsEvent records the plugins event of a task Run's Execution: the
-// Claude Code plugins of the repository's settings that its harness loads,
-// and the ones that failed, each with its reason.
 func (d *Dispatcher) pluginsEvent(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var ev dispatcherapi.PluginsEvent
 	if !decode(w, r, &ev, "the body must be a JSON object with loaded, failed and at") {

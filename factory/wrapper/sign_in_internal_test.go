@@ -60,7 +60,6 @@ func solidtraceServerOf(t *testing.T, h shellHome) (map[string]any, []any) {
 	return server, disabled
 }
 
-// wantServer is the solidtrace server that the wrapper writes, with mark.
 func wantServer(t *testing.T, h shellHome, mark string) map[string]any {
 	t.Helper()
 	program, err := ownProgram()
@@ -72,7 +71,6 @@ func wantServer(t *testing.T, h shellHome, mark string) map[string]any {
 		"headers":       map[string]any{solidtraceServerMark: mark}}
 }
 
-// mcpHeaders runs the headersHelper of the wrapper's solidtrace server.
 func mcpHeaders(t *testing.T, h shellHome) (int, string, string) {
 	t.Helper()
 	var stdout, stderr strings.Builder
@@ -223,7 +221,6 @@ func TestTheStartRemovesItsDisabledEntryAlsoWhereClaudeCodeMovedIt(t *testing.T)
 	h := newShellHome(t)
 	h.writeTokenFile(t, "st_child_ana")
 	h.start(t)
-	// Claude Code moves the list of the project entry to settings.local.json.
 	got := readClaudeJSON(t, h.config)
 	delete(projectOf(t, got, h.checkout), disabledKey)
 	b, _ := json.Marshal(got)
