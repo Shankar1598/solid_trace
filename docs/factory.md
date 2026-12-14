@@ -21,7 +21,7 @@ The release has these files, beside the images:
 
 | File | Use |
 |---|---|
-| `factory-bin-linux-amd64.tar.gz` | The wrapper (`factory-wrapper`) and the agent CLI (`solidtrace`), static, for the image recipe. |
+| `factory-bin-linux-amd64.tar.gz` | The wrapper (`factory-wrapper`) and the agent CLI (`solidtrace`), static, and the folder `marketplace` with the release's solidtrace plugin, for the image recipe. |
 | `factory-image-recipe.tar.gz` | The image recipe (`agent-vm.sh` and its `files/`). |
 | `factory-SHA256SUMS` | The SHA-256 of the two archives. Check them with `sha256sum -c`. |
 

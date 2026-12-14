@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Builds the two binaries of this repository that the agent VM image recipe installs:
-# the wrapper (factory-wrapper) and the agent CLI (solidtrace), for Linux on x86_64, with
-# no cgo, so that each is one static file. The recipe takes the directory with
-# FACTORY_BIN_DIR (README.md).
+# Builds what the agent VM image recipe installs from this repository: the wrapper
+# (factory-wrapper) and the agent CLI (solidtrace), for Linux on x86_64, with no cgo, so
+# that each is one static file, and the folder marketplace: the SolidTrace marketplace
+# file and the solidtrace plugin, at the paths that the marketplace file gives. The
+# recipe takes the directory with FACTORY_BIN_DIR (README.md).
 #
 #   factory/image/build <directory> [version]    (version: v0.19.0; default dev)
 set -euo pipefail
@@ -19,5 +20,10 @@ ldflags="-s -w -X github.com/solidtrace/cli/version.Version=$version"
   -o "$out/factory-wrapper" ./cmd/wrapper)
 (cd "$repo/cli" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ldflags" \
   -o "$out/solidtrace" ./cmd/solidtrace)
+rm -rf "$out/marketplace"
+mkdir -p "$out/marketplace/cli"
+cp -R "$repo/.claude-plugin" "$out/marketplace/"
+cp -R "$repo/cli/plugin" "$out/marketplace/cli/"
 echo "$out/factory-wrapper"
 echo "$out/solidtrace"
+echo "$out/marketplace"

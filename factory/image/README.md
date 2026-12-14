@@ -11,6 +11,7 @@
 | Vector, which the wrapper starts to send a Run's Logs | `/usr/local/bin/vector` | pinned in the recipe (`VECTOR_VERSION`, the version of the install's Vector), checked by its SHA-256 |
 | The wrapper | `/usr/local/bin/factory-wrapper` (the Nomad Runner's default command) | the version that `build` gives it (`factory-wrapper version`) |
 | The agent CLI | `/usr/local/bin/solidtrace` | the version that `build` gives it (`solidtrace --version`) |
+| The SolidTrace marketplace and the solidtrace plugin, owned by root. At each start of a dev environment, the wrapper installs the plugin from it, with no network | `/opt/solidtrace/marketplace` | the plugin of the checkout or the release that `build` copies, the release of the wrapper and the CLI |
 | Claude Code's first-run dialogs, accepted | `/etc/claude-code/managed-settings.json` and the template `/etc/factory/claude.json`, owned by root | |
 | The run user `agent`: not root, in the `docker` group, with no password | | |
 | The access group (default `factory-access`), with no member | | |
@@ -32,7 +33,7 @@ The image has no credential of any kind. A Run gets its tokens from the Dispatch
 ## Bake it
 
 ```sh
-factory/image/build /tmp/factory-bin v0.23.0      # the wrapper and the agent CLI, static, Linux x86_64
+factory/image/build /tmp/factory-bin v0.23.0      # the wrapper and the agent CLI, static, Linux x86_64, and the plugin
 # Copy factory/image and /tmp/factory-bin to the build VM, then, as root:
 FACTORY_PROXY_URL=http://10.100.0.3:3128 \
 FACTORY_DISPATCHER_HOST=10.100.0.3 \
@@ -45,13 +46,13 @@ FACTORY_ACCESS_GROUP=factory-access \
 |---|---|
 | `FACTORY_PROXY_URL` | Squid on the server VM, as `http://<host>:<port>`. Required. No user name or password. |
 | `FACTORY_DISPATCHER_HOST` | The host of the Dispatcher's private listener. Tools reach it direct, not through the proxy (Squid refuses its port). Required. |
-| `FACTORY_BIN_DIR` | The directory with `factory-wrapper` and `solidtrace`. Required. |
+| `FACTORY_BIN_DIR` | The directory with `factory-wrapper`, `solidtrace` and the folder `marketplace` (the marketplace file and the plugin). Required. |
 | `FACTORY_ACCESS_GROUP` | The POSIX group that OS Login gives to each person of your Google group. Default `factory-access`. |
 | `FACTORY_DOWNLOAD_CACHE` | A directory that keeps the downloads for the next run. |
 
 The run user is always `agent`, the wrapper's default (`WRAPPER_RUN_USER`, and `WRAPPER_HOME` `/home/agent`). Nothing gives another name to the wrapper, so the recipe refuses `FACTORY_RUN_USER` with another name, and a user `agent` with the user id 0.
 
-The recipe checks each setting before it changes anything, and refuses a name or a value that could change the sudoers rule or an environment file. A second run changes nothing. An argument `system` or `factory` runs only one part: `system` is all but the two binaries of this repository, and `factory` installs them.
+The recipe checks each setting before it changes anything, and refuses a name or a value that could change the sudoers rule or an environment file. A second run changes nothing. An argument `system` or `factory` runs only one part: `system` is all but the two binaries and the plugin of this repository, and `factory` installs them.
 
 `NO_PROXY` has `localhost`, `127.0.0.1`, the metadata server (`169.254.169.254`, `metadata.google.internal`) and the Dispatcher's host.
 

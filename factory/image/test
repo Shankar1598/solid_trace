@@ -210,7 +210,22 @@ assert "working" in state.get("enum", []) or "working" in state.get("description
 ' || want "hc get with status_ms, and a status whose states have working"
 }
 
+# The folder has the marketplace file and the plugin of this checkout, the release of the
+# wrapper and the CLI, and only root can change a file of it.
+plugin_folder_is_the_releases_and_roots() {
+  local sums='find . -type f | LC_ALL=C sort | xargs -d "\n" sha256sum; find . -type f -perm -u+x | LC_ALL=C sort'
+  local got want
+  got="$(as root sh -c "cd /opt/solidtrace/marketplace && $sums")" || want "/opt/solidtrace/marketplace"
+  want="$(cd "$work" && rm -rf release && mkdir -p release/cli && cp -R "$repo/.claude-plugin" release/ &&
+    cp -R "$repo/cli/plugin" release/cli/ && cd release && sh -c "$sums")"
+  [ "$got" = "$want" ] || want "the marketplace file and the plugin of the checkout: $(diff <(echo "$want") <(echo "$got") | head -n 8)"
+  [ -z "$(as root find /opt/solidtrace ! -user root -o ! -group root -o -perm /022)" ] ||
+    want "root:root and no write for others on each file in /opt/solidtrace"
+  as agent test -r /opt/solidtrace/marketplace/cli/plugin/.claude-plugin/plugin.json || want "the plugin readable by the run user"
+}
+
 check "each part is at its pinned version: Claude Code, hc, Vector, the wrapper and the agent CLI" each_part_is_at_its_pinned_version
+check "/opt/solidtrace/marketplace has the marketplace file and the plugin of the release, and root owns it" plugin_folder_is_the_releases_and_roots
 check "hc get gives the terminal's status that the wrapper reads: its state, and status_ms" hc_gives_the_terminal_status_that_the_wrapper_reads
 check "root owns each part, and the run user cannot change one" parts_are_roots_and_the_run_user_cannot_change_them
 

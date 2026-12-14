@@ -6,8 +6,8 @@
 #   FACTORY_PROXY_URL        Squid on the server VM, as http://<host>:<port> (required)
 #   FACTORY_DISPATCHER_HOST  the host of the Dispatcher's private listener, which tools
 #                            reach direct, not through the proxy (required)
-#   FACTORY_BIN_DIR          the directory with factory-wrapper and solidtrace (required
-#                            for the phases all and factory)
+#   FACTORY_BIN_DIR          the directory with factory-wrapper, solidtrace and the folder
+#                            marketplace (required for the phases all and factory)
 #   FACTORY_ACCESS_GROUP     the access group, which OS Login gives to each person of
 #                            the Google group (default factory-access)
 #   FACTORY_DOWNLOAD_CACHE   a directory that keeps the downloads for the next run
@@ -60,8 +60,9 @@ printf '%s' "$dispatcher_host" | grep -q -x -E '[A-Za-z0-9.-]+' && [ "$(printf '
   die "FACTORY_DISPATCHER_HOST '$dispatcher_host' is not a host name or an IP address"
 
 if [ "$phase" != system ]; then
-  [ -n "$bin_dir" ] && [ -f "$bin_dir/factory-wrapper" ] && [ -f "$bin_dir/solidtrace" ] ||
-    die "FACTORY_BIN_DIR '$bin_dir' has no factory-wrapper and solidtrace (factory/image/build makes them)"
+  [ -n "$bin_dir" ] && [ -f "$bin_dir/factory-wrapper" ] && [ -f "$bin_dir/solidtrace" ] &&
+    [ -f "$bin_dir/marketplace/.claude-plugin/marketplace.json" ] ||
+    die "FACTORY_BIN_DIR '$bin_dir' has no factory-wrapper, solidtrace and marketplace (factory/image/build makes them)"
 fi
 [ -f "$here/files/managed-settings.json" ] && [ -f "$here/files/claude.json" ] && [ -f "$here/files/factory-data-disk" ] ||
   die "no files/ beside the recipe ($here)"
@@ -249,9 +250,19 @@ data_disk() {
   done
 }
 
+# The SolidTrace marketplace and the solidtrace plugin of the same release as the wrapper
+# and the CLI. At each start of a dev environment, the wrapper installs the plugin from
+# this folder, with no network. A second run replaces the folder.
 factory_binaries() {
   put "$bin_dir/factory-wrapper" /usr/local/bin/factory-wrapper 755
   put "$bin_dir/solidtrace" /usr/local/bin/solidtrace 755
+  install -d -o root -g root -m 755 /opt/solidtrace
+  rm -rf /opt/solidtrace/marketplace.new
+  cp -R "$bin_dir/marketplace" /opt/solidtrace/marketplace.new
+  chown -R root:root /opt/solidtrace/marketplace.new
+  chmod -R u=rwX,go=rX /opt/solidtrace/marketplace.new
+  rm -rf /opt/solidtrace/marketplace
+  mv /opt/solidtrace/marketplace.new /opt/solidtrace/marketplace
 }
 
 if [ "$phase" != factory ]; then
