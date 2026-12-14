@@ -36,6 +36,10 @@ type Env struct {
 	// AgentSocket is the path of the agent's socket inside a Run (""
 	// outside one), for `report`.
 	AgentSocket string
+	// TokenFile is the sign-in file of a dev environment
+	// (dispatcherapi.EnvTokenFile; "": none). It takes the place of the
+	// sign-in of `login`.
+	TokenFile string
 	// ClaudeEffort is CLAUDE_EFFORT, which Claude Code sets in the
 	// environment of its Bash tool: the effort of the agent that runs the
 	// shell, for `review models`.
@@ -183,6 +187,11 @@ func captureCommand(ctx context.Context, args []string, env Env) int {
 	if len(args) > 0 && args[0] == "status" {
 		return captureStatus(ctx, args[1:], env)
 	}
+	// Only the harness of a Run has the agent's socket, and the wrapper
+	// uploads the Agent sessions of the Run.
+	if env.AgentSocket != "" {
+		return 0
+	}
 	if len(args) > 0 && args[0] == "--detach" {
 		return detachHook(ctx, env)
 	}
@@ -206,5 +215,5 @@ func (env Env) signinClient() *signin.Client {
 }
 
 func (env Env) Source() *signin.Source {
-	return &signin.Source{Store: env.store(), Client: env.signinClient()}
+	return &signin.Source{Store: env.store(), Client: env.signinClient(), TokenFile: env.TokenFile}
 }

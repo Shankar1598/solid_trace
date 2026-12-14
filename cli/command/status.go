@@ -81,7 +81,7 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	if creds.Organization != nil {
 		org = creds.Organization.Name
 	}
-	steps := []step{{state: done, name: "Sign-in", text: fmt.Sprintf("signed in to %s, in the Organization %s", creds.InstanceURL, org)}, plugin}
+	steps := []step{{state: done, name: "Sign-in"}, plugin}
 
 	client := &agentapi.Client{IngestURL: creds.IngestURL, HTTP: env.HTTP, Tokens: env.Source(), Version: env.Version,
 		Warnings: env.Stderr}
@@ -113,6 +113,11 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	if list.Organization.Name != "" {
 		org = list.Organization.Name
 	}
+	steps[0].text = "signed in to " + creds.InstanceURL
+	if creds.Person != "" {
+		steps[0].text += " as " + creds.Person
+	}
+	steps[0].text += ", in the Organization " + org
 	steps = append(steps, listStep)
 
 	sessions, sessionsErr := machineSessions(env)

@@ -2,11 +2,14 @@ package signin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/solidtrace/cli/credentials"
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 const ExpiryMargin = time.Minute
@@ -18,9 +21,16 @@ var refused = map[string]bool{"invalid_grant": true, "invalid_client": true, "un
 type Source struct {
 	Store  credentials.Store
 	Client *Client
+	// TokenFile is the sign-in file of a dev environment
+	// (dispatcherapi.EnvTokenFile). When it is set, the Source signs in
+	// with its fixed token and does not read the Store.
+	TokenFile string
 }
 
 func (s *Source) Credentials() (credentials.Credentials, error) {
+	if s.TokenFile != "" {
+		return readTokenFile(s.TokenFile)
+	}
 	c, err := s.Store.Load()
 	if err != nil {
 		return c, err
@@ -36,13 +46,18 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if s.live(c) {
+	if c.Fixed || s.live(c) {
 		return c.AccessToken, nil
 	}
 	return s.Refreshed(ctx, c.AccessToken)
 }
 
 func (s *Source) Refreshed(ctx context.Context, rejected string) (string, error) {
+	if s.TokenFile != "" {
+		return "", fmt.Errorf("SolidTrace refused the sign-in of this dev environment (%s): it ends with the dev "+
+			"environment, and when its starter turns off Sign in my Dev environments in Console: %w",
+			s.TokenFile, ErrSignInAgain)
+	}
 	unlock, err := s.Store.Lock(ctx)
 	if err != nil {
 		return "", err
@@ -80,6 +95,23 @@ func (s *Source) Refreshed(ctx context.Context, rejected string) (string, error)
 		return "", fmt.Errorf("keep the new tokens in %s: %v: %w", s.Store.Path(), err, ErrSignInAgain)
 	}
 	return c.AccessToken, nil
+}
+
+// readTokenFile reads the sign-in file of a dev environment.
+func readTokenFile(path string) (credentials.Credentials, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return credentials.Credentials{}, fmt.Errorf("read the sign-in of this dev environment (%s): %w",
+			dispatcherapi.EnvTokenFile, err)
+	}
+	var f dispatcherapi.SignIn
+	if err := json.Unmarshal(b, &f); err != nil || f.URL == "" || f.IngestURL == "" || f.Token == "" {
+		return credentials.Credentials{}, fmt.Errorf("the sign-in of this dev environment (%s) is not valid: %v",
+			path, err)
+	}
+	return credentials.Credentials{InstanceURL: f.URL, IngestURL: f.IngestURL, AccessToken: f.Token,
+		AccessTokenExpiresAt: f.ExpiresAt, Organization: &credentials.Organization{Name: f.Organization,
+			Slug: f.Organization}, Person: f.Person, Fixed: true}, nil
 }
 
 func noAnswer(err error) bool {
