@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -29,7 +29,7 @@ import (
 const RepoPluginsCommand = "repo-plugins"
 
 // repoPluginsWait is the limit of a fill, with the wait for the fill of
-// another Execution. Ticket 05 measured 9.3 s for four plugins.
+// another Execution. A fill of four plugins took 9.3 s.
 const repoPluginsWait = 2 * time.Minute
 
 // builtinSource is the source of a marketplace that Claude Code has with
@@ -87,18 +87,15 @@ type pluginDir struct {
 	Dir string `json:"dir"`
 }
 
-// repoPlugins is what RepoPluginsCommand prints.
-type repoPlugins struct {
+// repoPluginsOutput is what RepoPluginsCommand prints: the plugins that
+// the harness loads, and the ones that it does not load, with the reason.
+type repoPluginsOutput struct {
 	Plugins []pluginDir                   `json:"plugins"`
 	Failed  []dispatcherapi.PluginFailure `json:"failed"`
 }
 
-func (r *repoPlugins) fail(id string, err error) {
-	r.Failed = append(r.Failed, dispatcherapi.PluginFailure{Plugin: id, Reason: err.Error()})
-}
-
-func (r *repoPlugins) failed(id string) bool {
-	return slices.ContainsFunc(r.Failed, func(f dispatcherapi.PluginFailure) bool { return f.Plugin == id })
+func (o *repoPluginsOutput) fail(id string, err error) {
+	o.Failed = append(o.Failed, dispatcherapi.PluginFailure{Plugin: id, Reason: err.Error()})
 }
 
 // pluginRecord is the file plugins.json of a cache entry: the folder of
@@ -130,15 +127,32 @@ func RepoPlugins(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), repoPluginsWait)
 	defer cancel()
-	if err := json.NewEncoder(stdout).Encode(findRepoPlugins(ctx, args[0], args[1], args[2], args[3])); err != nil {
+	if err := json.NewEncoder(stdout).Encode(pluginsOfCheckout(ctx, args[0], args[1], args[2], args[3])); err != nil {
 		fmt.Fprintln(stderr, "wrapper repo-plugins:", err)
 		return 1
 	}
 	return 0
 }
 
-func findRepoPlugins(ctx context.Context, claude, dir, cache, image string) repoPlugins {
-	var r repoPlugins
+func pluginsOfCheckout(ctx context.Context, claude, dir, cache, image string) repoPluginsOutput {
+	var out repoPluginsOutput
+	ids, declared, err := readRepoSettings(dir)
+	if err != nil {
+		out.fail(dispatcherapi.AllPlugins, err)
+		return out
+	}
+	plan := planPlugins(ids, declared, dir, image, &out)
+	if len(plan.ids) > 0 {
+		collectCached(ctx, claude, dir, cache, plan, &out)
+	}
+	slices.SortFunc(out.Plugins, func(a, b pluginDir) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
+
+// readRepoSettings gives the ids of the plugins that DIR's
+// .claude/settings.json enables, sorted, and the source of each
+// marketplace that it declares. With no settings file, it gives none.
+func readRepoSettings(dir string) ([]string, map[string]marketplaceSource, error) {
 	var settings struct {
 		EnabledPlugins         map[string]any `json:"enabledPlugins"`
 		ExtraKnownMarketplaces map[string]struct {
@@ -147,14 +161,13 @@ func findRepoPlugins(ctx context.Context, claude, dir, cache, image string) repo
 	}
 	b, err := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return r
+		return nil, nil, nil
 	}
 	if err == nil {
 		err = json.Unmarshal(b, &settings)
 	}
 	if err != nil {
-		r.fail("", fmt.Errorf("read .claude/settings.json: %w", err))
-		return r
+		return nil, nil, fmt.Errorf("read .claude/settings.json: %w", err)
 	}
 	var ids []string
 	for id, on := range settings.EnabledPlugins {
@@ -163,150 +176,185 @@ func findRepoPlugins(ctx context.Context, claude, dir, cache, image string) repo
 		}
 	}
 	slices.Sort(ids)
+	declared := map[string]marketplaceSource{}
+	for name, m := range settings.ExtraKnownMarketplaces {
+		declared[name] = m.Source
+	}
+	return ids, declared, nil
+}
 
-	sources := map[string]marketplaceSource{}
-	adds := map[string]string{}
-	var pending []string
+// cachePlan is the plugins that the plugin cache gives, and their
+// marketplaces.
+type cachePlan struct {
+	ids []string
+	// sources has the source of each marketplace, with the path of a
+	// directory or file source made absolute. It is the key of the cache
+	// entry.
+	sources map[string]marketplaceSource
+	// adds has the argument of claude plugin marketplace add of each
+	// marketplace: "" for a builtin marketplace.
+	adds map[string]string
+}
+
+// planPlugins puts the image's solidtrace plugin in out, and each id that
+// it cannot give in out's failures. It gives the plan of the other ids.
+func planPlugins(ids []string, declared map[string]marketplaceSource, dir, image string,
+	out *repoPluginsOutput) cachePlan {
+	plan := cachePlan{sources: map[string]marketplaceSource{}, adds: map[string]string{}}
 	for _, id := range ids {
 		name, marketplace, ok := strings.Cut(id, "@")
 		if !ok || name == "" || marketplace == "" || strings.HasPrefix(id, "-") {
-			r.fail(id, errors.New("it is not a plugin id of the form name@marketplace"))
+			out.fail(id, errors.New("it is not a plugin id of the form name@marketplace"))
 			continue
 		}
 		if id == pluginID {
 			folder := filepath.Join(image, filepath.Dir(filepath.Dir(PluginManifest)))
 			if _, err := os.Stat(folder); err != nil {
-				r.fail(id, fmt.Errorf("the image has no solidtrace plugin: %w", err))
+				out.fail(id, fmt.Errorf("the image has no solidtrace plugin: %w", err))
 			} else {
-				r.Plugins = append(r.Plugins, pluginDir{ID: id, Dir: folder})
+				out.Plugins = append(out.Plugins, pluginDir{ID: id, Dir: folder})
 			}
 			continue
 		}
-		source, ok := settings.ExtraKnownMarketplaces[marketplace]
-		s := source.Source
+		source, ok := declared[marketplace]
 		if !ok {
-			s, ok = implicitMarketplaces[marketplace]
+			source, ok = implicitMarketplaces[marketplace]
 		}
 		if !ok {
-			r.fail(id, fmt.Errorf("the marketplace %s is not in extraKnownMarketplaces", marketplace))
+			out.fail(id, fmt.Errorf("the marketplace %s is not in extraKnownMarketplaces", marketplace))
 			continue
 		}
-		arg, err := s.addArg(dir)
+		arg, err := source.addArg(dir)
 		if err != nil {
-			r.fail(id, err)
+			out.fail(id, err)
 			continue
 		}
-		if s.Source == "directory" || s.Source == "file" {
-			s.Path = arg
+		if source.Source == "directory" || source.Source == "file" {
+			source.Path = arg
 		}
-		sources[marketplace], adds[marketplace] = s, arg
-		pending = append(pending, id)
+		plan.sources[marketplace], plan.adds[marketplace] = source, arg
+		plan.ids = append(plan.ids, id)
 	}
-	if len(pending) == 0 {
-		return r
-	}
+	return plan
+}
+
+// collectCached puts the folder of each plugin of the plan in out, from
+// the cache entry of the plan's marketplaces. When a plugin is not in the
+// entry, it fills the entry first.
+func collectCached(ctx context.Context, claude, dir, cache string, plan cachePlan, out *repoPluginsOutput) {
 	// The key changes with a marketplace's source, not with its commits.
-	key, _ := json.Marshal(sources)
+	key, _ := json.Marshal(plan.sources)
 	sum := sha256.Sum256(key)
 	entry := filepath.Join(cache, "claude-plugins", hex.EncodeToString(sum[:8]))
 	record := readPluginRecord(entry)
-	if slices.ContainsFunc(pending, func(id string) bool { return !exists(record.Plugins[id]) }) {
-		record = fillPluginCache(ctx, claude, dir, entry, pending, adds, &r)
+	var installErrs map[string]error
+	var fillErr error
+	if slices.ContainsFunc(plan.ids, func(id string) bool { return !exists(record.Plugins[id]) }) {
+		record, installErrs, fillErr = fillPluginCache(ctx, claude, dir, entry, plan)
 	}
-	for _, id := range pending {
-		if r.failed(id) {
-			continue
-		}
-		switch folder := record.Plugins[id]; {
+	for _, id := range plan.ids {
+		folder := record.Plugins[id]
+		switch {
+		case exists(folder):
+			out.Plugins = append(out.Plugins, pluginDir{ID: id, Dir: folder})
+		case installErrs[id] != nil:
+			out.fail(id, installErrs[id])
+		case fillErr != nil:
+			out.fail(id, fillErr)
 		case folder == "":
-			r.fail(id, errors.New("claude plugin install recorded no folder for it"))
-		case !exists(folder):
-			r.fail(id, fmt.Errorf("its folder %s is not there", folder))
+			out.fail(id, errors.New("claude plugin install recorded no folder for it"))
 		default:
-			r.Plugins = append(r.Plugins, pluginDir{ID: id, Dir: folder})
+			out.fail(id, fmt.Errorf("its folder %s is not there", folder))
 		}
 	}
-	slices.SortFunc(r.Plugins, func(a, b pluginDir) int { return strings.Compare(a.ID, b.ID) })
-	return r
 }
 
-// fillPluginCache installs each plugin of ids that the entry does not
-// have into the entry's configuration, with the lock of the entry, so
-// that one Execution fills it and the others wait. It records the folder
-// of each plugin that the configuration has, and gives that record.
-func fillPluginCache(ctx context.Context, claude, dir, entry string, ids []string, adds map[string]string,
-	r *repoPlugins) pluginRecord {
+// fillPluginCache installs each plugin of the plan that the entry does not
+// have into the entry's configuration, with the lock of the entry, so that
+// one Execution fills it and the others wait. It records the folder of
+// each plugin that the configuration has, and gives that record, the error
+// of each plugin that did not install, and an error of the whole fill.
+func fillPluginCache(ctx context.Context, claude, dir, entry string, plan cachePlan) (pluginRecord,
+	map[string]error, error) {
 	unlock, err := lockEntry(ctx, entry)
 	if err != nil {
-		record := readPluginRecord(entry)
-		for _, id := range ids {
-			if !exists(record.Plugins[id]) {
-				r.fail(id, err)
-			}
-		}
-		return record
+		return readPluginRecord(entry), nil, err
 	}
 	defer unlock()
 	record := readPluginRecord(entry)
 	config := filepath.Join(entry, "config")
-	run := func(args ...string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, claude, args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "CLAUDE_CONFIG_DIR="+config)
-		cmd.WaitDelay = time.Second
-		var stdout, out bytes.Buffer
-		cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, &out), &out
-		if err := cmd.Run(); err != nil {
-			return nil, fmt.Errorf("claude %s: %v: %s", strings.Join(args, " "), cmp.Or(ctx.Err(), err),
-				lastLines(out.String(), 3))
-		}
-		return stdout.Bytes(), nil
-	}
-	added := map[string]error{}
-	for _, id := range ids {
+	addErrs := map[string]error{}
+	installErrs := map[string]error{}
+	for _, id := range plan.ids {
 		if exists(record.Plugins[id]) {
 			continue
 		}
 		_, marketplace, _ := strings.Cut(id, "@")
-		err, done := added[marketplace]
-		if !done && adds[marketplace] != "" {
-			_, err = run("plugin", "marketplace", "add", adds[marketplace])
-			added[marketplace] = err
+		addErr, added := addErrs[marketplace]
+		if !added && plan.adds[marketplace] != "" {
+			_, addErr = runClaude(ctx, claude, dir, config, "plugin", "marketplace", "add", plan.adds[marketplace])
+			addErrs[marketplace] = addErr
 		}
-		if err == nil {
-			_, err = run("plugin", "install", id)
-		}
-		if err != nil {
-			r.fail(id, err)
+		if addErr != nil {
+			installErrs[id] = addErr
+		} else if _, err := runClaude(ctx, claude, dir, config, "plugin", "install", id); err != nil {
+			installErrs[id] = err
 		}
 	}
-	out, err := run("plugin", "list", "--json")
+	installed, err := listInstalled(ctx, claude, dir, config)
+	if err != nil {
+		return record, installErrs, err
+	}
+	maps.Copy(record.Plugins, installed)
+	b, _ := json.Marshal(record)
+	if err := writeFileAtomic(filepath.Join(entry, "plugins.json"), b); err != nil {
+		fmt.Fprintln(os.Stderr, "wrapper repo-plugins: record the plugin cache:", err)
+	}
+	return record, installErrs, nil
+}
+
+// runClaude runs claude in dir with the configuration config, and gives
+// its stdout.
+func runClaude(ctx context.Context, claude, dir, config string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, claude, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CLAUDE_CONFIG_DIR="+config)
+	cmd.WaitDelay = time.Second
+	var stdout, out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, &out), &out
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("claude %s: %v: %s", strings.Join(args, " "), cmp.Or(ctx.Err(), err),
+			lastLines(out.String(), 3))
+	}
+	return stdout.Bytes(), nil
+}
+
+// listInstalled gives the folder of each plugin of the configuration.
+func listInstalled(ctx context.Context, claude, dir, config string) (map[string]string, error) {
+	out, err := runClaude(ctx, claude, dir, config, "plugin", "list", "--json")
+	if err != nil {
+		return nil, err
+	}
+	return parsePluginList(out)
+}
+
+// parsePluginList reads the output of claude plugin list --json. A plugin
+// of a directory marketplace loads from that folder (readFromFolder), so a
+// marketplace in the repository gives the Run's own files.
+func parsePluginList(b []byte) (map[string]string, error) {
 	var listed []struct {
 		ID             string `json:"id"`
 		InstallPath    string `json:"installPath"`
 		ReadFromFolder string `json:"readFromFolder"`
 	}
-	if err == nil {
-		err = json.Unmarshal(out, &listed)
+	if err := json.Unmarshal(b, &listed); err != nil {
+		return nil, fmt.Errorf("read claude plugin list --json: %w", err)
 	}
-	if err != nil {
-		for _, id := range ids {
-			if !exists(record.Plugins[id]) && !r.failed(id) {
-				r.fail(id, err)
-			}
-		}
-		return record
-	}
+	folders := map[string]string{}
 	for _, p := range listed {
-		// A plugin of a directory marketplace loads from that folder, so
-		// a marketplace in the repository gives the Run's own files.
-		record.Plugins[p.ID] = cmp.Or(p.ReadFromFolder, p.InstallPath)
+		folders[p.ID] = cmp.Or(p.ReadFromFolder, p.InstallPath)
 	}
-	b, _ := json.Marshal(record)
-	if err := writeFileAtomic(filepath.Join(entry, "plugins.json"), b); err != nil {
-		fmt.Fprintln(os.Stderr, "wrapper repo-plugins: record the plugin cache:", err)
-	}
-	return record
+	return folders, nil
 }
 
 // lockEntry makes the entry and takes its lock. The kernel frees the lock
@@ -319,22 +367,14 @@ func lockEntry(ctx context.Context, entry string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return func() { f.Close() }, nil
+	if err := lockWithin(ctx, f); err != nil {
+		f.Close()
+		if errors.Is(err, errLockHeld) {
+			return nil, errors.New("another Execution fills the plugin cache, and it did not end in time")
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			f.Close()
-			return nil, fmt.Errorf("lock the plugin cache: %w", err)
-		}
-		select {
-		case <-ctx.Done():
-			f.Close()
-			return nil, fmt.Errorf("another Execution fills the plugin cache, and it did not end in %s", repoPluginsWait)
-		case <-time.After(100 * time.Millisecond):
-		}
+		return nil, fmt.Errorf("lock the plugin cache: %w", err)
 	}
+	return func() { f.Close() }, nil
 }
 
 func writeFileAtomic(path string, b []byte) error {
@@ -376,13 +416,13 @@ func (e *execution) loadRepoPlugins(ctx context.Context, environ []string) {
 		err = e.runAsRunUserTo(ctx, environ, []string{EnvAccountToken + "=" + e.task.AccountToken}, &out, program,
 			RepoPluginsCommand, e.cfg.harness, e.workDir, e.cfg.cache, e.cfg.pluginMarketplace)
 	}
-	var found repoPlugins
+	var found repoPluginsOutput
 	if err == nil {
 		err = json.Unmarshal(out.Bytes(), &found)
 	}
 	if err != nil {
-		found = repoPlugins{}
-		found.fail("", fmt.Errorf("find the repository's plugins: %w", err))
+		found = repoPluginsOutput{}
+		found.fail(dispatcherapi.AllPlugins, fmt.Errorf("find the repository's plugins: %w", err))
 	}
 	ev := dispatcherapi.PluginsEvent{Loaded: []string{}, Failed: found.Failed}
 	for _, p := range found.Plugins {

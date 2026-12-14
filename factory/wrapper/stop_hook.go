@@ -2,6 +2,7 @@ package wrapper
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,17 +47,23 @@ type runState struct {
 
 const lockWait = 2 * time.Second
 
-func lockWithin(f *os.File, wait time.Duration) error {
-	deadline := time.Now().Add(wait)
+// errLockHeld is the error of lockWithin when another process holds the
+// lock until the end of its ctx.
+var errLockHeld = errors.New("another process holds the lock")
+
+// lockWithin takes the lock of f. While another process holds it, it
+// tries again until ctx ends.
+func lockWithin(ctx context.Context, f *os.File) error {
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if !errors.Is(err, syscall.EWOULDBLOCK) {
 			return err
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("another process holds the lock after %s", wait)
+		select {
+		case <-ctx.Done():
+			return errLockHeld
+		case <-time.After(10 * time.Millisecond):
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -72,7 +79,9 @@ func changeRunState(path string, create bool, change func(*runState)) error {
 	defer f.Close()
 	// The lock goes with the close. The file is never replaced (a rename
 	// would make a second inode, with a lock of its own).
-	if err := lockWithin(f, lockWait); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), lockWait)
+	defer cancel()
+	if err := lockWithin(ctx, f); err != nil {
 		return fmt.Errorf("lock %s: %w", path, err)
 	}
 	b, err := io.ReadAll(f)

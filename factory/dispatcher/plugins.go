@@ -23,7 +23,7 @@ func (d *Dispatcher) pluginsEvent(w http.ResponseWriter, r *http.Request, e stor
 		failed := make([]string, len(ev.Failed))
 		for i, f := range ev.Failed {
 			failed[i] = f.Reason
-			if f.Plugin != "" {
+			if f.Plugin != dispatcherapi.AllPlugins {
 				failed[i] = f.Plugin + ": " + f.Reason
 			}
 		}

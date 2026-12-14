@@ -780,12 +780,16 @@ type PluginsEvent struct {
 	At     time.Time       `json:"at"`
 }
 
-// PluginFailure is a plugin that a task Run does not load. Plugin is ""
-// when the wrapper could not read which plugins the settings enable.
+// PluginFailure is a plugin that a task Run does not load, with the
+// reason.
 type PluginFailure struct {
 	Plugin string `json:"plugin"`
 	Reason string `json:"reason"`
 }
+
+// AllPlugins is the Plugin of a PluginFailure when the wrapper could not
+// find which plugins the settings enable: no plugin of the settings loads.
+const AllPlugins = ""
 
 // Limits are the time limits of an Execution, in seconds. At a limit, the
 // wrapper interrupts the agent and ends the Execution with the reason
