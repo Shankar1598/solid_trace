@@ -458,6 +458,14 @@ var migrations = []string{
 	// The Dispatcher makes the commands that reach a VM when it reads an
 	// Execution, from its VM-ssh setting.
 	`ALTER TABLE executions DROP COLUMN attach;`,
+
+	`CREATE TABLE person_claude_tokens (
+		organization_id TEXT NOT NULL,
+		person_id TEXT NOT NULL,
+		token BLOB NOT NULL,
+		set_at INTEGER NOT NULL,
+		PRIMARY KEY (organization_id, person_id)
+	);`,
 }
 
 type store struct {

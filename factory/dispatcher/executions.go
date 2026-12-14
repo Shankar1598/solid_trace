@@ -129,7 +129,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "open the Execution's forge token", err)
 		return
 	}
-	var accountToken string
+	var accountToken, claude string
 	if e.kind != dispatcherapi.RunEnvironment {
 		accountToken, err = d.store.accountToken(e.account)
 		if errors.Is(err, errNotFound) {
@@ -155,6 +155,13 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			d.serverError(w, "open the account's token", err)
 			return
 		}
+	} else {
+		own, err := d.store.starterToken(claudeToken, e.runID)
+		if err != nil && !errors.Is(err, errNotFound) {
+			d.serverError(w, "open the Personal Claude token of the person who started the dev environment", err)
+			return
+		}
+		claude = own.token
 	}
 	file, err := d.store.factoryFile(e.id)
 	if err != nil {
@@ -269,6 +276,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		ForgeToken:        access.token,
 		Committer:         access.committer,
 		AccountToken:      accountToken,
+		ClaudeToken:       claude,
 		SessionID:         run.sessionID,
 		Resume:            run.resume,
 		IngestURL:         d.config.ingestURL(),
@@ -307,7 +315,7 @@ func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, e
 		}
 	}
 	if e.kind == dispatcherapi.RunEnvironment {
-		own, err := d.store.starterForgeToken(e.runID)
+		own, err := d.store.starterToken(forgeToken, e.runID)
 		if errors.Is(err, errNotFound) {
 			return forgeAccess{}, errStarterHasNoForgeToken
 		}

@@ -203,7 +203,7 @@ func TestWithNoVMSSHSettingTheTaskCallAndTheTakeOverUseTheDefault(t *testing.T) 
 		t.Errorf("the take-over's attach command from its task call is %q", got)
 	}
 
-	if err := d.store.setPersonForgeToken("7", "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now); err != nil {
+	if err := d.store.setPersonToken(forgeToken, "7", "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now); err != nil {
 		t.Fatal(err)
 	}
 	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)

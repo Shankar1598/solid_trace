@@ -461,6 +461,10 @@ type Task struct {
 	// Execution got (from 'claude setup-token'). Only the harness gets it,
 	// as CLAUDE_CODE_OAUTH_TOKEN.
 	AccountToken string `json:"account_token"`
+	// ClaudeToken is the Personal Claude token of the person who started a
+	// dev environment ("": the person has none). The person's shells get it
+	// as CLAUDE_CODE_OAUTH_TOKEN. A task Run never gets it.
+	ClaudeToken string `json:"claude_token,omitempty"`
 	// SessionID is the Agent session id: --session-id for the first
 	// Execution, --resume when Resume is true.
 	SessionID string `json:"session_id"`
@@ -1300,24 +1304,30 @@ type Committer struct {
 }
 
 // PersonForgeTokenPath is the person's own forge token, under Path: GET
-// reads its state, PUT sets it (SetPersonForgeToken), and DELETE clears
-// it. The person is the one of the request's token, so a person can set,
-// read and clear only their own. Only Console's own factory token can set
-// and clear it (403 for another token): a token must not set another
-// token. Each answer is a PersonForgeToken, never the token.
+// reads its state, PUT sets it (SetPersonToken), and DELETE clears it.
+// The person is the one of the request's token, so a person can set, read
+// and clear only their own. Only Console's own factory token can set and
+// clear it (403 for another token): a token must not set another token.
+// Each answer is a PersonToken, never the token. The token is a Bitbucket
+// API token of the person's Atlassian account. The commits of the person's
+// dev environments have the name and the email that SolidTrace gives for
+// the person at each start.
 const PersonForgeTokenPath = "/me/forge-token"
 
-// SetPersonForgeToken is the body of a set of the person's own forge
-// token: a Bitbucket API token of the person's Atlassian account. The
-// commits of the person's dev environments have the name and the email
-// that SolidTrace gives for the person at each start.
-type SetPersonForgeToken struct {
+// PersonClaudeTokenPath is the person's own Claude token, under Path, with
+// the same methods and rules as PersonForgeTokenPath. The token is the
+// output of 'claude setup-token' on the person's computer. The shells of
+// the person's dev environments get it as CLAUDE_CODE_OAUTH_TOKEN.
+const PersonClaudeTokenPath = "/me/claude-token"
+
+// SetPersonToken is the body of a set of a person's own token.
+type SetPersonToken struct {
 	Token string `json:"token"`
 }
 
-// PersonForgeToken is the state of the person's own forge token. SetAt is
-// when the person set it (nil: no token).
-type PersonForgeToken struct {
+// PersonToken is the state of a person's own token. SetAt is when the
+// person set it (nil: no token).
+type PersonToken struct {
 	SetAt *time.Time `json:"set_at"`
 }
 

@@ -99,7 +99,7 @@ func newEnvironmentWorld(t *testing.T, configure ...func(*Config)) *environmentW
 		w.now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.setPersonForgeToken("7", ana.id, "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: ana.name},
+	if err := s.setPersonToken(forgeToken, "7", ana.id, "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: ana.name},
 		w.now()); err != nil {
 		t.Fatal(err)
 	}

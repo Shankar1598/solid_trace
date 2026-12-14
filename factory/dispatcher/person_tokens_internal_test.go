@@ -35,10 +35,10 @@ func TestAPersonsForgeTokenIsSealedAndOpensOnlyForThatPerson(t *testing.T) {
 	s := testStore(t, path)
 	now := time.Now().UTC()
 	ana := dispatcherapi.Committer{Name: "Ana Lima", Email: "ana@example.com"}
-	if err := s.setPersonForgeToken("7", "1", "ATATT-ana-secret", ana, now); err != nil {
+	if err := s.setPersonToken(forgeToken, "7", "1", "ATATT-ana-secret", ana, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.setPersonForgeToken("7", "2", "ATATT-ben-secret", dispatcherapi.Committer{Name: "Ben", Email: "ben@example.com"}, now); err != nil {
+	if err := s.setPersonToken(forgeToken, "7", "2", "ATATT-ben-secret", dispatcherapi.Committer{Name: "Ben", Email: "ben@example.com"}, now); err != nil {
 		t.Fatal(err)
 	}
 	var sealed []byte
@@ -52,7 +52,7 @@ func TestAPersonsForgeTokenIsSealedAndOpensOnlyForThatPerson(t *testing.T) {
 	s.close()
 
 	s = testStore(t, path)
-	got, err := s.starterForgeToken("r1")
+	got, err := s.starterToken(forgeToken, "r1")
 	if err != nil || got.token != "ATATT-ana-secret" || got.committer != ana {
 		t.Errorf("the token of the Run's person after a restart: %q %+v %v, want Ana's", got.token, got.committer, err)
 	}
@@ -62,13 +62,13 @@ func TestAPersonsForgeTokenIsSealedAndOpensOnlyForThatPerson(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE person_forge_tokens SET token = ? WHERE person_id = '2'`, sealed); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.starterForgeToken("r1"); err == nil || got.token != "" {
+	if got, err := s.starterToken(forgeToken, "r1"); err == nil || got.token != "" {
 		t.Errorf("Ana's sealed token opened in Ben's row: %q", got.token)
 	}
 	if _, err := s.db.Exec(`UPDATE runs SET started_by_kind = 'schedule', started_by_id = '1' WHERE id = 'r1'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.starterForgeToken("r1"); err != errNotFound {
+	if _, err := s.starterToken(forgeToken, "r1"); err != errNotFound {
 		t.Errorf("a scheduled Run's person token: %v, want not found", err)
 	}
 }
@@ -93,9 +93,8 @@ func taskOf(t *testing.T, d *Dispatcher, run, id string, at time.Time) (*httptes
 	return rec, task
 }
 
-func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
-	w := newAdminWorld(t)
-	d, now := w.d, w.clock()
+func saveBitbucketProject(t *testing.T, d *Dispatcher, now time.Time) {
+	t.Helper()
 	dana := person{id: "9", email: "dana@example.com"}
 	if _, err := d.store.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: "connection-secret"}, dana, now); err != nil {
 		t.Fatal(err)
@@ -108,8 +107,62 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 		Repository: "bitbucket.org/example/shop", Connection: "bitbucket"}, connectionID, nil, dana, now); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestOnlyTheStartersDevEnvironmentsGetThePersonsClaudeToken(t *testing.T) {
+	w := newAdminWorld(t)
+	d, now := w.d, w.clock()
+	saveBitbucketProject(t, d, now)
+	for _, id := range []string{"1", "2"} {
+		if err := d.store.setPersonToken(forgeToken, "7", id, "ATATT-"+id, dispatcherapi.Committer{Name: id, Email: id}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.store.setPersonToken(claudeToken, "7", "1", "sk-ant-oat01-ana-secret", dispatcherapi.Committer{}, now); err != nil {
+		t.Fatal(err)
+	}
+	var sealed []byte
+	if err := d.store.db.QueryRow(`SELECT token FROM person_claude_tokens WHERE person_id = '1'`).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sealed, []byte("ana-secret")) {
+		t.Fatal("the database holds the Claude token in plain text")
+	}
+	insertStartedRun(t, d.store, "envana", dispatcherapi.RunEnvironment, now)
+	insertStartedRun(t, d.store, "taskana", dispatcherapi.RunTask, now)
+	insertStartedRun(t, d.store, "envben", dispatcherapi.RunEnvironment, now)
+	if _, err := d.store.db.Exec(`UPDATE runs SET started_by_id = '2' WHERE id = 'envben'`); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec, task := taskOf(t, d, "envana", "e-env-ana", now); rec.Code != http.StatusOK || task.ClaudeToken != "sk-ant-oat01-ana-secret" {
+		t.Errorf("Ana's dev environment: %d, has her Claude token: %v", rec.Code, task.ClaudeToken == "sk-ant-oat01-ana-secret")
+	}
+	if rec, _ := taskOf(t, d, "taskana", "e-task-ana", now); rec.Code != http.StatusOK ||
+		bytes.Contains(rec.Body.Bytes(), []byte("ana-secret")) || bytes.Contains(rec.Body.Bytes(), []byte("claude_token")) {
+		t.Errorf("Ana's task Run: %d, its task has a Claude token", rec.Code)
+	}
+	if rec, _ := taskOf(t, d, "envben", "e-env-ben", now); rec.Code != http.StatusOK ||
+		bytes.Contains(rec.Body.Bytes(), []byte("ana-secret")) {
+		t.Errorf("Ben's dev environment: %d, its task has Ana's Claude token", rec.Code)
+	}
+
+	if err := d.store.clearPersonToken(claudeToken, "7", "1"); err != nil {
+		t.Fatal(err)
+	}
+	insertStartedRun(t, d.store, "envana2", dispatcherapi.RunEnvironment, now)
+	if rec, task := taskOf(t, d, "envana2", "e-env-ana2", now); rec.Code != http.StatusOK || task.ClaudeToken != "" {
+		t.Errorf("Ana's dev environment after her clear: %d, has a Claude token: %v", rec.Code, task.ClaudeToken != "")
+	}
+}
+
+func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
+	w := newAdminWorld(t)
+	d, now := w.d, w.clock()
+	dana := person{id: "9", email: "dana@example.com"}
+	saveBitbucketProject(t, d, now)
 	ana := dispatcherapi.Committer{Name: "Ana Lima", Email: "ana@example.com"}
-	if err := d.store.setPersonForgeToken("7", "1", "ATATT-ana-secret", ana, now); err != nil {
+	if err := d.store.setPersonToken(forgeToken, "7", "1", "ATATT-ana-secret", ana, now); err != nil {
 		t.Fatal(err)
 	}
 	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
@@ -139,7 +192,7 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 			rec.Code, task.ForgeUsername, task.Committer, task.ForgeToken == "ATATT-bot-secret")
 	}
 
-	if err := d.store.clearPersonForgeToken("7", "1"); err != nil {
+	if err := d.store.clearPersonToken(forgeToken, "7", "1"); err != nil {
 		t.Fatal(err)
 	}
 	insertStartedRun(t, d.store, "env2", dispatcherapi.RunEnvironment, now)

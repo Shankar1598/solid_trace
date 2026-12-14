@@ -640,7 +640,7 @@ func (p *Person) SetForgeToken() {
 	p.env.t.Helper()
 	p.env.Forge.AddPersonToken(p.ForgeToken(), p.Answer.Username)
 	a := p.ConsoleAPI("PUT", dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath,
-		dispatcherapi.SetPersonForgeToken{Token: p.ForgeToken()})
+		dispatcherapi.SetPersonToken{Token: p.ForgeToken()})
 	if a.Status != http.StatusOK {
 		p.env.t.Fatalf("set the Bitbucket token of %s: %d %s", p.Answer.Username, a.Status, a.Body)
 	}

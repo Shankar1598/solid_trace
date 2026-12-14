@@ -356,7 +356,7 @@ func TestADevEnvironmentGetsNoLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.store.setPersonForgeToken("7", ana.id, "ATATT-ana", dispatcherapi.Committer{Name: "Ana",
+	if err := d.store.setPersonToken(forgeToken, "7", ana.id, "ATATT-ana", dispatcherapi.Committer{Name: "Ana",
 		Email: ana.name}, w.clock()); err != nil {
 		t.Fatal(err)
 	}
