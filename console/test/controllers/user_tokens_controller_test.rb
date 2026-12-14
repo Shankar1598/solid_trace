@@ -116,6 +116,19 @@ class UserTokensControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  test "a Dispatcher that does not answer the first token's call gets no call for the second token" do
+    stub_request(:get, TOKEN_URL).to_timeout
+    stub_request(:get, CLAUDE_TOKEN_URL).to_return(answer(body: { set_at: "2026-12-14T10:00:00Z" }))
+
+    get "/acme/settings/user", headers: inertia
+
+    props = response.parsed_body["props"]
+    assert_match "did not answer in time", props.dig("forge_token", "error")
+    assert_equal props.dig("forge_token", "error"), props.dig("claude_token", "error")
+    assert_equal "/acme/settings/user/claude_token", props.dig("claude_token", "path")
+    assert_not_requested :get, CLAUDE_TOKEN_URL
+  end
+
   test "a clear goes to the Dispatcher as the user: another person's token is out of reach" do
     other = create(:user)
     create(:organization_user, organization: @organization, user: other, role: :admin)
