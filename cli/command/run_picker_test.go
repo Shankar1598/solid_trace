@@ -68,6 +68,7 @@ type pickResult struct {
 	code           int
 	stdout, stderr string
 	calls          []string
+	bodies         []string
 	terminal       *keyTerminal
 }
 
@@ -93,8 +94,12 @@ func (p picker) run(t *testing.T, args ...string) pickResult {
 			json.NewEncoder(w).Encode(dispatcherapi.Runs{Runs: listed})
 			return
 		}
+		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		result.calls = append(result.calls, r.Method+" "+path)
+		if len(body) > 0 {
+			result.bodies = append(result.bodies, strings.TrimSpace(string(body)))
+		}
 		mu.Unlock()
 		id, _, _ := strings.Cut(strings.TrimPrefix(path, "/runs/"), "/")
 		i := slices.IndexFunc(p.active, func(r dispatcherapi.Run) bool { return r.ID == id })
@@ -416,6 +421,79 @@ func TestAttachOffersARunThatIsQueuedForATerminal(t *testing.T) {
 	}
 }
 
+func withPROutcome(r dispatcherapi.Run, outcome string) dispatcherapi.Run {
+	r.PROutcome = outcome
+	return r
+}
+
+var runsOfEachState = []dispatcherapi.Run{
+	activeRun("r1", dispatcherapi.StateRunning, "Fix the cart"),
+	activeRun("r2", dispatcherapi.StateQueued, "Fix the tax"),
+	activeRun("r3", dispatcherapi.StateWaitingOnPerson, "Fix the search"),
+	activeRun("r4", dispatcherapi.StateWaitingOnAccountLimit, "Fix the docs"),
+	activeRun("r5", dispatcherapi.StateTakenOver, "Fix the login"),
+	activeRun("r6", dispatcherapi.StateDone, "Fix the menu"),
+	withPROutcome(activeRun("r7", dispatcherapi.StateDone, "Fix the footer"), dispatcherapi.PRMerged),
+	devEnvironment("e1"),
+}
+
+func TestTakeOverSwitchAccountAndInterruptListTheRunsThatTheyCanUse(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"take-over"}, "solidtrace take-over: give one RUN_ID. Your Runs that you can take over:\n" +
+			"runs[3]{id,state,project,title}:\n  r1,running,shop,Fix the cart\n" +
+			"  r3,waiting_on_person,shop,Fix the search\n  r6,done,shop,Fix the menu\n"},
+		{[]string{"switch-account"}, "solidtrace switch-account: give one RUN_ID. Your Runs that wait on an " +
+			"account limit:\nruns[1]{id,state,project,title}:\n  r4,waiting_on_account_limit,shop,Fix the docs\n"},
+		{[]string{"interrupt"}, "solidtrace interrupt: give a RUN_ID, and a message if you have one. Your " +
+			"running Runs:\nruns[1]{id,state,project,title}:\n  r1,running,shop,Fix the cart\n"},
+	} {
+		got := picker{active: runsOfEachState}.run(t, c.args...)
+
+		if got.code != 2 || len(got.calls) != 0 || !strings.HasPrefix(got.stderr, c.want) {
+			t.Errorf("%v: exit %d, calls %q, stderr:\n%s\nwant 2, no call and the start:\n%s", c.args, got.code,
+				got.calls, got.stderr, c.want)
+		}
+	}
+}
+
+func TestTakeOverAndInterruptAlwaysAskAndSwitchAccountUsesItsOneRun(t *testing.T) {
+	got := picker{active: runsOfEachState, keys: []string{keyDown, keyDown, keyEnter}}.run(t, "take-over",
+		"--no-attach")
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r6/take-over"}) ||
+		!strings.HasPrefix(got.terminal.screen.String(), "Select a Run that you can take over") {
+		t.Errorf("take-over: exit %d, calls %q, stderr %q; want the take-over of r6", got.code, got.calls, got.stderr)
+	}
+
+	got = picker{active: runsOfEachState, keys: []string{keyEnter}}.run(t, "interrupt")
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r1/interrupt"}) ||
+		!strings.HasPrefix(got.terminal.screen.String(), "Select a running Run") ||
+		!slices.Equal(got.bodies, []string{`{}`}) {
+		t.Errorf("interrupt: exit %d, calls %q, bodies %q, stderr %q; want the interrupt of r1 with no message",
+			got.code, got.calls, got.bodies, got.stderr)
+	}
+
+	got = picker{active: runsOfEachState, keys: []string{}}.run(t, "switch-account")
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r4/switch-account"}) ||
+		got.terminal.screen.Len() != 0 ||
+		!strings.HasPrefix(got.stdout, "Your one Run that waits on an account limit: r4 (waiting_on_account_limit, ") {
+		t.Errorf("switch-account: exit %d, calls %q, stdout %q, stderr %q; want the switch of r4 with no picker",
+			got.code, got.calls, got.stdout, got.stderr)
+	}
+}
+
+func TestInterruptWithARunIDSendsItsMessage(t *testing.T) {
+	got := picker{active: runsOfEachState, keys: []string{}}.run(t, "interrupt", "r1", "Stop", "the", "push")
+
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r1/interrupt"}) ||
+		!slices.Equal(got.bodies, []string{`{"text":"Stop the push"}`}) || got.terminal.screen.Len() != 0 {
+		t.Errorf("exit %d, calls %q, bodies %q, stderr %q; want the interrupt of r1 with its message", got.code,
+			got.calls, got.bodies, got.stderr)
+	}
+}
+
 func TestAnErrorOfTheListOfActiveRunsExitsWith1(t *testing.T) {
 	got := picker{activeStatus: http.StatusInternalServerError, keys: []string{}}.run(t, "attach")
 
@@ -457,7 +535,8 @@ func TestAReadErrorInThePickerErasesItAndExitsWith1(t *testing.T) {
 }
 
 func TestACommandWithThePickerRefusesTwoRunIDs(t *testing.T) {
-	for _, args := range [][]string{{"stop"}, {"env", "shell"}, {"env", "herdr"}, {"attach"}} {
+	for _, args := range [][]string{{"stop"}, {"env", "shell"}, {"env", "herdr"}, {"attach"}, {"take-over"},
+		{"switch-account"}} {
 		got := picker{active: personsRuns, keys: []string{}}.run(t, append(args, "r1", "r3")...)
 
 		want := "solidtrace " + strings.Join(args, " ") + ": give one RUN_ID\n"
@@ -477,6 +556,9 @@ func TestACommandWithThePickerRefusesAnEmptyRunID(t *testing.T) {
 		{[]string{"attach", " "}, "solidtrace attach: give one RUN_ID"},
 		{[]string{"env", "shell", ""}, "solidtrace env shell: give one RUN_ID"},
 		{[]string{"hand-back", "", "Continue"}, "solidtrace hand-back: give a RUN_ID, and a message if you have one"},
+		{[]string{"take-over", ""}, "solidtrace take-over: give one RUN_ID"},
+		{[]string{"switch-account", ""}, "solidtrace switch-account: give one RUN_ID"},
+		{[]string{"interrupt", " ", "Stop"}, "solidtrace interrupt: give a RUN_ID, and a message if you have one"},
 	} {
 		got := picker{active: personsRuns, keys: []string{}}.run(t, c.args...)
 

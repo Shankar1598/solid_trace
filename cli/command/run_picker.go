@@ -36,6 +36,20 @@ var (
 	stopPick = runPick{verb: "stop", usage: "give one RUN_ID", noun: "Run that you can stop",
 		nouns: "Runs that you can stop", usable: func(r dispatcherapi.Run) bool { return !runEnded(r.State) },
 		alwaysAsks: true}
+	takeOverPick = runPick{verb: "take-over", usage: "give one RUN_ID", noun: "Run that you can take over",
+		nouns: "Runs that you can take over", usable: func(r dispatcherapi.Run) bool {
+			return !isEnvironment(r) && (r.State == dispatcherapi.StateRunning ||
+				(r.State == dispatcherapi.StateWaitingOnPerson || runEnded(r.State)) && r.PROutcome == "")
+		}, alwaysAsks: true}
+	switchAccountPick = runPick{verb: "switch-account", usage: "give one RUN_ID",
+		noun: "Run that waits on an account limit", nouns: "Runs that wait on an account limit",
+		usable: func(r dispatcherapi.Run) bool {
+			return !isEnvironment(r) && r.State == dispatcherapi.StateWaitingOnAccountLimit
+		}}
+	interruptPick = runPick{verb: "interrupt", usage: "give a RUN_ID, and a message if you have one",
+		noun: "running Run", nouns: "running Runs", usable: func(r dispatcherapi.Run) bool {
+			return !isEnvironment(r) && r.State == dispatcherapi.StateRunning
+		}, alwaysAsks: true}
 	handBackPick = runPick{verb: "hand-back", usage: "give a RUN_ID, and a message if you have one",
 		noun: "taken-over Run", nouns: "taken-over Runs", usable: func(r dispatcherapi.Run) bool {
 			return !isEnvironment(r) && r.State == dispatcherapi.StateTakenOver
