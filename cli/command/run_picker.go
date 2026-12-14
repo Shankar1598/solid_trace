@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -150,11 +151,13 @@ const (
 	keyCancel
 )
 
-// keysOf reads the keys in the bytes of one read of a terminal in raw
-// mode. An Esc that does not start a control sequence (Esc [ or Esc O) is
-// the Esc key: a terminal sends an arrow key's escape sequence in one
-// write.
-func keysOf(b []byte) []pickerKey {
+// keysOf reads the keys in b, the bytes that a terminal in raw mode sent.
+// It gives back the start of a control sequence (Esc [ or Esc O) that b
+// cuts, for the next read to complete. An Esc that does not start a
+// control sequence is the Esc key. A lone Esc at the end of a full read is
+// also given back: the terminal sent more bytes than the read took, and
+// the next byte can complete an arrow key.
+func keysOf(b []byte, full bool) ([]pickerKey, []byte) {
 	var keys []pickerKey
 	for i := 0; i < len(b); i++ {
 		switch b[i] {
@@ -163,28 +166,32 @@ func keysOf(b []byte) []pickerKey {
 		case '\r', '\n':
 			keys = append(keys, keyEnter)
 		case 0x1b:
+			if i+1 == len(b) && full {
+				return keys, b[i:]
+			}
 			if i+1 == len(b) || b[i+1] != '[' && b[i+1] != 'O' {
 				keys = append(keys, keyCancel)
 				continue
 			}
-			i++
 			// The parameter and intermediate bytes of a control sequence,
 			// then its final byte.
-			for i+1 < len(b) && b[i+1] >= 0x20 && b[i+1] < 0x40 {
-				i++
+			end := i + 2
+			for end < len(b) && b[end] >= 0x20 && b[end] < 0x40 {
+				end++
 			}
-			if i+1 < len(b) {
-				i++
-				switch b[i] {
-				case 'A':
-					keys = append(keys, keyUp)
-				case 'B':
-					keys = append(keys, keyDown)
-				}
+			if end == len(b) {
+				return keys, b[i:]
 			}
+			switch b[end] {
+			case 'A':
+				keys = append(keys, keyUp)
+			case 'B':
+				keys = append(keys, keyDown)
+			}
+			i = end
 		}
 	}
-	return keys
+	return keys, nil
 }
 
 func selectLine(term io.ReadWriter, title string, lines []string, size TerminalSize) (int, bool, error) {
@@ -206,9 +213,12 @@ func selectLine(term io.ReadWriter, title string, lines []string, size TerminalS
 	draw()
 	erase := func() { fmt.Fprintf(term, "\x1b[%dA\r\x1b[J", shown+1) }
 	buf := make([]byte, 64)
+	var cut []byte
 	for {
 		n, err := term.Read(buf)
-		for _, k := range keysOf(buf[:n]) {
+		keys, rest := keysOf(append(cut, buf[:n]...), n == len(buf))
+		cut = slices.Clone(rest)
+		for _, k := range keys {
 			switch k {
 			case keyUp:
 				cursor = max(cursor-1, 0)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -274,6 +275,27 @@ func TestStopShowsThePickerAlsoForOneRun(t *testing.T) {
 	got = picker{active: personsRuns[:2], keys: []string{keyEsc}}.run(t, "stop")
 	if got.code != 1 || len(got.calls) != 0 {
 		t.Errorf("Esc: exit %d, calls %q; want 1 and no stop", got.code, got.calls)
+	}
+}
+
+func TestAnArrowKeyThatTwoReadsCutStaysOneKey(t *testing.T) {
+	var runs []dispatcherapi.Run
+	for i := range 30 {
+		runs = append(runs, activeRun(fmt.Sprintf("r%02d", i), dispatcherapi.StateRunning, "Fix the cart"))
+	}
+	for _, c := range []struct {
+		keys []string
+		want string
+	}{
+		// A read takes 64 bytes: 21 Down keys and the Esc of the 22nd.
+		{[]string{strings.Repeat(keyDown, 21) + "\x1b", "[B" + keyEnter}, "POST /runs/r22/stop"},
+		{[]string{keyDown, "\x1b[", "B", keyEnter}, "POST /runs/r02/stop"},
+	} {
+		got := picker{active: runs, keys: c.keys}.run(t, "stop")
+
+		if got.code != 0 || !slices.Equal(got.calls, []string{c.want}) {
+			t.Errorf("%q: exit %d, calls %q, stderr %q; want %s", c.keys, got.code, got.calls, got.stderr, c.want)
+		}
 	}
 }
 
