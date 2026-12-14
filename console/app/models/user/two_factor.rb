@@ -14,7 +14,6 @@ module User::TwoFactor
     encrypts :authenticator_secret
     has_many :recovery_codes, dependent: :delete_all
 
-    # The users for whom two_factor? is true, in one query.
     scope :with_two_factor, -> { where.not(authenticator_confirmed_at: nil).or(where(id: Passkey.select(:user_id))) }
   end
 

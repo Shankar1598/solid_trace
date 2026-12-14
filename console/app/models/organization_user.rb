@@ -18,11 +18,7 @@ class OrganizationUser < ApplicationRecord
   validates :role, presence: true
   validate :organization_must_have_at_least_one_admin
 
-  # The members whom DevEnvironmentSignInDefaultJob turns the sign-in on for:
-  # members of an Organization with a Dispatcher who have no sign-in token
-  # there, did not turn it off, signed in at least once (not only invited)
-  # and can use a token there (two-factor, when the Organization requires it).
-  scope :without_dev_environment_sign_in, lambda {
+  scope :due_dev_environment_sign_in, lambda {
     kept.where(dev_environment_sign_in_off_at: nil)
       .joins(:organization).where.not(organizations: { dispatcher_url: [ nil, "" ] })
       .joins(:user).where(users: { invited: false })

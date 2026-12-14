@@ -165,10 +165,9 @@ sudoers() {
 # home do not apply to a Run.
 # - The managed settings, which the run user cannot change: no bypass-mode warning, and
 #   no auto-updater, so that the pinned version stays.
-# - The template of the run user's .claude.json, with the onboarding done and the dark
-#   theme. For each Execution the wrapper copies it to $CLAUDE_CONFIG_DIR/.claude.json
-#   and adds projects["<checkout>"].hasTrustDialogAccepted for its checkout: Claude
-#   Code trusts a checkout only at its exact path.
+# - The template of the run user's .claude.json. For each Execution the wrapper copies
+#   it to $CLAUDE_CONFIG_DIR/.claude.json and adds projects["<checkout>"].hasTrustDialogAccepted
+#   for its checkout: Claude Code trusts a checkout only at its exact path.
 dialogs() {
   install -d -o root -g root -m 755 /etc/claude-code /etc/factory
   put "$here/files/managed-settings.json" /etc/claude-code/managed-settings.json 644

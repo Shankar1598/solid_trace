@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# Turns on "Sign in my Dev environments" for each member of an Organization
-# with a Dispatcher who has no sign-in token and did not turn it off. Each
-# member can start Runs, also Dev environments, which start from the CLI at
-# the Dispatcher, so Console does not see the start. When no member is
-# missing, a run is one query and no Dispatcher call.
 class DevEnvironmentSignInDefaultJob < ApplicationJob
   queue_as :default
 
@@ -12,13 +7,12 @@ class DevEnvironmentSignInDefaultJob < ApplicationJob
 
   def perform
     skipped = Set.new
-    OrganizationUser.without_dev_environment_sign_in.includes(:user, :organization).find_each do |membership|
+    OrganizationUser.due_dev_environment_sign_in.includes(:user, :organization).find_each do |membership|
       next if skipped.include?(membership.organization_id)
 
       DevEnvironmentSignIn.new(user: membership.user, organization: membership.organization).turn_on_by_default
     rescue Dispatcher::Refused => e
-      # A 4xx refuses only this member; a 5xx is a fault of the Dispatcher.
-      e.status < 500 ? member_failed(membership, e) : skip(skipped, membership, e)
+      e.server_fault? ? skip(skipped, membership, e) : member_failed(membership, e)
     rescue Dispatcher::Unavailable => e
       skip(skipped, membership, e)
     rescue StandardError => e

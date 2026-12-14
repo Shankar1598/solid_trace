@@ -153,10 +153,10 @@ class DevEnvironmentSignInDefaultJobTest < ActiveSupport::TestCase
 
   test "an Off after the query keeps the off choice, and makes no token" do
     user = member_of(@acme)
-    queried = OrganizationUser.where(id: OrganizationUser.without_dev_environment_sign_in.ids)
+    queried = OrganizationUser.where(id: OrganizationUser.due_dev_environment_sign_in.ids)
     @acme.organization_users.find_by!(user: user).update!(dev_environment_sign_in_off_at: 1.minute.ago)
 
-    OrganizationUser.stub(:without_dev_environment_sign_in, queried) { DevEnvironmentSignInDefaultJob.perform_now }
+    OrganizationUser.stub(:due_dev_environment_sign_in, queried) { DevEnvironmentSignInDefaultJob.perform_now }
 
     assert_empty ApiToken.all
     assert_not_nil @acme.organization_users.find_by!(user: user).dev_environment_sign_in_off_at

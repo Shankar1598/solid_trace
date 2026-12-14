@@ -22,7 +22,7 @@ class ApiTokensController < ApplicationController
 
   def destroy
     token = current_user.api_tokens.find(params[:id])
-    return revoke_sign_in(token) if token.sign_in?
+    return turn_off_sign_in(token) if token.sign_in?
 
     token.destroy!
     redirect_back_or_to tokens_page, notice: "API token revoked"
@@ -30,9 +30,7 @@ class ApiTokensController < ApplicationController
 
   private
 
-  # Revoking the sign-in token turns "Sign in my Dev environments" off, so
-  # DevEnvironmentSignInDefaultJob does not make a new one.
-  def revoke_sign_in(token)
+  def turn_off_sign_in(token)
     DevEnvironmentSignIn.new(user: current_user, organization: token.organization).turn_off
     redirect_back_or_to tokens_page, notice: SIGN_IN_OFF
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e
