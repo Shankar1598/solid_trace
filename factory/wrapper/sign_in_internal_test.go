@@ -257,3 +257,53 @@ func TestTheStartKeepsTheDisabledEntryOfThePersonInTheLocalSettings(t *testing.T
 		t.Errorf("settings.local.json after a start with no token is %v, want the person's entry", got)
 	}
 }
+
+func prepareShellsWithABashrcThatIsADirectory(t *testing.T, h shellHome) (int, string) {
+	t.Helper()
+	os.Remove(filepath.Join(h.home, ".bashrc"))
+	if err := os.Mkdir(filepath.Join(h.home, ".bashrc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	template := filepath.Join(t.TempDir(), "claude.json")
+	if err := os.WriteFile(template, []byte(`{"hasCompletedOnboarding": true, "projects": {}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	code := PrepareShells([]string{h.home, h.e.shellFile(), template, h.config, h.e.cfg.tokenFile(), h.checkout,
+		h.workDir}, &stderr)
+	return code, stderr.String()
+}
+
+func TestAShellIncludeThatFailsStillSetsTheSolidTraceMCPServer(t *testing.T) {
+	h := newShellHome(t)
+	h.writeTokenFile(t, "st_child_ana")
+
+	code, stderr := prepareShellsWithABashrcThatIsADirectory(t, h)
+
+	if code != 1 || !strings.Contains(stderr, ".bashrc") {
+		t.Errorf("prepare-shells: exit %d: %s; want exit 1 that names .bashrc", code, stderr)
+	}
+	if server, _ := solidtraceServerOf(t, h); server == nil {
+		t.Error("the token file is there, but .claude.json has no solidtrace MCP server")
+	}
+}
+
+func TestAShellIncludeThatFailsStillRemovesTheServerOfASwitchThatIsOff(t *testing.T) {
+	h := newShellHome(t)
+	h.writeTokenFile(t, "st_child_ana")
+	h.start(t)
+	if server, _ := solidtraceServerOf(t, h); server == nil {
+		t.Fatal("the first start set no solidtrace server")
+	}
+	if err := os.Remove(h.e.cfg.tokenFile()); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, stderr := prepareShellsWithABashrcThatIsADirectory(t, h); code != 1 {
+		t.Errorf("prepare-shells: exit %d: %s; want exit 1", code, stderr)
+	}
+
+	if server, _ := solidtraceServerOf(t, h); server != nil {
+		t.Errorf("the token file is gone, but .claude.json keeps the solidtrace MCP server: %v", server)
+	}
+}

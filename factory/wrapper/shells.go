@@ -52,16 +52,14 @@ func PrepareShells(args []string, stderr io.Writer) int {
 	}
 	home, file, template, config, tokenFile, checkout, dirs := args[0], args[1], args[2], args[3], args[4], args[5],
 		args[6:]
-	program, err := ownProgram()
-	if err == nil {
-		err = errors.Join(replaceFile(filepath.Join(home, shellFileName), []byte(file), 0o644),
-			addShellInclude(filepath.Join(home, ".bashrc")), addShellInclude(loginFile(home)),
-			prepareClaudeJSON(config, template, true, append([]string{checkout}, dirs...)...))
+	err := errors.Join(replaceFile(filepath.Join(home, shellFileName), []byte(file), 0o644),
+		addShellInclude(filepath.Join(home, ".bashrc")), addShellInclude(loginFile(home)),
+		prepareClaudeJSON(config, template, true, append([]string{checkout}, dirs...)...))
+	program, mcpErr := ownProgram()
+	if mcpErr == nil {
+		mcpErr = setSolidTraceMCP(config, program, tokenFile, checkout)
 	}
-	if err == nil {
-		err = setSolidTraceMCP(config, program, tokenFile, checkout)
-	}
-	if err != nil {
+	if err = errors.Join(err, mcpErr); err != nil {
 		fmt.Fprintln(stderr, "wrapper prepare-shells:", err)
 		return 1
 	}
