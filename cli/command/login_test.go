@@ -38,6 +38,8 @@ type world struct {
 	tmp           string
 	updates       []string
 	updateErr     error
+	tokenFile     string
+	agentSocket   string
 }
 
 type syncBuffer struct {
@@ -120,6 +122,8 @@ func (w *world) env() command.Env {
 		Version:           w.version,
 		ClaudeProjectsDir: w.projectsDir(),
 		ClaudeSessionID:   w.claudeSession,
+		TokenFile:         w.tokenFile,
+		AgentSocket:       w.agentSocket,
 		Dir:               w.cwd,
 		StartClaude: func(dir string, args []string) error {
 			w.started = append(w.started, append([]string{dir}, args...))

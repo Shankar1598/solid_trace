@@ -2,11 +2,14 @@ package signin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/solidtrace/cli/credentials"
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 const ExpiryMargin = time.Minute
@@ -16,19 +19,23 @@ const RepeatWithin = 40 * time.Second
 var refused = map[string]bool{"invalid_grant": true, "invalid_client": true, "unauthorized_client": true}
 
 type Source struct {
-	Store  credentials.Store
-	Client *Client
+	Store     credentials.Store
+	Client    *Client
+	TokenFile string
 }
 
 func (s *Source) Credentials() (credentials.Credentials, error) {
 	c, err := s.Store.Load()
+	if err == nil && c.SignedIn() {
+		return c, nil
+	}
+	if s.TokenFile != "" && (err == nil || errors.Is(err, credentials.ErrNotSignedIn)) {
+		return readTokenFile(s.TokenFile)
+	}
 	if err != nil {
 		return c, err
 	}
-	if !c.SignedIn() {
-		return c, fmt.Errorf("not signed in to %s: %w", c.InstanceURL, ErrSignInAgain)
-	}
-	return c, nil
+	return c, fmt.Errorf("not signed in to %s: %w", c.InstanceURL, ErrSignInAgain)
 }
 
 func (s *Source) Token(ctx context.Context) (string, error) {
@@ -36,7 +43,7 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if s.live(c) {
+	if c.Fixed || s.live(c) {
 		return c.AccessToken, nil
 	}
 	return s.Refreshed(ctx, c.AccessToken)
@@ -52,6 +59,11 @@ func (s *Source) Refreshed(ctx context.Context, rejected string) (string, error)
 	c, err := s.Credentials()
 	if err != nil {
 		return "", err
+	}
+	if c.Fixed {
+		return "", fmt.Errorf("SolidTrace refused the Dev environment token of this dev environment (%s): it ends "+
+			"with the dev environment, and when its starter turns off Sign in my Dev environments in Console: %w",
+			s.TokenFile, ErrSignInAgain)
 	}
 	if c.AccessToken != rejected && s.live(c) {
 		return c.AccessToken, nil
@@ -80,6 +92,22 @@ func (s *Source) Refreshed(ctx context.Context, rejected string) (string, error)
 		return "", fmt.Errorf("keep the new tokens in %s: %v: %w", s.Store.Path(), err, ErrSignInAgain)
 	}
 	return c.AccessToken, nil
+}
+
+func readTokenFile(path string) (credentials.Credentials, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return credentials.Credentials{}, fmt.Errorf("read the Dev environment token (%s): %w",
+			dispatcherapi.EnvTokenFile, err)
+	}
+	var f dispatcherapi.DevEnvironmentToken
+	if err := json.Unmarshal(b, &f); err != nil || f.URL == "" || f.IngestURL == "" || f.Token == "" {
+		return credentials.Credentials{}, fmt.Errorf("the Dev environment token file %s (%s) has no token, Console "+
+			"URL and ingest URL: %v", path, dispatcherapi.EnvTokenFile, err)
+	}
+	return credentials.Credentials{InstanceURL: f.URL, IngestURL: f.IngestURL, AccessToken: f.Token,
+		AccessTokenExpiresAt: f.ExpiresAt, Organization: &credentials.Organization{Name: f.Organization,
+			Slug: f.Organization}, Person: f.Person, Fixed: true}, nil
 }
 
 func noAnswer(err error) bool {

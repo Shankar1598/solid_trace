@@ -24,6 +24,8 @@ var sessionScopes = []string{"sessions:write", "sessions:read"}
 
 var mcpScopes = []string{"mcp:read"}
 
+var devEnvironmentTokenScopes = []string{"sessions:write", "mcp"}
+
 // sessionIDPattern is an Agent session id as Claude Code makes it: a UUID
 // in lower case.
 var sessionIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -31,11 +33,24 @@ var sessionIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-
 var (
 	errOtherRun        = errors.New("the Agent session belongs to another Run")
 	errTooManySessions = fmt.Errorf("a Run can have at most %d Agent sessions", maxRunSessions)
+	// errNoAnswer marks a child token call that a short outage of SolidTrace
+	// explains: no answer, or a 5xx answer.
+	errNoAnswer = errors.New("SolidTrace did not answer")
+)
+
+// A Dev environment token that SolidTrace did not give gets more tries,
+// only within signInRetryWithin of the first try: a SolidTrace that hangs
+// (10 s for each try) gets one try, so the wrapper's task call (30 s)
+// does not end first.
+const (
+	signInTries       = 3
+	signInRetryWithin = 5 * time.Second
 )
 
 type childTokens struct {
 	url, token string
 	http       *http.Client
+	ofStarter  bool
 }
 
 type child struct {
@@ -58,10 +73,13 @@ func (c *childTokens) make(ctx context.Context, want child) (id, secret string, 
 	body, _ := json.Marshal(request)
 	resp, err := c.send(ctx, http.MethodPost, c.url+"/api/child_tokens", body)
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("%w: %v", errNoAnswer, err)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode/100 == 5 {
+		return "", "", fmt.Errorf("%w: it answered %d: %s", errNoAnswer, resp.StatusCode, bytes.TrimSpace(b))
+	}
 	if resp.StatusCode != http.StatusCreated {
 		return "", "", fmt.Errorf("SolidTrace answered %d: %s", resp.StatusCode, bytes.TrimSpace(b))
 	}
@@ -128,7 +146,7 @@ func (d *Dispatcher) sessionToken(ctx context.Context, e storedExecution, starte
 	if err != nil {
 		return dispatcherapi.SessionToken{}, err
 	}
-	secret, err := d.executionToken(ctx, e, child{name: "Execution " + e.id + " of Run " + e.runID,
+	secret, err := d.executionToken(ctx, e, d.children, child{name: "Execution " + e.id + " of Run " + e.runID,
 		scopes: sessionScopes, expires: expires, sessionIDs: ids})
 	if err != nil {
 		return dispatcherapi.SessionToken{}, fmt.Errorf("make the Execution's token: %w", err)
@@ -144,12 +162,53 @@ func (d *Dispatcher) mcpToken(ctx context.Context, e storedExecution, started ti
 	if err != nil {
 		return nil, err
 	}
-	secret, err := d.executionToken(ctx, e, child{name: "MCP of Execution " + e.id + " of Run " + e.runID,
+	secret, err := d.executionToken(ctx, e, d.children, child{name: "MCP of Execution " + e.id + " of Run " + e.runID,
 		scopes: mcpScopes, expires: expires, projectID: e.projectID})
 	if err != nil {
 		return nil, fmt.Errorf("make the Run's MCP token: %w", err)
 	}
 	return &dispatcherapi.MCPToken{Token: secret, ExpiresAt: expires, URL: d.config.SolidTraceURL + "/mcp"}, nil
+}
+
+func (d *Dispatcher) devEnvironmentToken(ctx context.Context, e storedExecution, run startedRun) (*dispatcherapi.DevEnvironmentToken, error) {
+	parent, err := d.starterChildren(e.runID)
+	if errors.Is(err, errNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	expires := run.startedAt.Add(run.limits.Total() - run.limits.Used() + tokenMargin).UTC().Truncate(time.Second)
+	want := child{name: "Dev environment " + e.runID, scopes: devEnvironmentTokenScopes, expires: expires}
+	first := time.Now()
+	secret, err := d.executionToken(ctx, e, parent, want)
+	for try, wait := 2, time.Second; errors.Is(err, errNoAnswer) && try <= signInTries &&
+		time.Since(first)+wait <= signInRetryWithin; try, wait = try+1, 2*wait {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("make the Dev environment token: %w", err)
+		case <-time.After(wait):
+		}
+		secret, err = d.executionToken(ctx, e, parent, want)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("make the Dev environment token: %w", err)
+	}
+	person, organization, err := d.store.runStarter(e.runID)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherapi.DevEnvironmentToken{URL: d.config.SolidTraceURL, MCPURL: d.config.SolidTraceURL + "/mcp",
+		IngestURL: d.config.ingestURL(), Token: secret, ExpiresAt: expires, Person: person,
+		Organization: organization}, nil
+}
+
+func (d *Dispatcher) starterChildren(runID string) (*childTokens, error) {
+	token, err := d.store.starterToken(signInToken, runID)
+	if err != nil {
+		return nil, err
+	}
+	return &childTokens{url: d.children.url, token: token, http: d.children.http, ofStarter: true}, nil
 }
 
 func (d *Dispatcher) executionExpiry(e storedExecution, started time.Time) (time.Time, error) {
@@ -160,13 +219,13 @@ func (d *Dispatcher) executionExpiry(e storedExecution, started time.Time) (time
 	return started.Add(limit + tokenMargin).UTC().Truncate(time.Second), nil
 }
 
-func (d *Dispatcher) executionToken(ctx context.Context, e storedExecution, want child) (string, error) {
-	id, secret, err := d.children.make(context.WithoutCancel(ctx), want)
+func (d *Dispatcher) executionToken(ctx context.Context, e storedExecution, parent *childTokens, want child) (string, error) {
+	id, secret, err := parent.make(context.WithoutCancel(ctx), want)
 	if err != nil {
 		return "", err
 	}
-	if err := d.store.addExecutionToken(e.id, id, want.expires); err != nil {
-		if rerr := d.children.revoke(context.Background(), id); rerr != nil {
+	if err := d.store.addExecutionToken(e.id, id, want.expires, parent.ofStarter); err != nil {
+		if rerr := parent.revoke(context.Background(), id); rerr != nil {
 			d.log.Warn("could not revoke a child token", "execution", e.id, "token", id, "error", rerr)
 		}
 		return "", err
@@ -212,19 +271,32 @@ func (d *Dispatcher) token(w http.ResponseWriter, r *http.Request, e storedExecu
 }
 
 func (d *Dispatcher) revokeTokens(executionID string) {
-	ids, err := d.store.tokensToRevoke(executionID)
+	tokens, err := d.store.tokensToRevoke(executionID)
 	if err != nil {
 		d.log.Error("could not read an Execution's tokens", "execution", executionID, "error", err)
 		return
 	}
-	for _, id := range ids {
-		if err := d.children.revoke(context.Background(), id); err != nil {
-			d.log.Warn("could not revoke a child token; it stops at its expiry", "execution", executionID,
-				"token", id, "error", err)
-			continue
+	for _, t := range tokens {
+		parent := d.children
+		var err error
+		if t.ofStarter {
+			parent, err = d.starterChildren(t.runID)
 		}
-		if err := d.store.tokenRevoked(id, d.now()); err != nil {
-			d.log.Error("could not keep a token's revocation", "token", id, "error", err)
+		switch {
+		case errors.Is(err, errNotFound):
+		case err != nil:
+			d.log.Warn("could not open a person's sign-in token; the child token stops at its expiry",
+				"execution", executionID, "token", t.id, "error", err)
+			continue
+		default:
+			if err := parent.revoke(context.Background(), t.id); err != nil {
+				d.log.Warn("could not revoke a child token; it stops at its expiry", "execution", executionID,
+					"token", t.id, "error", err)
+				continue
+			}
+		}
+		if err := d.store.tokenRevoked(t.id, d.now()); err != nil {
+			d.log.Error("could not keep a token's revocation", "token", t.id, "error", err)
 		}
 	}
 }
@@ -329,10 +401,10 @@ func (s *store) newCurrentSession(executionID string, at time.Time) error {
 	return tx.Commit()
 }
 
-func (s *store) addExecutionToken(executionID, id string, expires time.Time) error {
-	res, err := s.db.Exec(`INSERT INTO execution_tokens (id, execution_id, expires_at)
-		SELECT ?, id, ? FROM executions WHERE id = ? AND state = ?`, id, expires.UnixMicro(), executionID,
-		dispatcherapi.ExecutionRunning)
+func (s *store) addExecutionToken(executionID, id string, expires time.Time, ofStarter bool) error {
+	res, err := s.db.Exec(`INSERT INTO execution_tokens (id, execution_id, expires_at, of_starter)
+		SELECT ?, id, ?, ? FROM executions WHERE id = ? AND state = ?`, id, expires.UnixMicro(), ofStarter,
+		executionID, dispatcherapi.ExecutionRunning)
 	if err != nil {
 		return err
 	}
@@ -342,21 +414,34 @@ func (s *store) addExecutionToken(executionID, id string, expires time.Time) err
 	return nil
 }
 
-func (s *store) tokensToRevoke(executionID string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT id FROM execution_tokens WHERE execution_id = ? AND revoked_at IS NULL`, executionID)
+type executionToken struct {
+	id, runID string
+	ofStarter bool
+}
+
+func (s *store) tokensToRevoke(executionID string) ([]executionToken, error) {
+	rows, err := s.db.Query(`SELECT t.id, e.run_id, t.of_starter FROM execution_tokens t
+		JOIN executions e ON e.id = t.execution_id WHERE t.execution_id = ? AND t.revoked_at IS NULL
+		ORDER BY t.rowid`, executionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var ids []string
+	var tokens []executionToken
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var t executionToken
+		if err := rows.Scan(&t.id, &t.runID, &t.ofStarter); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		tokens = append(tokens, t)
 	}
-	return ids, rows.Err()
+	return tokens, rows.Err()
+}
+
+func (s *store) runStarter(runID string) (name, organizationSlug string, err error) {
+	err = s.db.QueryRow(`SELECT started_by_name, organization_slug FROM runs WHERE id = ?`, runID).
+		Scan(&name, &organizationSlug)
+	return name, organizationSlug, err
 }
 
 func (s *store) tokenRevoked(id string, at time.Time) error {

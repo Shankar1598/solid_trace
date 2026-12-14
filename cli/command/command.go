@@ -36,6 +36,7 @@ type Env struct {
 	// AgentSocket is the path of the agent's socket inside a Run (""
 	// outside one), for `report`.
 	AgentSocket string
+	TokenFile   string
 	// ClaudeEffort is CLAUDE_EFFORT, which Claude Code sets in the
 	// environment of its Bash tool: the effort of the agent that runs the
 	// shell, for `review models`.
@@ -58,7 +59,8 @@ type Env struct {
 	// environment with sh -c, the person's terminal and the CLI's
 	// environment, and gives its exit code. Nil means that stdin or stdout
 	// is not a terminal, so the CLI prints the command.
-	RunAttach func(command string) (exitCode int, err error)
+	RunAttach   func(command string) (exitCode int, err error)
+	RawTerminal func() (io.ReadWriteCloser, error)
 	// StdoutSize gives the size of stdout's terminal, for the status block
 	// of a start. Nil means that stdout is not a terminal.
 	StdoutSize func() TerminalSize
@@ -179,6 +181,9 @@ func captureCommand(ctx context.Context, args []string, env Env) int {
 	if len(args) > 0 && args[0] == "status" {
 		return captureStatus(ctx, args[1:], env)
 	}
+	if env.AgentSocket != "" {
+		return 0
+	}
 	if len(args) > 0 && args[0] == "--detach" {
 		return detachHook(ctx, env)
 	}
@@ -202,5 +207,5 @@ func (env Env) signinClient() *signin.Client {
 }
 
 func (env Env) Source() *signin.Source {
-	return &signin.Source{Store: env.store(), Client: env.signinClient()}
+	return &signin.Source{Store: env.store(), Client: env.signinClient(), TokenFile: env.TokenFile}
 }

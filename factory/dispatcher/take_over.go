@@ -52,7 +52,7 @@ func (e *notTakeOverable) Error() string {
 func (d *Dispatcher) takeOverRun(w http.ResponseWriter, r *http.Request, p person) {
 	id := r.PathValue("id")
 	by := actor{kind: actorPerson, id: p.id, name: p.email}
-	queued, err := d.store.takeOver(p.organization.id, id, by, newRunID(), d.now(), d.config.takeOverAttach())
+	queued, err := d.store.takeOver(p.organization.id, id, by, newRunID(), d.now())
 	var refused *notTakeOverable
 	switch {
 	case errors.Is(err, errNotFound):
@@ -77,8 +77,7 @@ func (d *Dispatcher) takeOverRun(w http.ResponseWriter, r *http.Request, p perso
 	writeJSON(w, http.StatusOK, d.withURL(run, p))
 }
 
-func (s *store) takeOver(organizationID, runID string, by actor, newID string, at time.Time,
-	attachTemplate string) (queued bool, err error) {
+func (s *store) takeOver(organizationID, runID string, by actor, newID string, at time.Time) (queued bool, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
@@ -117,10 +116,9 @@ func (s *store) takeOver(organizationID, runID string, by actor, newID string, a
 		return false, &notTakeOverable{state: state, by: queuedBy}
 	}
 	var headless, workload string
-	machine := place{terminal: dispatcherapi.TerminalTakeOver}
-	err = tx.QueryRow(`SELECT id, workload, vm, zone, run_user FROM executions WHERE run_id = ? AND state = ? AND form = ''
+	err = tx.QueryRow(`SELECT id, workload FROM executions WHERE run_id = ? AND state = ? AND form = ''
 		ORDER BY dispatched_at DESC, rowid DESC LIMIT 1`, runID, dispatcherapi.ExecutionRunning).
-		Scan(&headless, &workload, &machine.vm, &machine.zone, &machine.runUser)
+		Scan(&headless, &workload)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && workload == "") {
 		return false, &notTakeOverable{state: state}
 	}
@@ -128,11 +126,11 @@ func (s *store) takeOver(organizationID, runID string, by actor, newID string, a
 		return false, err
 	}
 	if _, err := tx.Exec(`INSERT INTO executions (id, run_id, state, dispatched_at, account, workload, factory_file,
-		vm, zone, run_user, attach, form, taken_over_by_id, taken_over_by_name, after_execution)
-		SELECT ?, run_id, ?, ?, account, workload, factory_file, vm, zone, run_user, ?, ?, ?, ?, id FROM executions
+		vm, zone, run_user, form, taken_over_by_id, taken_over_by_name, after_execution)
+		SELECT ?, run_id, ?, ?, account, workload, factory_file, vm, zone, run_user, ?, ?, ?, id FROM executions
 		WHERE id = ?`,
-		newID, dispatcherapi.ExecutionDispatched, at.UnixMicro(), machine.attach(attachTemplate),
-		dispatcherapi.FormInteractive, by.id, by.name, headless); err != nil {
+		newID, dispatcherapi.ExecutionDispatched, at.UnixMicro(), dispatcherapi.FormInteractive, by.id, by.name,
+		headless); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`INSERT INTO commands (execution_id, kind, created_at) VALUES (?, ?, ?)`,
@@ -146,7 +144,7 @@ func (s *store) takeOver(organizationID, runID string, by actor, newID string, a
 	details := by.details()
 	details["execution.id"] = newID
 	details["take_over.from_execution"] = headless
-	if err := addPlace(tx, newID, details); err != nil {
+	if err := s.addPlaceAndCommands(tx, newID, details); err != nil {
 		return false, err
 	}
 	if err := recordEvent(tx, at, runID, eventTakeOver, details); err != nil {
@@ -195,9 +193,8 @@ func (s *store) waitingResetTime(tx *sql.Tx, runID string, now time.Time) (*time
 }
 
 func addPlace(tx *sql.Tx, executionID string, details map[string]any) error {
-	var vm, attach, form string
-	if err := tx.QueryRow(`SELECT vm, attach, form FROM executions WHERE id = ?`, executionID).Scan(&vm, &attach,
-		&form); err != nil {
+	var vm, form string
+	if err := tx.QueryRow(`SELECT vm, form FROM executions WHERE id = ?`, executionID).Scan(&vm, &form); err != nil {
 		return err
 	}
 	if vm != "" {
@@ -205,9 +202,29 @@ func addPlace(tx *sql.Tx, executionID string, details map[string]any) error {
 	}
 	if form == dispatcherapi.FormInteractive {
 		details["execution.form"] = form
-		if attach != "" {
-			details["execution.attach"] = attach
-		}
+	}
+	return nil
+}
+
+func (s *store) addPlaceAndCommands(tx *sql.Tx, executionID string, details map[string]any) error {
+	if err := addPlace(tx, executionID, details); err != nil {
+		return err
+	}
+	if details["execution.form"] != dispatcherapi.FormInteractive {
+		return nil
+	}
+	var vm, zone, runUser string
+	var kind dispatcherapi.RunKind
+	if err := tx.QueryRow(`SELECT e.vm, e.zone, e.run_user, r.kind FROM executions e JOIN runs r ON r.id = e.run_id
+		WHERE e.id = ?`, executionID).Scan(&vm, &zone, &runUser, &kind); err != nil {
+		return err
+	}
+	c := placeOf(vm, zone, runUser, kind, dispatcherapi.FormInteractive).commands(s.vmSSH)
+	if c.attach == "" {
+		return nil
+	}
+	for name, command := range c.details() {
+		details[name] = command
 	}
 	return nil
 }

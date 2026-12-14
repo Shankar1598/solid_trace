@@ -141,3 +141,17 @@ class ApiTokenTest < ActiveSupport::TestCase
                           expires_at: 1.hour.from_now).first
   end
 end
+
+class ApiTokenTransactionTest < ActiveSupport::TestCase
+  self.use_transactional_tests = false
+
+  test "a transaction begins IMMEDIATE, with the write lock, which the rule of one sign-in token needs" do
+    begins = []
+    callback = ->(*, payload) { begins << payload[:sql] if payload[:sql].start_with?("BEGIN") }
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { ApiToken.transaction { ApiToken.exists? } }
+
+    assert_equal 1, begins.size
+    assert_match(/\ABEGIN immediate\b/i, begins.first)
+  end
+end

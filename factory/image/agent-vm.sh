@@ -6,8 +6,8 @@
 #   FACTORY_PROXY_URL        Squid on the server VM, as http://<host>:<port> (required)
 #   FACTORY_DISPATCHER_HOST  the host of the Dispatcher's private listener, which tools
 #                            reach direct, not through the proxy (required)
-#   FACTORY_BIN_DIR          the directory with factory-wrapper and solidtrace (required
-#                            for the phases all and factory)
+#   FACTORY_BIN_DIR          the directory with factory-wrapper, solidtrace and the folder
+#                            marketplace (required for the phases all and factory)
 #   FACTORY_ACCESS_GROUP     the access group, which OS Login gives to each person of
 #                            the Google group (default factory-access)
 #   FACTORY_DOWNLOAD_CACHE   a directory that keeps the downloads for the next run
@@ -23,6 +23,7 @@ VECTOR_SHA256=f69d412daca83eb4bd7bf561c92202b2ddf29123a8766412866a3d3a9a11f2cf
 here="$(cd "$(dirname "$0")" && pwd)"
 phase="${1:-all}"
 run_user=agent
+plugin_marketplace=/opt/solidtrace/marketplace
 access_group="${FACTORY_ACCESS_GROUP-factory-access}"
 proxy_url="${FACTORY_PROXY_URL:-}"
 dispatcher_host="${FACTORY_DISPATCHER_HOST:-}"
@@ -60,8 +61,9 @@ printf '%s' "$dispatcher_host" | grep -q -x -E '[A-Za-z0-9.-]+' && [ "$(printf '
   die "FACTORY_DISPATCHER_HOST '$dispatcher_host' is not a host name or an IP address"
 
 if [ "$phase" != system ]; then
-  [ -n "$bin_dir" ] && [ -f "$bin_dir/factory-wrapper" ] && [ -f "$bin_dir/solidtrace" ] ||
-    die "FACTORY_BIN_DIR '$bin_dir' has no factory-wrapper and solidtrace (factory/image/build makes them)"
+  [ -n "$bin_dir" ] && [ -f "$bin_dir/factory-wrapper" ] && [ -f "$bin_dir/solidtrace" ] &&
+    [ -f "$bin_dir/marketplace/.claude-plugin/marketplace.json" ] ||
+    die "FACTORY_BIN_DIR '$bin_dir' has no factory-wrapper, solidtrace and marketplace (factory/image/build makes them)"
 fi
 [ -f "$here/files/managed-settings.json" ] && [ -f "$here/files/claude.json" ] && [ -f "$here/files/factory-data-disk" ] ||
   die "no files/ beside the recipe ($here)"
@@ -131,13 +133,16 @@ users() {
 }
 
 sudoers() {
+  # sudo -i runs the run user's shell from passwd with no argument: the rule names it.
+  shell="$(getent passwd "$run_user" | cut -d: -f7)"
+  printf '%s' "$shell" | grep -q -x -E '/[A-Za-z0-9/._-]+' || die "the shell '$shell' of the run user $run_user is not a path"
   tmp="$(mktemp)"
   printf '%s\n' \
     '# The take-over rule: the one sudoers rule of an agent VM (factory/image/agent-vm.sh).' \
     '# Members of the access group run exactly "hc attach take-over", "hc attach shell"' \
-    '# (a terminal) and "hc connect" (the Herdr app) as the run user, with no password,' \
-    '# and nothing else.' \
-    "%$access_group ALL=($run_user) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell" >"$tmp"
+    '# (a terminal), "hc connect" (the Herdr app) and a login shell with no command' \
+    '# ("sudo -iu", "solidtrace env shell") as the run user, with no password, and nothing else.' \
+    "%$access_group ALL=($run_user) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell, $shell \"\"" >"$tmp"
   visudo -c -q -f "$tmp" || die "visudo refuses the take-over rule"
   put "$tmp" /etc/sudoers.d/factory-take-over 440
   rm -f "$tmp"
@@ -160,10 +165,9 @@ sudoers() {
 # home do not apply to a Run.
 # - The managed settings, which the run user cannot change: no bypass-mode warning, and
 #   no auto-updater, so that the pinned version stays.
-# - The template of the run user's .claude.json, with the onboarding done. For each
-#   Execution the wrapper copies it to $CLAUDE_CONFIG_DIR/.claude.json and adds
-#   projects["<checkout>"].hasTrustDialogAccepted for its checkout: Claude Code trusts
-#   a checkout only at its exact path.
+# - The template of the run user's .claude.json. For each Execution the wrapper copies
+#   it to $CLAUDE_CONFIG_DIR/.claude.json and adds projects["<checkout>"].hasTrustDialogAccepted
+#   for its checkout: Claude Code trusts a checkout only at its exact path.
 dialogs() {
   install -d -o root -g root -m 755 /etc/claude-code /etc/factory
   put "$here/files/managed-settings.json" /etc/claude-code/managed-settings.json 644
@@ -249,6 +253,13 @@ data_disk() {
 factory_binaries() {
   put "$bin_dir/factory-wrapper" /usr/local/bin/factory-wrapper 755
   put "$bin_dir/solidtrace" /usr/local/bin/solidtrace 755
+  install -d -o root -g root -m 755 "$(dirname "$plugin_marketplace")"
+  rm -rf "$plugin_marketplace.new"
+  cp -R "$bin_dir/marketplace" "$plugin_marketplace.new"
+  chown -R root:root "$plugin_marketplace.new"
+  chmod -R u=rwX,go=rX "$plugin_marketplace.new"
+  rm -rf "$plugin_marketplace"
+  mv "$plugin_marketplace.new" "$plugin_marketplace"
 }
 
 if [ "$phase" != factory ]; then

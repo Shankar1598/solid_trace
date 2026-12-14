@@ -346,3 +346,29 @@ func TestTheStepThatDropsTheColumnsOfTheOldDiskChoiceKeepsEachVM(t *testing.T) {
 		t.Errorf("runVMs gives %+v (%v), want the live VM, made", vms, err)
 	}
 }
+
+func TestThePersonCommittersStepKeepsEachCommitterAndToken(t *testing.T) {
+	db, path, _ := databaseBefore(t, "CREATE TABLE person_committers")
+	key, _ := base64.StdEncoding.DecodeString(testEncryptionKey)
+	sealer, err := newSealer(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := sealer.seal("person forge token 7/1", []byte("ATATT-ana"))
+	if _, err := db.Exec(`INSERT INTO person_forge_tokens (organization_id, person_id, token, commit_name, commit_email,
+		set_at) VALUES ('7', '1', ?, 'Ana Lima', 'ana@example.com', 1)`, sealed); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s := testStore(t, path)
+	insertStartedRun(t, s, "r1", dispatcherapi.RunEnvironment, time.Now())
+	if token, err := s.starterToken(forgeToken, "r1"); err != nil || token != "ATATT-ana" {
+		t.Errorf("Ana's token after the step: %q %v", token, err)
+	}
+	if c, err := s.starterCommitter("r1"); err != nil || c != (dispatcherapi.Committer{Name: "Ana Lima", Email: "ana@example.com"}) {
+		t.Errorf("Ana's committer after the step: %+v %v", c, err)
+	}
+}

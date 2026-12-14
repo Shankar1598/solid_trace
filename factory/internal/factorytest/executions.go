@@ -52,6 +52,22 @@ func MainIfAsked() {
 		if len(os.Args) > 1 && os.Args[1] == wrapper.HarnessEnvCommand {
 			os.Exit(wrapper.HarnessEnv(os.Args[2:], os.Environ(), os.Stderr))
 		}
+		if len(os.Args) > 1 && os.Args[1] == wrapper.PrepareShellsCommand {
+			os.Exit(wrapper.PrepareShells(os.Args[2:], os.Stderr))
+		}
+		if len(os.Args) > 1 && os.Args[1] == wrapper.MCPHeadersCommand {
+			os.Exit(wrapper.MCPHeaders(os.Args[2:], os.Stdout, os.Stderr))
+		}
+		if len(os.Args) > 1 && os.Args[1] == wrapper.InstallPluginCommand {
+			os.Exit(wrapper.InstallPlugin(os.Args[2:], os.Stderr))
+		}
+		if len(os.Args) > 1 && os.Args[1] == wrapper.RepoPluginsCommand {
+			if _, err := os.Stat(filepath.Join(filepath.Dir(os.Args[0]), repoPluginsFails)); err == nil {
+				fmt.Fprintln(os.Stderr, "the test makes repo-plugins fail")
+				os.Exit(1)
+			}
+			os.Exit(wrapper.RepoPlugins(os.Args[2:], os.Stdout, os.Stderr))
+		}
 		os.Exit(wrapper.Main(context.Background(), os.Getenv, os.Environ(), os.Stderr))
 	case harnessName:
 		os.Exit(fakeharness.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
@@ -258,6 +274,12 @@ func (r *Runner) HoldClock() {
 
 func (r *Runner) clockFile() string { return filepath.Join(r.dir, "clock") }
 
+func (r *Runner) claudeTemplate() string { return filepath.Join(r.dir, "claude.json") }
+
+func (r *Runner) PluginMarketplace() string { return filepath.Join(r.dir, "marketplace") }
+
+const PluginVersion = "0.0.0-test"
+
 func (r *Runner) renewIdentities(next time.Time) {
 	for _, execution := range r.Dispatched() {
 		claims := r.Claims(Workload(execution))
@@ -306,6 +328,15 @@ func (r *Runner) UploadsEvery(d time.Duration) {
 
 func (r *Runner) Harness() string { return filepath.Join(r.bin, harnessName) }
 
+const repoPluginsFails = "repo-plugins-fails"
+
+func (r *Runner) FailRepoPlugins() {
+	r.env.t.Helper()
+	if err := os.WriteFile(filepath.Join(r.bin, repoPluginsFails), nil, 0o644); err != nil {
+		r.env.t.Fatal(err)
+	}
+}
+
 func (r *Runner) UseHarness(program string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -345,6 +376,13 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 		}
 	}
 	if err := os.WriteFile(filepath.Join(r.bin, "mount"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(r.claudeTemplate(), []byte(`{"hasCompletedOnboarding": true, "projects": {}}`),
+		0o644); err != nil {
+		return nil, err
+	}
+	if err := fakeharness.WritePluginMarketplace(r.PluginMarketplace(), PluginVersion); err != nil {
 		return nil, err
 	}
 	if r.key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
@@ -412,7 +450,7 @@ func VM(execution string) string { return "agent-vm-" + execution }
 
 const Zone = "us-central1-a"
 
-const TakeOverAttach = "docker exec -it -u engineer {vm} sudo -u {run_user} hc attach {terminal}"
+const VMSSH = "ssh -J bastion {vm}"
 
 func Workload(execution string) string { return "fake-runner:" + execution }
 
@@ -482,6 +520,8 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvWorkspace + "=" + r.Workspace(x.Execution),
 		wrapper.EnvHome + "=" + r.Home(x.Execution),
 		wrapper.EnvCache + "=" + r.Cache(),
+		wrapper.EnvClaudeTemplate + "=" + r.claudeTemplate(),
+		wrapper.EnvPluginMarketplace + "=" + r.PluginMarketplace(),
 		harness,
 		"PATH=" + path,
 		"SOLIDTRACE_CONFIG_DIR=" + filepath.Join(r.dir, "agent-config"),

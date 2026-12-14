@@ -37,6 +37,8 @@ type fakeRun struct {
 	// width and rows are the size of the terminal (no terminal when width
 	// is 0; 24 rows when rows is 0).
 	width, rows int
+	others      map[string]dispatcherapi.Run
+	unavailable map[string]bool
 }
 
 type attachResult struct {
@@ -71,6 +73,15 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 				return
 			}
 			run = f.reads[min(n, len(f.reads)-1)]
+		case r.Method == http.MethodGet && f.unavailable[strings.TrimPrefix(r.URL.Path, dispatcherapi.Path+"/runs/")]:
+			http.Error(w, `{"error":"unavailable"}`, http.StatusServiceUnavailable)
+			return
+		case r.Method == http.MethodGet && f.others[strings.TrimPrefix(r.URL.Path, dispatcherapi.Path+"/runs/")].State != "":
+			id := strings.TrimPrefix(r.URL.Path, dispatcherapi.Path+"/runs/")
+			other := f.others[id]
+			other.ID = id
+			json.NewEncoder(w).Encode(other)
+			return
 		default:
 			http.NotFound(w, r)
 			return
@@ -558,8 +569,8 @@ func TestAnAttachCommandThatCannotStartGivesTheErrorAndExit1(t *testing.T) {
 	}
 }
 
-func TestAttachNeedsOneRunID(t *testing.T) {
-	got := fakeRun{reads: []dispatcherapi.Run{{}}}.run(t, exitCode(0), "attach")
+func TestAttachTakesOneRunIDOnly(t *testing.T) {
+	got := fakeRun{reads: []dispatcherapi.Run{{}}}.run(t, exitCode(0), "attach", "r1", "r2")
 
 	if got.code != 2 || !strings.HasPrefix(got.stderr, "solidtrace attach: give one RUN_ID\n") || got.reads != 0 {
 		t.Errorf("exit %d after %d reads, stderr %q", got.code, got.reads, got.stderr)

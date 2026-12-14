@@ -48,6 +48,7 @@ type Recorder struct {
 	eventStoreDown bool
 
 	refuseChildren    int
+	refuseChildrenFor int
 	refuseScopes      map[string]int
 	refuseComments    int
 	comments          []IssueComment

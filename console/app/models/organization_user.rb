@@ -18,6 +18,15 @@ class OrganizationUser < ApplicationRecord
   validates :role, presence: true
   validate :organization_must_have_at_least_one_admin
 
+  scope :due_dev_environment_sign_in, lambda {
+    kept.where(dev_environment_sign_in_off_at: nil)
+      .joins(:organization).where.not(organizations: { dispatcher_url: [ nil, "" ] })
+      .joins(:user).where(users: { invited: false })
+      .where("NOT organizations.require_two_factor OR organizations_users.user_id IN (?)", User.with_two_factor.select(:id))
+      .where.not(ApiToken.delivered_sign_ins.where("api_tokens.user_id = organizations_users.user_id")
+                   .where("api_tokens.organization_id = organizations_users.organization_id").arel.exists)
+  }
+
   after_discard :delete_api_tokens
 
   after_discard { Oauth::Grant.where(user_id: user_id, organization_id: organization_id).revoke_all! }

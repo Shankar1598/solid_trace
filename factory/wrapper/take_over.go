@@ -91,6 +91,7 @@ func (e *execution) interactiveArgs() []string {
 	if e.hasMCP() {
 		args = append(args, "--mcp-config", e.cfg.mcpConfig())
 	}
+	args = append(args, e.pluginArgs()...)
 	if _, err := e.uploads.root().Stat(e.task.SessionID + ".jsonl"); err == nil {
 		return append(args, "--resume", e.task.SessionID)
 	}
@@ -233,8 +234,22 @@ func (e *execution) terminalEnded(code *int, reason, why string) dispatcherapi.E
 // checkCore kills such a core, and the next start is the wrapper's own:
 // the early connection drops, and the person attaches again. Only a core
 // that starts again outside each time fails the start.
+//
+// A terminal that a person starts in Herdr with no folder (hc run claude)
+// gets the folder and the environment of the core, not of a login shell.
+// So the core of a dev environment starts in the shell's folder, with the
+// person's tokens that the shell file gives. A take-over's core has none.
 func (e *execution) startCore(environ []string) error {
-	e.coreEnv = coreEnv(e.gitEnv(environ, ""))
+	e.coreEnv, e.coreDir = coreEnv(e.gitEnv(environ, "")), "/"
+	if e.environment() {
+		e.coreDir = e.terminalDir()
+		if e.task.ClaudeToken != "" {
+			e.coreEnv = append(e.coreEnv, EnvAccountToken+"="+e.task.ClaudeToken)
+		}
+		if e.task.DevEnvironmentToken != nil {
+			e.coreEnv = append(e.coreEnv, dispatcherapi.EnvTokenFile+"="+e.cfg.tokenFile())
+		}
+	}
 	for try := 1; ; try++ {
 		if out, err := e.hc("server", "start"); err != nil {
 			fmt.Fprintf(e.log, "wrapper: hc server start: %v: %s\n", err, lastLines(out, 5))
@@ -377,12 +392,14 @@ func (e *execution) hc(args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, e.cfg.hc, args...)
 	// Not e.workDir: the person can delete the Project's folder in the
 	// terminal, and then each hc call fails, and the terminal seems gone.
-	// "hc run" gets the terminal's folder with --cwd.
+	// "hc run" gets the terminal's folder with --cwd. The core starts in
+	// coreDir.
 	cmd.Dir = "/"
 	cmd.Env = e.coreEnv
 	e.runUser.start(cmd)
 	var out bytes.Buffer
 	if len(args) > 1 && args[0] == "server" && args[1] == "start" {
+		cmd.Dir = e.coreDir
 		cmd.Stdout, cmd.Stderr = nil, nil
 	} else {
 		cmd.Stdout, cmd.Stderr = &out, &out
@@ -523,7 +540,7 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 	if config, ok := env["CLAUDE_CONFIG_DIR"]; ok {
 		if cwd, err := os.Getwd(); err != nil {
 			fmt.Fprintln(stderr, "wrapper harness-env:", err)
-		} else if err := prepareClaudeJSON(strings.TrimPrefix(config, "CLAUDE_CONFIG_DIR="), template, cwd); err != nil {
+		} else if err := prepareClaudeJSON(strings.TrimPrefix(config, "CLAUDE_CONFIG_DIR="), template, false, cwd); err != nil {
 			// Claude Code then shows its first-run dialogs; the person
 			// can still answer them.
 			fmt.Fprintln(stderr, "wrapper harness-env: .claude.json:", err)
@@ -543,20 +560,15 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 }
 
 // prepareClaudeJSON puts the keys of the image's template (the onboarding
-// done) and projects[checkout].hasTrustDialogAccepted in
+// done) and projects[dir].hasTrustDialogAccepted of each dir in
 // <config>/.claude.json, and keeps the other keys that the Executions
 // before wrote there. With them, the interactive Claude Code opens at its
-// prompt, with no first-run dialog. It runs as the run user (harness-env),
-// so it writes only what that user can write. With no template, it writes
-// the trust, and gives the error.
-func prepareClaudeJSON(config, template, checkout string) error {
+// prompt, with no first-run dialog. The theme is the person's choice: the
+// template's theme goes in only when the file has none.
+func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error {
 	path := filepath.Join(config, ".claude.json")
-	got := map[string]any{}
-	if b, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(b, &got); err != nil || got == nil {
-			return fmt.Errorf("%s is not a JSON object: %v", path, err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	got, err := loadJSONObject(path)
+	if err != nil {
 		return err
 	}
 	var templateErr error
@@ -568,21 +580,24 @@ func prepareClaudeJSON(config, template, checkout string) error {
 			templateErr = fmt.Errorf("the template %s: %w", template, err)
 		}
 		for name, value := range keys {
-			if name != "projects" {
-				got[name] = value
+			if _, has := got[name]; name == "projects" || (keep || name == "theme") && has {
+				continue
 			}
+			got[name] = value
 		}
 	}
 	projects, _ := got["projects"].(map[string]any)
 	if projects == nil {
 		projects = map[string]any{}
 	}
-	project, _ := projects[checkout].(map[string]any)
-	if project == nil {
-		project = map[string]any{}
+	for _, dir := range dirs {
+		project, _ := projects[dir].(map[string]any)
+		if project == nil {
+			project = map[string]any{}
+		}
+		project["hasTrustDialogAccepted"] = true
+		projects[dir] = project
 	}
-	project["hasTrustDialogAccepted"] = true
-	projects[checkout] = project
 	got["projects"] = projects
 	b, err := json.MarshalIndent(got, "", "  ")
 	if err != nil {
@@ -591,19 +606,7 @@ func prepareClaudeJSON(config, template, checkout string) error {
 	if err := os.MkdirAll(config, 0o700); err != nil {
 		return err
 	}
-	part, err := os.CreateTemp(config, ".claude.json.part")
-	if err != nil {
-		return err
-	}
-	_, err = part.Write(b)
-	if cerr := part.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(part.Name(), path)
-	}
-	if err != nil {
-		os.Remove(part.Name())
+	if err := replaceFile(path, b, 0o600); err != nil {
 		return err
 	}
 	return templateErr

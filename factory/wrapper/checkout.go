@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -178,15 +180,23 @@ func movedAsideNote(aside string) string {
 }
 
 func (e *execution) runAsRunUser(ctx context.Context, environ []string, name string, args ...string) error {
+	return e.runAsRunUserTo(ctx, environ, nil, nil, name, args...)
+}
+
+func (e *execution) runAsRunUserTo(ctx context.Context, environ, extra []string, stdout io.Writer, name string,
+	args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = e.cfg.home
-	cmd.Env = e.gitEnv(environ, "")
+	cmd.Env = append(e.gitEnv(environ, ""), extra...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = gitWait
 	e.runUser.start(cmd)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	if stdout != nil {
+		cmd.Stdout = stdout
+	}
 	err := e.boundary.Start(cmd)
 	if err == nil {
 		err = cmd.Wait()
@@ -539,7 +549,22 @@ func (e *execution) makeSecrets() error {
 		fmt.Fprintf(e.log, "wrapper: the secrets stay on the disk, because the tmpfs mount at %s failed: %v: %s\n",
 			secrets, err, strings.Join(strings.Fields(lastLines(string(out), 3)), " "))
 	}
-	return e.runUser.share(secrets, 0o750)
+	if err := e.runUser.share(secrets, 0o750); err != nil {
+		return err
+	}
+	if e.task.ClaudeToken != "" {
+		if err := writeSecret(e.cfg.claudeToken(), []byte(e.task.ClaudeToken), 0o440, e.runUser.share); err != nil {
+			return err
+		}
+	}
+	if e.task.DevEnvironmentToken == nil {
+		return nil
+	}
+	b, err := json.Marshal(e.task.DevEnvironmentToken)
+	if err != nil {
+		return err
+	}
+	return writeSecret(e.cfg.tokenFile(), b, 0o440, e.runUser.share)
 }
 
 // deleteSecrets deletes the secret files of the Execution, then the tmpfs

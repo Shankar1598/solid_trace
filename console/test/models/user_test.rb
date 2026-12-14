@@ -60,4 +60,15 @@ class UserTest < ActiveSupport::TestCase
     user.update!(password: "new-password", password_confirmation: "new-password")
     assert_not user.reload.invited?
   end
+
+  test "with_two_factor holds a user exactly when two_factor? is true" do
+    with_app = create(:user, authenticator_confirmed_at: Time.current)
+    with_passkey = create(:user)
+    with_passkey.passkeys.create!(credential_id: "a", public_key: "public key", name: "MacBook", host: "localhost")
+    with_neither = create(:user, authenticator_secret: ROTP::Base32.random)
+
+    users = [ with_app, with_passkey, with_neither ]
+    assert_equal [ true, true, false ], users.map(&:two_factor?)
+    assert_equal [ true, true, false ], users.map { |user| User.with_two_factor.exists?(user.id) }
+  end
 end

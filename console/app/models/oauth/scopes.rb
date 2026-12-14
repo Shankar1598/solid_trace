@@ -26,6 +26,8 @@ module Oauth
     ISSUES_COMMENT = "issues:comment"
     DISPATCHER = [ "run_events:write", ISSUES_COMMENT, TOKENS_CREATE, MCP_READ ].freeze
     FOR_CHILDREN = [ "sessions:write", "sessions:read", MCP_READ ].freeze
+    SIGN_IN = [ "sessions:write", MCP, TOKENS_CREATE ].freeze
+    SIGN_IN_CHILDREN = [ "sessions:write", MCP ].freeze
 
     ALL = [
       Scope.new(

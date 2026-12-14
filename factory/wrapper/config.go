@@ -37,8 +37,9 @@ const (
 	// EnvClaudeTemplate is the image's template of .claude.json (default
 	// /etc/factory/claude.json): the take-over puts its keys in the run
 	// user's .claude.json, so that Claude Code shows no first-run dialog.
-	EnvClaudeTemplate = "WRAPPER_CLAUDE_TEMPLATE"
-	EnvMachineRoot    = "WRAPPER_MACHINE_ROOT"
+	EnvClaudeTemplate    = "WRAPPER_CLAUDE_TEMPLATE"
+	EnvPluginMarketplace = "WRAPPER_PLUGIN_MARKETPLACE"
+	EnvMachineRoot       = "WRAPPER_MACHINE_ROOT"
 	// EnvVector is the Vector program that sends the Run Logs of an
 	// Execution with Task.Logs. "": the Execution sends none, and a Run
 	// event says why.
@@ -54,7 +55,7 @@ type config struct {
 	vector                                                       string
 	workspace, home, cache                                       string
 	claudeConfig, projectName                                    string
-	claudeTemplate                                               string
+	claudeTemplate, pluginMarketplace                            string
 	uploadEvery                                                  time.Duration
 	machineNotice, metadataURL                                   string
 	clock                                                        func() time.Time
@@ -89,27 +90,28 @@ func fileClock(path string) (func() time.Time, error) {
 
 func loadConfig(getenv func(string) string) (config, error) {
 	c := config{
-		dispatcherURL:  strings.TrimRight(getenv(EnvDispatcherURL), "/"),
-		execution:      getenv(EnvExecution),
-		identityFile:   getenv(EnvIdentityFile),
-		dir:            getenv(EnvDir),
-		harness:        getenv(EnvHarness),
-		docker:         getenv(EnvDocker),
-		vector:         getenv(EnvVector),
-		workspace:      getenv(EnvWorkspace),
-		home:           getenv(EnvHome),
-		cache:          getenv(EnvCache),
-		claudeConfig:   getenv("CLAUDE_CONFIG_DIR"),
-		projectName:    getenv("CLAUDE_CODE_PROJECT_DIR_NAME"),
-		uploadEvery:    uploadEvery,
-		machineNotice:  getenv(EnvMachineNotice),
-		metadataURL:    getenv(EnvMetadataURL),
-		clock:          time.Now,
-		limitEvery:     limitEvery,
-		hc:             getenv(EnvHC),
-		claudeTemplate: getenv(EnvClaudeTemplate),
-		machine:        machineAt(getenv(EnvMachineRoot)),
-		mount:          cmp.Or(getenv(EnvMount), "mount"),
+		dispatcherURL:     strings.TrimRight(getenv(EnvDispatcherURL), "/"),
+		execution:         getenv(EnvExecution),
+		identityFile:      getenv(EnvIdentityFile),
+		dir:               getenv(EnvDir),
+		harness:           getenv(EnvHarness),
+		docker:            getenv(EnvDocker),
+		vector:            getenv(EnvVector),
+		workspace:         getenv(EnvWorkspace),
+		home:              getenv(EnvHome),
+		cache:             getenv(EnvCache),
+		claudeConfig:      getenv("CLAUDE_CONFIG_DIR"),
+		projectName:       getenv("CLAUDE_CODE_PROJECT_DIR_NAME"),
+		uploadEvery:       uploadEvery,
+		machineNotice:     getenv(EnvMachineNotice),
+		metadataURL:       getenv(EnvMetadataURL),
+		clock:             time.Now,
+		limitEvery:        limitEvery,
+		hc:                getenv(EnvHC),
+		claudeTemplate:    getenv(EnvClaudeTemplate),
+		pluginMarketplace: cmp.Or(getenv(EnvPluginMarketplace), defaultPluginMarketplace),
+		machine:           machineAt(getenv(EnvMachineRoot)),
+		mount:             cmp.Or(getenv(EnvMount), "mount"),
 	}
 	if c.hc == "" {
 		c.hc = "hc"
@@ -214,6 +216,10 @@ func (c config) gitConfig() string { return filepath.Join(c.home, ".gitconfig") 
 func (c config) factoryGitConfig() string { return filepath.Join(c.home, ".gitconfig.factory") }
 
 func (c config) secrets() string { return filepath.Join(c.dir, "secrets") }
+
+func (c config) claudeToken() string { return filepath.Join(c.secrets(), "claude-token") }
+
+func (c config) tokenFile() string { return filepath.Join(c.secrets(), "solidtrace-token") }
 
 func (c config) environmentSetupLog() string { return filepath.Join(c.dir, "environment-setup.log") }
 func (c config) socket() string              { return filepath.Join(c.dir, "agent.sock") }

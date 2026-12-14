@@ -9,36 +9,42 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-func TestTheAttachCommandIsTheTakeOverSettingWithTheNamesOfThePlace(t *testing.T) {
-	const iap = "gcloud compute ssh {vm} --project PROJECT --zone {zone} --tunnel-through-iap -- -t sudo -u {run_user} hc attach {terminal}"
+func TestTheFourVMCommandsAreTheVMSSHSettingWithTheCommandOfEach(t *testing.T) {
+	const iap = "gcloud compute ssh {vm} --project PROJECT --zone {zone} --tunnel-through-iap --"
 	takeOver := place{vm: "agent-1", runUser: "agent", terminal: dispatcherapi.TerminalTakeOver}
 	inZone := takeOver
 	inZone.zone = "us-central1-a"
+	commandsOf := func(prefix, terminal string) reachCommands {
+		return reachCommands{attach: prefix + " -t sudo -u agent hc attach " + terminal,
+			shell: prefix + " -t sudo -n -iu agent", rootShell: prefix + " -t sudo -n -i",
+			herdrVia: prefix + " -T sudo -n -u agent -H hc connect #"}
+	}
 	cases := []struct {
-		name, template string
-		place          place
-		want           string
+		name, prefix string
+		place        place
+		want         reachCommands
 	}{
-		{"the default", DefaultTakeOverAttach, takeOver, "ssh -t agent-1 sudo -u agent hc attach take-over"},
-		{"a zone", iap, inZone,
-			"gcloud compute ssh agent-1 --project PROJECT --zone us-central1-a --tunnel-through-iap -- -t sudo -u agent hc attach take-over"},
-		{"no zone off GCE", "ssh {vm} --zone={zone} sudo -u {run_user} hc attach {terminal}", takeOver,
-			"ssh agent-1 --zone= sudo -u agent hc attach take-over"},
-		{"a dev environment's shell", DefaultTakeOverAttach,
-			place{vm: "env-r1", runUser: "agent", terminal: dispatcherapi.TerminalShell}, "ssh -t env-r1 sudo -u agent hc attach shell"},
-		{"no run user", DefaultTakeOverAttach, place{vm: "agent-1", terminal: dispatcherapi.TerminalTakeOver}, ""},
-		{"no VM", DefaultTakeOverAttach, place{runUser: "agent", terminal: dispatcherapi.TerminalTakeOver}, ""},
-		{"a headless Execution: no terminal", DefaultTakeOverAttach, place{vm: "agent-1", runUser: "agent"}, ""},
-		{"a VM name that is a shell word", DefaultTakeOverAttach,
-			place{vm: "agent-1;id", runUser: "agent", terminal: dispatcherapi.TerminalTakeOver}, ""},
-		{"a VM name that is an option", DefaultTakeOverAttach,
-			place{vm: "-oProxyCommand=id", runUser: "agent", terminal: dispatcherapi.TerminalTakeOver}, ""},
+		{"the default", DefaultVMSSH, takeOver, commandsOf("ssh agent-1", "take-over")},
+		{"a zone in an argument", iap, inZone,
+			commandsOf("gcloud compute ssh agent-1 --project PROJECT --zone us-central1-a --tunnel-through-iap --", "take-over")},
+		{"no zone off GCE", "ssh {vm} --zone={zone}", takeOver, commandsOf("ssh agent-1 --zone=", "take-over")},
+		{"a dev environment's shell", DefaultVMSSH,
+			place{vm: "env-r1", runUser: "agent", terminal: dispatcherapi.TerminalShell}, commandsOf("ssh env-r1", "shell")},
+		{"no run user", DefaultVMSSH, place{vm: "agent-1", terminal: dispatcherapi.TerminalTakeOver}, reachCommands{}},
+		{"no VM", DefaultVMSSH, place{runUser: "agent", terminal: dispatcherapi.TerminalTakeOver}, reachCommands{}},
+		{"a headless Execution: no terminal", DefaultVMSSH, place{vm: "agent-1", runUser: "agent"}, reachCommands{}},
+		{"a VM name that is a shell word", DefaultVMSSH,
+			place{vm: "agent-1;id", runUser: "agent", terminal: dispatcherapi.TerminalTakeOver}, reachCommands{}},
+		{"a VM name that is an option", DefaultVMSSH,
+			place{vm: "-oProxyCommand=id", runUser: "agent", terminal: dispatcherapi.TerminalTakeOver}, reachCommands{}},
 		{"a zone that is a shell word", iap,
-			place{vm: "agent-1", zone: "$(id)", runUser: "agent", terminal: dispatcherapi.TerminalTakeOver}, ""},
+			place{vm: "agent-1", zone: "$(id)", runUser: "agent", terminal: dispatcherapi.TerminalTakeOver}, reachCommands{}},
+		{"a run user that is a shell word", DefaultVMSSH,
+			place{vm: "agent-1", runUser: "agent;id", terminal: dispatcherapi.TerminalTakeOver}, reachCommands{}},
 	}
 	for _, c := range cases {
-		if got := c.place.attach(c.template); got != c.want {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		if got := c.place.commands(c.prefix); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}
 }
@@ -62,7 +68,7 @@ func TestTheTerminalOfAnExecutionIsTheTakeOverOrTheShellOfADevEnvironment(t *tes
 func TestTheTaskCallRefusesARunUserThatIsNotOnlyANameAndKeepsTheAttachCommand(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
-	d.config.TakeOverAttach = "ssh -t {vm}.{zone} sudo -u {run_user} hc attach {terminal}"
+	d.store.vmSSH = "ssh {vm}.{zone}"
 	run := storedRun{Run: dispatcherapi.Run{ID: "r1", Organization: "example", Project: "shop", Prompt: "Fix the cart",
 		State: dispatcherapi.StateQueued, CreatedAt: now}, organizationID: "7", projectID: "42",
 		repository: "bitbucket.org/example/shop"}
@@ -78,6 +84,9 @@ func TestTheTaskCallRefusesARunUserThatIsNotOnlyANameAndKeepsTheAttachCommand(t 
 	}
 	e, err := d.store.execution("e-1")
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.store.db.Exec(`UPDATE executions SET form = ? WHERE id = 'e-1'`, dispatcherapi.FormInteractive); err != nil {
 		t.Fatal(err)
 	}
 	e.form, e.vm, e.zone = dispatcherapi.FormInteractive, "agent-1", "us-central1-a"
@@ -109,17 +118,17 @@ func TestTheTaskCallRefusesARunUserThatIsNotOnlyANameAndKeepsTheAttachCommand(t 
 	}
 	executions, err = d.store.executionsOf(run.ID)
 	if err != nil || len(executions) != 1 || executions[0].VM != "agent-1" ||
-		executions[0].Attach != "ssh -t agent-1.us-central1-a sudo -u agent hc attach take-over" {
+		executions[0].Attach != "ssh agent-1.us-central1-a -t sudo -u agent hc attach take-over" {
 		t.Errorf("the Execution is %+v (%v), want the VM agent-1 and the setting with its names", executions, err)
 	}
 }
 
-func TestWithNoTakeOverSettingTheTaskCallAndTheTakeOverUseTheDefault(t *testing.T) {
+func TestWithNoVMSSHSettingTheTaskCallAndTheTakeOverUseTheDefault(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
 	d, now := w.d, w.clock()
-	if d.config.TakeOverAttach != "" {
-		t.Fatalf("the test needs no Take-over setting, not %q", d.config.TakeOverAttach)
+	if d.config.VMSSH != "" {
+		t.Fatalf("the test needs no VM-ssh setting, not %q", d.config.VMSSH)
 	}
 	if err := d.store.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
 		Repository: "bitbucket.org/example/shop", BaseBranch: "main"}, "", nil, person{id: "1", email: "ana@example.com"}, now); err != nil {
@@ -179,39 +188,55 @@ func TestWithNoTakeOverSettingTheTaskCallAndTheTakeOverUseTheDefault(t *testing.
 	if takeOver == "e-1" {
 		takeOver = executions[1].ID
 	}
-	if got := attachOf("r1", takeOver); got != "ssh -t agent-1 sudo -u agent hc attach take-over (take-over)" {
+	if got := attachOf("r1", takeOver); got != "ssh agent-1 -t sudo -u agent hc attach take-over (take-over)" {
 		t.Errorf("the take-over's attach command from the take-over is %q", got)
 	}
+	events := eventsOf(t, d.store, eventTakeOver)
+	if len(events) != 1 || events[0]["execution.attach"] != "ssh agent-1 -t sudo -u agent hc attach take-over" ||
+		events[0]["execution.shell"] != "ssh agent-1 -t sudo -n -iu agent" ||
+		events[0]["execution.root_shell"] != "ssh agent-1 -t sudo -n -i" ||
+		events[0]["execution.herdr_via"] != "ssh agent-1 -T sudo -n -u agent -H hc connect #" {
+		t.Errorf("the take-over events are %v, want one with the four commands", events)
+	}
 	taskCall(takeOver)
-	if got := attachOf("r1", takeOver); got != "ssh -t agent-1 sudo -u agent hc attach take-over (take-over)" {
+	if got := attachOf("r1", takeOver); got != "ssh agent-1 -t sudo -u agent hc attach take-over (take-over)" {
 		t.Errorf("the take-over's attach command from its task call is %q", got)
 	}
 
-	if err := d.store.setPersonForgeToken("7", "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now); err != nil {
-		t.Fatal(err)
-	}
+	setForgeToken(t, d.store, "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now)
 	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
 	if ok, err := d.store.addExecution("env1", "e-env", now); !ok || err != nil {
 		t.Fatalf("add the dev environment's Execution: %v %v", ok, err)
 	}
 	taskCall("e-env")
-	if got := attachOf("env1", "e-env"); got != "ssh -t agent-1 sudo -u agent hc attach shell (shell)" {
+	if got := attachOf("env1", "e-env"); got != "ssh agent-1 -t sudo -u agent hc attach shell (shell)" {
 		t.Errorf("the dev environment's attach command is %q", got)
 	}
 }
 
-func TestTheAttachCommandNamesTheRunnersMachineNotTheMachineThatTheWrapperSends(t *testing.T) {
+func TestTheVMCommandsNameTheRunnersMachineNotTheMachineThatTheWrapperSends(t *testing.T) {
 	w := newEnvironmentWorld(t, func(c *Config) {
-		c.TakeOverAttach = "gcloud compute ssh {vm} --zone {zone} -- -t sudo -u {run_user} hc attach {terminal}"
+		c.VMSSH = "gcloud compute ssh {vm} --zone {zone} --"
 	})
 	rec := w.call(t, "/executions/e1/task", map[string]string{"vm": "203.0.113.5", "zone": "us-east1-b", "run_user": "agent"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the task call: %d %s", rec.Code, rec.Body)
 	}
 	executions, err := w.d.store.executionsOf("r1")
-	const want = "gcloud compute ssh env-r1 --zone europe-west4-b -- -t sudo -u agent hc attach shell"
-	if err != nil || len(executions) != 1 || executions[0].VM != "env-r1" || executions[0].Attach != want {
-		t.Errorf("the Execution is %+v (%v), want the Runner's VM env-r1 and the attach command %q", executions, err, want)
+	const prefix = "gcloud compute ssh env-r1 --zone europe-west4-b --"
+	if err != nil || len(executions) != 1 || executions[0].VM != "env-r1" ||
+		executions[0].Attach != prefix+" -t sudo -u agent hc attach shell" ||
+		executions[0].Shell != prefix+" -t sudo -n -iu agent" || executions[0].RootShell != prefix+" -t sudo -n -i" ||
+		executions[0].HerdrVia != prefix+" -T sudo -n -u agent -H hc connect #" {
+		t.Errorf("the Execution is %+v (%v), want the Runner's VM env-r1 and the four commands after %q", executions,
+			err, prefix)
+	}
+
+	w.d.store.vmSSH = "ssh -J bastion {vm}"
+	executions, err = w.d.store.executionsOf("r1")
+	if err != nil || len(executions) != 1 || executions[0].Shell != "ssh -J bastion env-r1 -t sudo -n -iu agent" {
+		t.Errorf("after a change of the setting the Execution is %+v (%v), want the commands of the new setting",
+			executions, err)
 	}
 }
 

@@ -57,6 +57,13 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 			e.setupFailedNote(err)
 		}
 	}
+	e.prepareShells(ctx, environ)
+	if e.task.SignInError != "" {
+		e.addShellNote(e.task.SignInError + ". So the CLI and the solidtrace MCP server of claude are not signed in " +
+			"as you here. To try again, stop this dev environment (solidtrace stop " + e.task.RunID + ") and start it " +
+			"again with solidtrace env start: the stop saves your work, and the new start restores it.")
+	}
+	e.installPlugin(ctx, environ)
 	e.reportStep(dispatcherapi.StepSetup)
 	e.setupDone = true
 	checkpointing, stopCheckpoints := context.WithCancel(e.marked)

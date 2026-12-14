@@ -86,9 +86,16 @@ class Organization < ApplicationRecord
       organization.validate
       organization.errors.each { |error| (problems["#{organization.slug}.#{error.attribute}"] ||= []) << error.message }
     end
-    transaction { found.each_value(&:save!) } if problems.empty?
+    transaction { found.each_value { |organization| save_and_revoke_sign_ins(organization) } } if problems.empty?
     DispatcherUrlsSave.new(problems)
   end
+
+  def self.save_and_revoke_sign_ins(organization)
+    moved = organization.dispatcher_url_changed?
+    organization.save!
+    ApiToken.sign_ins.where(organization: organization).destroy_all if moved
+  end
+  private_class_method :save_and_revoke_sign_ins
 
   def factory_project_choices
     factory_projects.map { |p| { name: p.name, slug: p.slug } }

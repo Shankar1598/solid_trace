@@ -15,6 +15,10 @@ class Dispatcher
       error = body.is_a?(Hash) ? body["error"].presence : nil
       super(error || "The Dispatcher refused the request (HTTP #{status}).")
     end
+
+    def server_fault?
+      status >= 500
+    end
   end
 
   Result = Data.define(:answer, :error, :status) do

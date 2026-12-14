@@ -315,15 +315,21 @@ type Execution struct {
 	// Form is FormHeadless or FormInteractive (a take-over).
 	Form string `json:"form,omitempty"`
 	// VM is the machine that the Execution runs on, as its Runner names
-	// it, and Attach the command that attaches a person to a take-over on
-	// it (the Dispatcher's Take-over setting). Terminal is the hc terminal
+	// it, and Attach the command that attaches a person to the terminal
+	// of a take-over or of a dev environment on it. The Dispatcher makes
+	// it, Shell (a login shell as the run user), RootShell (sudo -i, for a
+	// person with general sudo on the VM) and HerdrVia (the --via of `hc
+	// machine add`) from its VM-ssh setting. Terminal is the hc terminal
 	// that Attach attaches to (TerminalTakeOver or TerminalShell). A
-	// Dispatcher sets it only for an Attach that it made from its
-	// Take-over setting: an older Dispatcher gives the command that its
-	// wrapper sent, and no Terminal, and the CLI does not run that command.
-	VM       string `json:"vm,omitempty"`
-	Attach   string `json:"attach,omitempty"`
-	Terminal string `json:"terminal,omitempty"`
+	// Dispatcher sets it only for an Attach that it made from its own
+	// setting: an older Dispatcher gives the command that its wrapper
+	// sent, and no Terminal, and the CLI does not run that command.
+	VM        string `json:"vm,omitempty"`
+	Attach    string `json:"attach,omitempty"`
+	Shell     string `json:"shell,omitempty"`
+	RootShell string `json:"root_shell,omitempty"`
+	HerdrVia  string `json:"herdr_via,omitempty"`
+	Terminal  string `json:"terminal,omitempty"`
 	// TakenOverBy is the person who took the Run over, for an Execution
 	// in the interactive form.
 	TakenOverBy *Person `json:"taken_over_by,omitempty"`
@@ -455,6 +461,17 @@ type Task struct {
 	// Execution got (from 'claude setup-token'). Only the harness gets it,
 	// as CLAUDE_CODE_OAUTH_TOKEN.
 	AccountToken string `json:"account_token"`
+	// ClaudeToken is the Personal Claude token of the person who started a
+	// dev environment ("": the person has none). The person's shells get it
+	// as CLAUDE_CODE_OAUTH_TOKEN. A task Run never gets it.
+	ClaudeToken string `json:"claude_token,omitempty"`
+	// DevEnvironmentToken is the Dev environment token of the person who
+	// started a dev environment (nil: the person's switch is off). A task
+	// Run never gets it.
+	DevEnvironmentToken *DevEnvironmentToken `json:"dev_environment_token,omitempty"`
+	// SignInError says why a dev environment has no DevEnvironmentToken
+	// when its starter's switch is on ("": no error).
+	SignInError string `json:"sign_in_error,omitempty"`
 	// SessionID is the Agent session id: --session-id for the first
 	// Execution, --resume when Resume is true.
 	SessionID string `json:"session_id"`
@@ -619,9 +636,9 @@ const (
 )
 
 // TaskRequest is the body of the wrapper's task call. RunUser is the user
-// that runs the agent. The Dispatcher puts it, the Execution's terminal,
-// and the Runner's names of the machine and its zone in its Take-over
-// setting to make the Execution's Attach. The wrapper sends no machine
+// that runs the agent. With it, the Execution's terminal, and the Runner's
+// names of the machine and its zone, the Dispatcher makes the Execution's
+// commands from its VM-ssh setting. The wrapper sends no machine
 // name and no command, because the agent can change what the wrapper
 // sends. RunUser must be empty or a PlaceName.
 //
@@ -755,6 +772,27 @@ type LogsEvent struct {
 	DrainSeconds float64   `json:"drain_seconds,omitempty"`
 	At           time.Time `json:"at"`
 }
+
+// PluginsEvent is the body of the wrapper's plugins call: the Claude Code
+// plugins that the .claude/settings.json of a task Run's checkout enables.
+// Loaded are the ids that the harness loads, Failed the ones that it does
+// not load, with the reason. The Dispatcher records a run event for it.
+type PluginsEvent struct {
+	Loaded []string        `json:"loaded"`
+	Failed []PluginFailure `json:"failed,omitempty"`
+	At     time.Time       `json:"at"`
+}
+
+// PluginFailure is a plugin that a task Run does not load, with the
+// reason.
+type PluginFailure struct {
+	Plugin string `json:"plugin"`
+	Reason string `json:"reason"`
+}
+
+// AllPlugins is the Plugin of a PluginFailure when the wrapper could not
+// find which plugins the settings enable: no plugin of the settings loads.
+const AllPlugins = ""
 
 // Limits are the time limits of an Execution, in seconds. At a limit, the
 // wrapper interrupts the agent and ends the Execution with the reason
@@ -961,6 +999,29 @@ type MCPToken struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	URL       string    `json:"url"`
 }
+
+// DevEnvironmentToken is a child token of the Dev environment sign-in token
+// of the person who started a dev environment, with sessions:write and mcp,
+// until the end of the Run's total limit plus 1 hour. The Dispatcher revokes it at the
+// Execution's end. The wrapper writes it, as JSON, in the file that
+// EnvTokenFile names, and the CLI signs in with it as the person.
+type DevEnvironmentToken struct {
+	// URL is the Console URL, and MCPURL the URL of its MCP server.
+	URL    string `json:"url"`
+	MCPURL string `json:"mcp_url"`
+	// IngestURL is the URL of the agent ingest API.
+	IngestURL string    `json:"ingest_url"`
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+	// Person is the person's name, and Organization the slug of the
+	// person's Organization.
+	Person       string `json:"person"`
+	Organization string `json:"organization"`
+}
+
+// EnvTokenFile is the name of the variable in a dev environment's shells
+// that names the file of the person's DevEnvironmentToken.
+const EnvTokenFile = "SOLIDTRACE_TOKEN_FILE"
 
 // MCPServer is a remote MCP server that the harness calls over HTTPS,
 // with the headers of each request.
@@ -1294,24 +1355,38 @@ type Committer struct {
 }
 
 // PersonForgeTokenPath is the person's own forge token, under Path: GET
-// reads its state, PUT sets it (SetPersonForgeToken), and DELETE clears
-// it. The person is the one of the request's token, so a person can set,
-// read and clear only their own. Only Console's own factory token can set
-// and clear it (403 for another token): a token must not set another
-// token. Each answer is a PersonForgeToken, never the token.
+// reads its state, PUT sets it (SetPersonToken), and DELETE clears it.
+// The person is the one of the request's token, so a person can set, read
+// and clear only their own. Only Console's own factory token can set and
+// clear it (403 for another token): a token must not set another token.
+// Each answer is a PersonToken, never the token. The token is a Bitbucket
+// API token of the person's Atlassian account. The commits of the person's
+// dev environments have the name and the email that SolidTrace gives for
+// the person at each start.
 const PersonForgeTokenPath = "/me/forge-token"
 
-// SetPersonForgeToken is the body of a set of the person's own forge
-// token: a Bitbucket API token of the person's Atlassian account. The
-// commits of the person's dev environments have the name and the email
-// that SolidTrace gives for the person at each start.
-type SetPersonForgeToken struct {
+// PersonClaudeTokenPath is the person's own Claude token, under Path, with
+// the same methods and rules as PersonForgeTokenPath. The token is the
+// output of 'claude setup-token' on the person's computer. The shells of
+// the person's dev environments get it as CLAUDE_CODE_OAUTH_TOKEN.
+const PersonClaudeTokenPath = "/me/claude-token"
+
+// PersonSignInTokenPath is the person's Dev environment sign-in token,
+// under Path, with the same methods and rules as PersonForgeTokenPath. It
+// is a SolidTrace API token with sessions:write, mcp and tokens:create,
+// which Console makes when the person turns on "Sign in my Dev
+// environments". The Dispatcher makes a child token of it, a
+// DevEnvironmentToken, for each dev environment of the person.
+const PersonSignInTokenPath = "/me/sign-in-token"
+
+// SetPersonToken is the body of a set of a person's own token.
+type SetPersonToken struct {
 	Token string `json:"token"`
 }
 
-// PersonForgeToken is the state of the person's own forge token. SetAt is
-// when the person set it (nil: no token).
-type PersonForgeToken struct {
+// PersonToken is the state of a person's own token. SetAt is when the
+// person set it (nil: no token).
+type PersonToken struct {
 	SetAt *time.Time `json:"set_at"`
 }
 
@@ -1793,6 +1868,17 @@ func (c *Client) Get(ctx context.Context, id string) (Run, error) {
 func (c *Client) Environments(ctx context.Context) ([]Run, error) {
 	var runs Runs
 	err := c.call(ctx, http.MethodGet, "/environments", nil, &runs)
+	return runs.Runs, err
+}
+
+// ActiveRuns reads the token's person's Active Runs, newest first: the
+// Runs that the person started, and the Runs with a take-over of the
+// person that has not ended. A taken-over Run is one of them only while
+// the person holds its take-over. They have no Executions. A Dispatcher
+// from before the Run picker answers 404.
+func (c *Client) ActiveRuns(ctx context.Context) ([]Run, error) {
+	var runs Runs
+	err := c.call(ctx, http.MethodGet, "/active-runs", nil, &runs)
 	return runs.Runs, err
 }
 

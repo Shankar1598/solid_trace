@@ -264,7 +264,9 @@ class McpRunToolsTest < ActiveSupport::TestCase
     events = [ event(1, "2026-11-15T10:00:00Z", "created"), event(2, "2026-11-15T10:00:00Z", "queued"),
                event(3, "2026-11-15T10:00:00Z", "take_over", "run.started_interactive" => true),
                event(4, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
-                     "execution.form" => "interactive", "execution.attach" => "ssh -t env-r1 sudo -u agent hc attach shell"),
+                     "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t sudo -u agent hc attach shell",
+                     "execution.shell" => "ssh env-r1 -t sudo -n -iu agent", "execution.root_shell" => "ssh env-r1 -t sudo -n -i",
+                     "execution.herdr_via" => "ssh env-r1 -T sudo -n -u agent -H hc connect #"),
                event(5, "2026-11-15T10:01:40Z", "start_step", "execution.id" => "x1", "step.name" => "cloned", "step.seconds" => 10.2),
                event(6, "2026-11-15T10:01:43Z", "start_step", "execution.id" => "x1", "step.name" => "setup returned", "step.seconds" => 13.1) ]
     ready = event(7, "2026-11-15T10:01:44Z", "start_step", "execution.id" => "x1", "step.name" => "shell ready", "step.seconds" => 14.0)
@@ -278,15 +280,19 @@ class McpRunToolsTest < ActiveSupport::TestCase
       events + [ ready, event(8, "2026-11-15T11:00:00Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "stopped") ])
     ended = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal %w[attach ready start_steps run], got.keys.first(4), "the attach command comes first"
-    assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
-    assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", true ], got.values_at("attach", "ready")
+    assert_equal %w[attach shell root_shell herdr_via ready start_steps run], got.keys.first(7), "the commands come first"
+    assert_equal [ "ssh env-r1 -t sudo -u agent hc attach shell", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
+    assert_equal [ "ssh env-r1 -t sudo -u agent hc attach shell", "ssh env-r1 -t sudo -n -iu agent", "ssh env-r1 -t sudo -n -i",
+                   "ssh env-r1 -T sudo -n -u agent -H hc connect #", true ], got.values_at("attach", "shell", "root_shell", "herdr_via", "ready")
+    assert_equal [ "ssh env-r1 -t sudo -n -iu agent", "ssh env-r1 -T sudo -n -u agent -H hc connect #" ],
+      got["executions"].first.values_at("shell", "herdr_via"), "the Execution has the commands too"
     assert_equal [ [ "queued", "2026-11-15T10:00:00Z", nil ], [ "VM ready", "2026-11-15T10:01:30Z", 90 ], [ "cloned", "2026-11-15T10:01:40Z", 10 ],
                    [ "setup returned", "2026-11-15T10:01:43Z", 3 ], [ "shell ready", "2026-11-15T10:01:44Z", 1 ] ],
       got["start_steps"].map { |s| s.values_at("name", "time", "seconds") }
     assert_equal [ "environment", "dev-us-east1", "env-r1" ], got["run"].values_at("run_kind", "machine_kind", "vm")
     assert_not got["run"].key?("kind"), "the kind of the last event is not a field of the Run"
-    assert_equal [ nil, false ], ended.values_at("attach", "ready"), "an ended dev environment has no attach command"
+    assert_equal [ nil, nil, nil, nil, false ], ended.values_at("attach", "shell", "root_shell", "herdr_via", "ready"),
+      "an ended dev environment has no command"
     assert_not got.key?("data_disk"), "with the Factory off, no data disk"
   end
 
@@ -300,7 +306,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
     got = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal %w[attach ready start_steps data_disk run], got.keys.first(5)
+    assert_equal %w[attach shell root_shell herdr_via ready start_steps data_disk run], got.keys.first(8)
     assert_equal({ "name" => "data-r0", "run" => "r0", "new" => false, "used" => true, "next" => true,
                    "deletes_at" => "2026-12-15T11:00:00Z", "deleted_at" => nil }, got["data_disk"])
     assert_equal [], got["memory"]

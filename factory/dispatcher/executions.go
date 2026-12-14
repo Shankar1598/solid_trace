@@ -104,8 +104,8 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			"'.', '_' and '-' that starts with a letter or a digit")
 		return
 	}
-	machine := place{vm: e.vm, zone: e.zone, runUser: request.RunUser, terminal: terminalOf(e.kind, e.form)}
-	if err := d.store.setPlace(e.id, machine, machine.attach(d.config.takeOverAttach())); err != nil {
+	machine := place{vm: e.vm, zone: e.zone, runUser: request.RunUser}
+	if err := d.store.setPlace(e.id, machine); err != nil {
 		d.serverError(w, "keep the Execution's machine", err)
 		return
 	}
@@ -129,7 +129,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "open the Execution's forge token", err)
 		return
 	}
-	var accountToken string
+	var accountToken, starterClaudeToken string
 	if e.kind != dispatcherapi.RunEnvironment {
 		accountToken, err = d.store.accountToken(e.account)
 		if errors.Is(err, errNotFound) {
@@ -155,6 +155,8 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			d.serverError(w, "open the account's token", err)
 			return
 		}
+	} else if starterClaudeToken, err = d.store.starterToken(claudeToken, e.runID); err != nil && !errors.Is(err, errNotFound) {
+		d.log.Warn("a dev environment starts with no Personal Claude token", "execution", e.id, "error", err)
 	}
 	file, err := d.store.factoryFile(e.id)
 	if err != nil {
@@ -252,43 +254,62 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			return
 		}
 	}
+	var devEnvironmentToken *dispatcherapi.DevEnvironmentToken
+	var signInError string
+	if e.kind == dispatcherapi.RunEnvironment {
+		devEnvironmentToken, err = d.devEnvironmentToken(r.Context(), e, run)
+		if errors.Is(err, errEnded) {
+			writeProblem(w, http.StatusConflict, errEnded.Error())
+			return
+		}
+		if err != nil {
+			d.log.Warn("a dev environment starts with no sign-in", "execution", e.id, "error", err)
+			signInError = "the Dispatcher could not make your dev environment token at SolidTrace"
+			if errors.Is(err, errNoAnswer) {
+				signInError += ", because SolidTrace did not answer"
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, dispatcherapi.Task{
-		RunID:             e.runID,
-		ExecutionID:       e.id,
-		Prompt:            prompt,
-		MessageID:         dispatcherapi.TaskMessageID(e.id),
-		Repository:        repository,
-		CloneURL:          cloneURL,
-		BaseBranch:        run.baseBranch,
-		TaskList:          run.taskList,
-		Branch:            dispatcherapi.RunBranch(e.runID),
-		GitURL:            f.GitBaseURL(),
-		Project:           run.project,
-		Folder:            run.folder,
-		ForgeUsername:     cmp.Or(access.user, f.GitUser()),
-		ForgeToken:        access.token,
-		Committer:         access.committer,
-		AccountToken:      accountToken,
-		SessionID:         run.sessionID,
-		Resume:            run.resume,
-		IngestURL:         d.config.ingestURL(),
-		Limits:            run.limits,
-		Uploads:           uploads,
-		MCP:               mcp,
-		MCPServers:        servers,
-		Secrets:           secrets,
-		Logs:              logs,
-		FactoryFile:       file.Path,
-		Setup:             setup,
-		Checks:            file.Checks,
-		SaveExclude:       file.SaveExclude,
-		WIPRef:            wipRef,
-		CheckpointSeconds: int64(d.config.CheckpointInterval / time.Second),
-		Messages:          run.messages,
-		Form:              run.form,
-		Restore:           run.restore,
-		Kind:              e.kind,
-		LostMachine:       run.lostMachine,
+		RunID:               e.runID,
+		ExecutionID:         e.id,
+		Prompt:              prompt,
+		MessageID:           dispatcherapi.TaskMessageID(e.id),
+		Repository:          repository,
+		CloneURL:            cloneURL,
+		BaseBranch:          run.baseBranch,
+		TaskList:            run.taskList,
+		Branch:              dispatcherapi.RunBranch(e.runID),
+		GitURL:              f.GitBaseURL(),
+		Project:             run.project,
+		Folder:              run.folder,
+		ForgeUsername:       cmp.Or(access.user, f.GitUser()),
+		ForgeToken:          access.token,
+		Committer:           access.committer,
+		AccountToken:        accountToken,
+		ClaudeToken:         starterClaudeToken,
+		DevEnvironmentToken: devEnvironmentToken,
+		SignInError:         signInError,
+		SessionID:           run.sessionID,
+		Resume:              run.resume,
+		IngestURL:           d.config.ingestURL(),
+		Limits:              run.limits,
+		Uploads:             uploads,
+		MCP:                 mcp,
+		MCPServers:          servers,
+		Secrets:             secrets,
+		Logs:                logs,
+		FactoryFile:         file.Path,
+		Setup:               setup,
+		Checks:              file.Checks,
+		SaveExclude:         file.SaveExclude,
+		WIPRef:              wipRef,
+		CheckpointSeconds:   int64(d.config.CheckpointInterval / time.Second),
+		Messages:            run.messages,
+		Form:                run.form,
+		Restore:             run.restore,
+		Kind:                e.kind,
+		LostMachine:         run.lostMachine,
 	})
 }
 
@@ -307,14 +328,18 @@ func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, e
 		}
 	}
 	if e.kind == dispatcherapi.RunEnvironment {
-		own, err := d.store.starterForgeToken(e.runID)
+		token, err := d.store.starterToken(forgeToken, e.runID)
 		if errors.Is(err, errNotFound) {
 			return forgeAccess{}, errStarterHasNoForgeToken
 		}
 		if err != nil {
 			return forgeAccess{}, fmt.Errorf("open the Personal Bitbucket token of the person who started the dev environment: %w", err)
 		}
-		return forgeAccess{connection: c, user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
+		committer, err := d.store.starterCommitter(e.runID)
+		if err != nil {
+			return forgeAccess{}, fmt.Errorf("read the committer of the person who started the dev environment: %w", err)
+		}
+		return forgeAccess{connection: c, user: forge.BitbucketAPITokenUser, token: token, committer: &committer}, nil
 	}
 	return forgeAccess{connection: c, token: c.token}, nil
 }
@@ -336,6 +361,10 @@ type place struct {
 	vm, zone, runUser, terminal string
 }
 
+func placeOf(vm, zone, runUser string, kind dispatcherapi.RunKind, form string) place {
+	return place{vm: vm, zone: zone, runUser: runUser, terminal: terminalOf(kind, form)}
+}
+
 func terminalOf(kind dispatcherapi.RunKind, form string) string {
 	switch {
 	case kind == dispatcherapi.RunEnvironment:
@@ -346,15 +375,31 @@ func terminalOf(kind dispatcherapi.RunKind, form string) string {
 	return ""
 }
 
-// attach gives "" when the Runner names the machine with a name that is
-// not a dispatcherapi.PlaceName: the node reports its own zone.
-func (p place) attach(template string) string {
-	if !dispatcherapi.PlaceName(p.vm) || (p.zone != "" && !dispatcherapi.PlaceName(p.zone)) || p.runUser == "" ||
-		p.terminal == "" {
-		return ""
+// ssh reads -t and -T after the host, so one prefix serves each.
+type reachCommands struct {
+	attach, shell, rootShell, herdrVia string
+}
+
+func (p place) commands(vmSSH string) reachCommands {
+	if !dispatcherapi.PlaceName(p.vm) || (p.zone != "" && !dispatcherapi.PlaceName(p.zone)) ||
+		!dispatcherapi.PlaceName(p.runUser) || p.terminal == "" {
+		return reachCommands{}
 	}
-	return strings.NewReplacer("{vm}", p.vm, "{zone}", p.zone, "{run_user}", p.runUser, "{terminal}", p.terminal).
-		Replace(template)
+	prefix := strings.NewReplacer("{vm}", p.vm, "{zone}", p.zone).Replace(vmSSH) + " "
+	return reachCommands{
+		attach:    prefix + "-t sudo -u " + p.runUser + " hc attach " + p.terminal,
+		shell:     prefix + "-t sudo -n -iu " + p.runUser,
+		rootShell: prefix + "-t sudo -n -i",
+		// Herdr runs its via as sh -c '<via> "$1"', with its own command
+		// line in $1. The # drops that line, so the VM runs exactly hc
+		// connect, the one Herdr command that the image's sudo rule allows.
+		herdrVia: prefix + "-T sudo -n -u " + p.runUser + " -H hc connect #",
+	}
+}
+
+func (c reachCommands) details() map[string]string {
+	return map[string]string{"execution.attach": c.attach, "execution.shell": c.shell,
+		"execution.root_shell": c.rootShell, "execution.herdr_via": c.herdrVia}
 }
 
 func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request, e storedExecution) {

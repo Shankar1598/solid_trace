@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+[ $# -ge 2 ] || { echo "usage: vm-ssh CONTAINER [-t|-T] COMMAND..." >&2; exit 2; }
+container="$1"
+shift
+terminal=
+case "$1" in
+  -t) terminal=-t; shift ;;
+  -T) shift ;;
+esac
+exec docker exec -i $terminal -u engineer -w /home/engineer "$container" sh -c "$*"

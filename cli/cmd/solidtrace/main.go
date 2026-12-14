@@ -15,6 +15,7 @@ import (
 
 	"github.com/solidtrace/cli/agentsocket"
 	"github.com/solidtrace/cli/command"
+	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/cli/version"
 )
 
@@ -39,12 +40,14 @@ func main() {
 		Version:         version.Version,
 		Detach:          detach,
 		AgentSocket:     os.Getenv(agentsocket.Env),
+		TokenFile:       os.Getenv(dispatcherapi.EnvTokenFile),
 		ClaudeSessionID: os.Getenv(command.ClaudeSessionEnv),
 		ClaudeEffort:    os.Getenv("CLAUDE_EFFORT"),
 		StartClaude:     startClaude,
 		Update:          update,
 		OpenTerminal:    openTerminal,
 		RunAttach:       attachRunner(os.Stdin, os.Stdout),
+		RawTerminal:     rawTerminal(os.Stdin, os.Stdout),
 		StdoutSize:      terminalSize(os.Stdout),
 	}
 	if home, err := os.UserHomeDir(); err == nil || os.Getenv("CLAUDE_CONFIG_DIR") != "" {

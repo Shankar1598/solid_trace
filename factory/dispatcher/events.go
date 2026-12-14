@@ -29,6 +29,7 @@ const (
 	eventLogsStarted      = "logs_started"
 	eventLogsNotSent      = "logs_not_sent"
 	eventLogsStopped      = "logs_stopped"
+	eventPlugins          = "plugins"
 )
 
 const (

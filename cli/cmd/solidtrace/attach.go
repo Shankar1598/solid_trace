@@ -2,11 +2,14 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/term"
 
 	"github.com/solidtrace/cli/command"
 )
@@ -17,6 +20,28 @@ func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
 	}
 	return nil
 }
+
+func rawTerminal(stdin, stdout *os.File) func() (io.ReadWriteCloser, error) {
+	if !isTerminal(stdin) || !isTerminal(stdout) {
+		return nil
+	}
+	return func() (io.ReadWriteCloser, error) {
+		state, err := term.MakeRaw(int(stdin.Fd()))
+		if err != nil {
+			return nil, err
+		}
+		return &rawMode{in: stdin, out: stdout, state: state}, nil
+	}
+}
+
+type rawMode struct {
+	in, out *os.File
+	state   *term.State
+}
+
+func (r *rawMode) Read(p []byte) (int, error)  { return r.in.Read(p) }
+func (r *rawMode) Write(p []byte) (int, error) { return r.out.Write(p) }
+func (r *rawMode) Close() error                { return term.Restore(int(r.in.Fd()), r.state) }
 
 // terminalSize gives 80 by 24 for a terminal that does not give its size.
 func terminalSize(f *os.File) func() command.TerminalSize {

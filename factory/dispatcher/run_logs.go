@@ -163,7 +163,7 @@ func (d *Dispatcher) logsEvent(w http.ResponseWriter, r *http.Request, e storedE
 	if ev.Event == dispatcherapi.LogsStopped {
 		details["logs.drain_seconds"] = ev.DrainSeconds
 	}
-	err := d.store.recordLogsEvent(e.id, kind, details, d.now())
+	err := d.store.recordExecutionEvent(e.id, kind, details, d.now())
 	switch {
 	case errors.Is(err, errEnded):
 		writeProblem(w, http.StatusConflict, errEnded.Error())
@@ -174,7 +174,7 @@ func (d *Dispatcher) logsEvent(w http.ResponseWriter, r *http.Request, e storedE
 	}
 }
 
-func (s *store) recordLogsEvent(executionID, kind string, details map[string]any, at time.Time) error {
+func (s *store) recordExecutionEvent(executionID, kind string, details map[string]any, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

@@ -415,7 +415,7 @@ func New(t testing.TB, options ...Option) *Env {
 		SquidAllowlist:   filepath.Join(squid, "allowlist.txt"),
 		DefaultAllowlist: filepath.Join(squid, "default-allowlist.txt"),
 		SquidReload:      "echo reload >> " + filepath.Join(squid, "reloads"),
-		TakeOverAttach:   TakeOverAttach,
+		VMSSH:            VMSSH,
 	}
 	e.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if e.failCall(w, r) {
@@ -640,10 +640,37 @@ func (p *Person) SetForgeToken() {
 	p.env.t.Helper()
 	p.env.Forge.AddPersonToken(p.ForgeToken(), p.Answer.Username)
 	a := p.ConsoleAPI("PUT", dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath,
-		dispatcherapi.SetPersonForgeToken{Token: p.ForgeToken()})
+		dispatcherapi.SetPersonToken{Token: p.ForgeToken()})
 	if a.Status != http.StatusOK {
 		p.env.t.Fatalf("set the Bitbucket token of %s: %d %s", p.Answer.Username, a.Status, a.Body)
 	}
+}
+
+func (p *Person) SetClaudeToken(token string) {
+	p.env.t.Helper()
+	method, body := "PUT", any(dispatcherapi.SetPersonToken{Token: token})
+	if token == "" {
+		method, body = "DELETE", nil
+	}
+	if a := p.ConsoleAPI(method, dispatcherapi.Path+dispatcherapi.PersonClaudeTokenPath, body); a.Status != http.StatusOK {
+		p.env.t.Fatalf("set the Claude token of %s: %d %s", p.Answer.Username, a.Status, a.Body)
+	}
+}
+
+func (p *Person) SetSignIn(on bool) string {
+	p.env.t.Helper()
+	token := "st_sign_in_of_" + p.Answer.Sub
+	method, body := "DELETE", any(nil)
+	if on {
+		answer := p.Answer
+		answer.TokenType, answer.Scope = "api_token", "sessions:write mcp tokens:create"
+		p.env.SolidTrace.Token(token, answer)
+		method, body = "PUT", dispatcherapi.SetPersonToken{Token: token}
+	}
+	if a := p.ConsoleAPI(method, dispatcherapi.Path+dispatcherapi.PersonSignInTokenPath, body); a.Status != http.StatusOK {
+		p.env.t.Fatalf("set the sign-in of %s: %d %s", p.Answer.Username, a.Status, a.Body)
+	}
+	return token
 }
 
 func (p *Person) Rename(name, email string) {

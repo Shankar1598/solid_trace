@@ -44,13 +44,13 @@ func TestTheMachineKindsAreNodePoolsAndTheFirstIsTheDefault(t *testing.T) {
 		t.Errorf("the wrapper command is %q", c.WrapperCommand)
 	}
 
-	if c.TakeOverAttach != "" {
-		t.Errorf("with no Take-over setting it is %q", c.TakeOverAttach)
+	if c.VMSSH != "" {
+		t.Errorf("with no VM-ssh setting it is %q", c.VMSSH)
 	}
-	const attach = "docker exec -i -u engineer factory-local-{vm} sudo -u {run_user} hc connect"
-	if c, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvTakeOverAttach: attach})); err != nil ||
-		c.TakeOverAttach != attach {
-		t.Errorf("the Take-over setting is %q (%v), want %q", c.TakeOverAttach, err, attach)
+	const iap = "gcloud compute ssh {vm} --zone {zone} --tunnel-through-iap --"
+	if c, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvVMSSH: iap})); err != nil ||
+		c.VMSSH != iap {
+		t.Errorf("the VM-ssh setting is %q (%v), want %q", c.VMSSH, err, iap)
 	}
 
 	c, err = dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvDefaultMachineKind: "large"}))
@@ -125,12 +125,15 @@ func TestTheDispatcherRefusesACreateCommandWithNoDataDisk(t *testing.T) {
 
 func TestTheConfigurationNamesTheOneWrongNomadSetting(t *testing.T) {
 	cases := map[string]map[string]string{
-		dispatcher.EnvNomadAddress:       {dispatcher.EnvNomadAddress: "nomad:4646"},
-		dispatcher.EnvMachineKinds:       {dispatcher.EnvMachineKinds: ""},
-		dispatcher.EnvDefaultMachineKind: {dispatcher.EnvDefaultMachineKind: "huge"},
-		dispatcher.EnvWrapperURL:         {dispatcher.EnvWrapperURL: ""},
-		dispatcher.EnvWrapperCommand:     {dispatcher.EnvWrapperCommand: "factory-wrapper"},
-		dispatcher.EnvTakeOverAttach:     {dispatcher.EnvTakeOverAttach: "ssh {vm}\nrm -rf /"},
+		dispatcher.EnvNomadAddress:        {dispatcher.EnvNomadAddress: "nomad:4646"},
+		dispatcher.EnvMachineKinds:        {dispatcher.EnvMachineKinds: ""},
+		dispatcher.EnvDefaultMachineKind:  {dispatcher.EnvDefaultMachineKind: "huge"},
+		dispatcher.EnvWrapperURL:          {dispatcher.EnvWrapperURL: ""},
+		dispatcher.EnvWrapperCommand:      {dispatcher.EnvWrapperCommand: "factory-wrapper"},
+		dispatcher.EnvVMSSH:               {dispatcher.EnvVMSSH: "ssh {vm}\nrm -rf /"},
+		dispatcher.EnvVMSSH + " command":  {dispatcher.EnvVMSSH: "ssh -t {vm} sudo -u {run_user} hc attach {terminal}"},
+		dispatcher.EnvVMSSH + " run user": {dispatcher.EnvVMSSH: "ssh {run_user}@{vm}"},
+		dispatcher.EnvVMSSH + " terminal": {dispatcher.EnvVMSSH: "ssh {vm} --title {terminal}"},
 	}
 	for _, kinds := range []string{"standard", "standard=0", "standard=12 GB", "a pool=1024", "standard=1024,standard=2048",
 		"standard=1024,dev=30000:environment", "standard=1024,dev=30000:environment:0",
@@ -142,7 +145,7 @@ func TestTheConfigurationNamesTheOneWrongNomadSetting(t *testing.T) {
 	cases[dispatcher.EnvDefaultMachineKind+" dev"] = map[string]string{dispatcher.EnvDefaultMachineKind: "dev",
 		dispatcher.EnvMachineKinds: "standard=12288,dev=30000:environment:15"}
 	all := []string{dispatcher.EnvNomadAddress, dispatcher.EnvMachineKinds, dispatcher.EnvDefaultMachineKind,
-		dispatcher.EnvWrapperURL, dispatcher.EnvWrapperCommand, dispatcher.EnvTakeOverAttach}
+		dispatcher.EnvWrapperURL, dispatcher.EnvWrapperCommand, dispatcher.EnvVMSSH}
 	for name, changes := range cases {
 		t.Run(name, func(t *testing.T) {
 			_, err := dispatcher.LoadConfig("", nomadEnv(changes))
@@ -160,5 +163,32 @@ func TestTheConfigurationNamesTheOneWrongNomadSetting(t *testing.T) {
 	if _, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvNomadAddress: "",
 		dispatcher.EnvMachineKinds: "", dispatcher.EnvWrapperURL: ""})); err != nil {
 		t.Errorf("with no Nomad address: %v", err)
+	}
+}
+
+func TestADispatcherWithTheOldTakeOverSettingRefusesToStartAndGivesTheVMSSHSetting(t *testing.T) {
+	const old = "DISPATCHER_TAKE_OVER_ATTACH"
+	for _, c := range []struct{ name, old, vmSSH, want string }{
+		{"the reference IAP setting",
+			"gcloud compute ssh {vm} --project P --zone {zone} --tunnel-through-iap --strict-host-key-checking=no -- -t sudo -u {run_user} hc attach {terminal}",
+			"", "DISPATCHER_VM_SSH=gcloud compute ssh {vm} --project P --zone {zone} --tunnel-through-iap --strict-host-key-checking=no -- (the part"},
+		{"the old default", "ssh -t {vm} sudo -u {run_user} hc attach {terminal}", "", "DISPATCHER_VM_SSH=ssh {vm} (the part"},
+		{"a setting from before hc attach", "ssh {vm} -- sudo -u {run_user} hc connect", "", "DISPATCHER_VM_SSH=ssh {vm} (the part"},
+		{"a run user in the part that reaches the VM", "ssh {run_user}@{vm} -- sudo -u {run_user} hc connect", "",
+			"set DISPATCHER_VM_SSH to its part that reaches the VM"},
+		{"another command", "my-ssh {vm} {run_user}", "", "set DISPATCHER_VM_SSH to its part that reaches the VM"},
+		{"both settings", "ssh -t {vm} sudo -u {run_user} hc attach {terminal}", "ssh {vm}", "remove " + old},
+	} {
+		_, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{old: c.old, dispatcher.EnvVMSSH: c.vmSSH}))
+		if err == nil || !strings.Contains(err.Error(), old+" is now DISPATCHER_VM_SSH") ||
+			!strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: the error is %v, want one that names %s and says %q", c.name, err, old, c.want)
+		}
+	}
+}
+
+func TestTheDefaultVMSSHSettingIsSsh(t *testing.T) {
+	if dispatcher.DefaultVMSSH != "ssh {vm}" {
+		t.Errorf("the default VM-ssh setting is %q, want ssh {vm}", dispatcher.DefaultVMSSH)
 	}
 }

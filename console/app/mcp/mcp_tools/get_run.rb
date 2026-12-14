@@ -12,7 +12,10 @@ module McpTools
       dev environment), Project, repository, folder, base_branch, trigger, title, actor, PR (url and outcome), the count
       of Executions, active, closed and last_event_at, and for a dev environment machine_kind and vm.
       A dev environment is a person's shell on a new VM, with no agent, report or PR. Its answer starts with attach,
-      the command that attaches to its shell (null when its Execution does not run), ready (true when the shell is
+      the command that attaches to its shell (null when its Execution does not run), shell (a command that opens one
+      more login shell of the run user), root_shell (sudo -i: it needs the role roles/compute.osAdminLogin on the VM),
+      herdr_via (the --via of `hc machine add --name env-<run id>`, which adds the VM to Herdr; solidtrace env shell
+      and solidtrace env herdr run them on the person's computer), ready (true when the shell is
       ready), and start_steps: each step of its start (#{RunView::START_STEPS.join(', ')}) with
       the time it ended and its seconds from the step before. While the Factory is on, it has data_disk: the
       persistent disk of the person's dev environments of the same Project, base branch and machine kind, with the
@@ -25,7 +28,8 @@ module McpTools
       null before the create of the first VM, and null with data_disk_error when the Dispatcher does not answer.
       executions lists each Execution in order: started_at, ended_at, duration_seconds, the reason it ended,
       exit_code, account, VM, the actor who started it, its form (headless, or interactive for a take-over) and,
-      for an interactive Execution, attach: the command that attaches a person to its terminal. report is the last
+      for an interactive Execution, attach: the command that attaches a person to its terminal, and shell, root_shell
+      and herdr_via. report is the last
       report, null when there is none: outcome, summary, question, the checks that the factory's tool ran (command,
       result pass or fail, exit_status, time, output_tail) and the paths of its Run artifacts. events lists each run event in
       order, with its kind, state, actor, message and details, its other Attributes, which show the interventions.

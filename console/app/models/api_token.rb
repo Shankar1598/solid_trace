@@ -8,6 +8,8 @@ class ApiToken < ApplicationRecord
   TOUCH_EVERY = 1.minute
   AGENT_SESSION_ID = /\A[A-Za-z0-9][A-Za-z0-9_-]{0,127}\z/
   MAX_AGENT_SESSION_IDS = 100
+  SIGN_IN_NAME = "Dev environment sign-in"
+  SIGN_IN_DELIVERY_TIME = 15.minutes
 
   belongs_to :user
   belongs_to :organization, optional: true
@@ -15,20 +17,45 @@ class ApiToken < ApplicationRecord
   belongs_to :parent, class_name: "ApiToken", optional: true, inverse_of: :children
   has_many :children, class_name: "ApiToken", foreign_key: :parent_id, inverse_of: :parent, dependent: :delete_all
 
+  attr_accessor :made_by_sign_in_switch
+
   validates :name, presence: true, length: { maximum: 100 }
   validates :token_digest, presence: true, uniqueness: true
   validate :scopes_in_registry, :limits_fit_scopes
-  validate :organization_of_user, :expiry_in_future, :dispatcher_of_admin, :child_fits_parent, on: :create
+  validate :organization_of_user, :expiry_in_future, :dispatcher_of_admin, :sign_in_of_switch, :child_fits_parent,
+           on: :create
 
   def self.issue!(user:, name:, scopes: [], organization_id: nil, expires_at: nil, agent_session_ids: nil, project_id: nil,
                   parent: nil)
+    save_with_secret!(new(user: user, name: name.to_s.strip, scopes: scopes.is_a?(Array) ? scopes.uniq : scopes,
+                          organization_id: organization_id.presence, expires_at: expires_at.presence,
+                          agent_session_ids: agent_session_ids, project_id: project_id.presence, parent: parent))
+  end
+
+  def self.issue_sign_in!(user:, organization:)
+    token = new(user: user, organization: organization, name: SIGN_IN_NAME, scopes: Oauth::Scopes::SIGN_IN)
+    token.made_by_sign_in_switch = true
+    save_with_secret!(token)
+  end
+
+  def self.save_with_secret!(token)
     secret = PREFIX + SecureRandom.urlsafe_base64(SECRET_BYTES)
-    token = create!(user: user, name: name.to_s.strip, token_digest: digest(secret),
-                    scopes: scopes.is_a?(Array) ? scopes.uniq : scopes, organization_id: organization_id.presence,
-                    expires_at: expires_at.presence, agent_session_ids: agent_session_ids,
-                    project_id: project_id.presence, parent: parent)
+    token.token_digest = digest(secret)
+    token.save!
     [ token, secret ]
   end
+  private_class_method :save_with_secret!
+
+  scope :sign_ins, -> { where(parent_id: nil).where("api_tokens.scopes = ?", Oauth::Scopes::SIGN_IN.to_json) }
+
+  # The sign-in tokens that the Dispatcher took, and the ones whose PUT can still run. Another sign-in token is
+  # undelivered: Console stopped, or failed, between the token's commit and the end of its PUT.
+  scope :delivered_sign_ins, lambda {
+    sign_ins.joins("JOIN organizations_users memberships ON memberships.user_id = api_tokens.user_id " \
+                   "AND memberships.organization_id = api_tokens.organization_id")
+      .where("memberships.dev_environment_sign_in_sent_at >= api_tokens.created_at OR api_tokens.created_at > ?",
+             SIGN_IN_DELIVERY_TIME.ago)
+  }
 
   def self.issue_child!(parent:, name:, scopes:, expires_at:, agent_session_ids: nil, project_id: nil)
     parent.children.where(expires_at: ..Time.current).delete_all
@@ -52,11 +79,20 @@ class ApiToken < ApplicationRecord
       (parent_id.nil? || parent&.live?(now: now) == true)
   end
 
-  def dispatcher?
+  def makes_children?
     scopes.is_a?(Array) && scopes.include?(Oauth::Scopes::TOKENS_CREATE)
   end
 
+  def dispatcher?
+    makes_children? && !sign_in?
+  end
+
+  def sign_in?
+    parent_id.nil? && scopes == Oauth::Scopes::SIGN_IN
+  end
+
   def scopes_for_children
+    return Oauth::Scopes::SIGN_IN_CHILDREN if sign_in?
     return [] unless dispatcher?
 
     (scopes - [ Oauth::Scopes::TOKENS_CREATE ]) | Oauth::Scopes::FOR_CHILDREN
@@ -98,9 +134,9 @@ class ApiToken < ApplicationRecord
   end
 
   def dispatcher_scopes_fit
-    return unless dispatcher? && parent_id.nil?
+    return unless makes_children? && parent_id.nil?
 
-    if scopes.sort != Oauth::Scopes::DISPATCHER.sort
+    if !sign_in? && scopes.sort != Oauth::Scopes::DISPATCHER.sort
       errors.add(:scopes, "tokens:create is only for the Dispatcher's token, which has exactly these scopes: " \
                           "#{Oauth::Scopes::DISPATCHER.join(', ')}.")
     end
@@ -118,9 +154,16 @@ class ApiToken < ApplicationRecord
     errors.add(:scopes, "Only an Admin of #{organization.name} can make the Dispatcher's token (tokens:create).")
   end
 
+  def sign_in_of_switch
+    return if !sign_in? || made_by_sign_in_switch
+
+    errors.add(:scopes, "Only the switch Sign in my Dev environments (Settings → Account) makes a token with " \
+                        "#{Oauth::Scopes::SIGN_IN.join(', ')}.")
+  end
+
   def child_fits_parent
     return if parent.nil?
-    return errors.add(:parent, "That token cannot make child tokens.") unless parent.dispatcher?
+    return errors.add(:parent, "That token cannot make child tokens.") unless parent.makes_children?
 
     names = scopes.is_a?(Array) ? scopes : []
     child_scopes_fit(names)
@@ -141,7 +184,7 @@ class ApiToken < ApplicationRecord
   end
 
   def child_limits_fit(names)
-    if (names & [ "sessions:write", "sessions:read" ]).any? && agent_session_ids.nil?
+    if (names & [ "sessions:write", "sessions:read" ]).any? && agent_session_ids.nil? && !parent.sign_in?
       errors.add(:limits, "A child token with sessions:write or sessions:read needs a list of Agent session ids.")
     end
     return unless names.include?(Oauth::Scopes::MCP_READ)

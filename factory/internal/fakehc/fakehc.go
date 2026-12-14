@@ -149,6 +149,17 @@ func (h *HC) Core() (env []string, uid int) {
 	return core.Env, core.UID
 }
 
+// CoreDir is the folder of the core: hc gives it to a terminal that starts
+// through its API with no folder.
+func (h *HC) CoreDir() string {
+	var core struct {
+		CWD string `json:"cwd"`
+	}
+	b, _ := os.ReadFile(filepath.Join(h.dir, "core"))
+	_ = json.Unmarshal(b, &core)
+	return core.CWD
+}
+
 func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	dir := getenv(EnvDir)
 	if dir == "" {
@@ -457,7 +468,8 @@ func livePID(dir string) int {
 }
 
 func core(dir string) int {
-	b, _ := json.Marshal(map[string]any{"uid": os.Getuid(), "env": os.Environ(), "pid": os.Getpid()})
+	cwd, _ := os.Getwd()
+	b, _ := json.Marshal(map[string]any{"uid": os.Getuid(), "env": os.Environ(), "pid": os.Getpid(), "cwd": cwd})
 	tmp := filepath.Join(dir, fmt.Sprintf("core.%d", os.Getpid()))
 	if os.WriteFile(tmp, b, 0o666) != nil || os.Rename(tmp, filepath.Join(dir, "core")) != nil {
 		return 1

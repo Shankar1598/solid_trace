@@ -191,7 +191,7 @@ type startedRun struct {
 
 // setPlace keeps a VM and a zone only when they are dispatcherapi.PlaceName
 // names: the CLI prints the VM in the person's terminal.
-func (s *store) setPlace(id string, p place, attach string) error {
+func (s *store) setPlace(id string, p place) error {
 	if !dispatcherapi.PlaceName(p.vm) {
 		p.vm = ""
 	}
@@ -199,9 +199,9 @@ func (s *store) setPlace(id string, p place, attach string) error {
 		p.zone = ""
 	}
 	_, err := s.db.Exec(`UPDATE executions SET vm = CASE WHEN ? != '' THEN ? ELSE vm END,
-		zone = CASE WHEN ? != '' THEN ? ELSE zone END, run_user = CASE WHEN ? != '' THEN ? ELSE run_user END,
-		attach = CASE WHEN ? != '' THEN ? ELSE attach END WHERE id = ? AND state != ?`,
-		p.vm, p.vm, p.zone, p.zone, p.runUser, p.runUser, attach, attach, id, dispatcherapi.ExecutionEnded)
+		zone = CASE WHEN ? != '' THEN ? ELSE zone END, run_user = CASE WHEN ? != '' THEN ? ELSE run_user END
+		WHERE id = ? AND state != ?`,
+		p.vm, p.vm, p.zone, p.zone, p.runUser, p.runUser, id, dispatcherapi.ExecutionEnded)
 	return err
 }
 
@@ -305,7 +305,7 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 		if logs.project != "" {
 			details["logs.project"] = logs.project
 		}
-		if err := addPlace(tx, id, details); err != nil {
+		if err := s.addPlaceAndCommands(tx, id, details); err != nil {
 			return run, err
 		}
 		if err := recordEvent(tx, at, runID, eventExecutionStarted, details); err != nil {
@@ -764,18 +764,18 @@ func (s *store) requeueExecution(id, reason string, at time.Time) (bool, error) 
 }
 
 func (s *store) executionsOf(runID string) ([]dispatcherapi.Execution, error) {
-	return executionsIn(context.Background(), s.db, runID)
+	return executionsIn(context.Background(), s.db, runID, s.vmSSH)
 }
 
 type contextQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func executionsIn(ctx context.Context, q contextQuerier, runID string) ([]dispatcherapi.Execution, error) {
+func executionsIn(ctx context.Context, q contextQuerier, runID, vmSSH string) ([]dispatcherapi.Execution, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
-		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name, ready_at,
-		logs_project, (SELECT kind FROM runs WHERE runs.id = executions.run_id) FROM executions WHERE run_id = ?
-		ORDER BY dispatched_at, rowid`, runID)
+		exit_code, background_tasks_killed, account, form, vm, zone, run_user, taken_over_by_id, taken_over_by_name,
+		ready_at, logs_project, (SELECT kind FROM runs WHERE runs.id = executions.run_id) FROM executions
+		WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -786,14 +786,17 @@ func executionsIn(ctx context.Context, q contextQuerier, runID string) ([]dispat
 		var dispatched int64
 		var started, ended, delivered, exit, ready sql.NullInt64
 		var byID, byName string
+		var zone, runUser string
 		var kind dispatcherapi.RunKind
 		if err := rows.Scan(&e.ID, &e.State, &dispatched, &started, &ended, &delivered, &e.EndReason, &exit,
-			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName, &ready,
-			&e.LogsProject, &kind); err != nil {
+			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &zone, &runUser, &byID, &byName,
+			&ready, &e.LogsProject, &kind); err != nil {
 			return nil, err
 		}
-		if e.Attach != "" {
-			e.Terminal = terminalOf(kind, e.Form)
+		machine := placeOf(e.VM, zone, runUser, kind, e.Form)
+		if c := machine.commands(vmSSH); c.attach != "" {
+			e.Attach, e.Shell, e.RootShell, e.HerdrVia, e.Terminal = c.attach, c.shell, c.rootShell, c.herdrVia,
+				machine.terminal
 		}
 		if e.Form == "" {
 			e.Form = dispatcherapi.FormHeadless

@@ -180,10 +180,10 @@ func proxyOf(client *http.Client) func(*http.Request) (*url.URL, error) {
 	return nil
 }
 
-func printPlainHTTP(w io.Writer, e dispatcherapi.Execution) {
+func printPlainHTTP(w io.Writer, name, command string) {
 	fmt.Fprintf(w, "The Dispatcher is reached over plain http on another network or through a proxy, so this CLI "+
 		"does not run a command that it got that way. Use an https Dispatcher URL (--dispatcher), or the tailnet "+
-		"with no proxy (NO_PROXY). The attach command:\n  %s\n", e.Attach)
+		"with no proxy (NO_PROXY). The %s command:\n  %s\n", name, command)
 }
 
 func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
@@ -196,22 +196,29 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 		printOlderDispatcher(env.Stdout, e)
 		return 0
 	}
-	if !runsAttachFrom(client.URL, proxyOf(client.HTTP)) {
-		printPlainHTTP(env.Stdout, e)
-		return 0
-	}
-	fmt.Fprintf(env.Stdout, "Attaching: %s\n", e.Attach)
-	code, err := env.RunAttach(e.Attach)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
-		return 1
-	}
-	if code != 0 {
-		fmt.Fprintf(env.Stderr, "The attach command ended with exit code %d.\n  %s\n", code, e.Attach)
+	code, ran := runFromDispatcher(env, client, verb, "attach", "Attaching", e.Attach)
+	if !ran || code != 0 {
 		return code
 	}
 	printAfterAttach(ctx, env, client, run, e)
 	return 0
+}
+
+func runFromDispatcher(env Env, client *dispatcherapi.Client, verb, name, doing, command string) (code int, ran bool) {
+	if !runsAttachFrom(client.URL, proxyOf(client.HTTP)) {
+		printPlainHTTP(env.Stdout, name, command)
+		return 0, false
+	}
+	fmt.Fprintf(env.Stdout, "%s: %s\n", doing, command)
+	code, err := env.RunAttach(command)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
+		return 1, false
+	}
+	if code != 0 {
+		fmt.Fprintf(env.Stderr, "The %s command ended with exit code %d.\n  %s\n", name, code, command)
+	}
+	return code, true
 }
 
 // printAfterAttach says how the terminal ended. When the person exits the
@@ -255,7 +262,7 @@ func attach(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	if len(positional) != 1 {
+	if len(positional) > 1 {
 		fmt.Fprintln(env.Stderr, "solidtrace attach: give one RUN_ID")
 		return 2
 	}
@@ -264,7 +271,11 @@ func attach(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)
 		return 1
 	}
-	run, err := client.Get(ctx, positional[0])
+	id, picked, code := runIDOf(ctx, env, client, positional, attachPick)
+	if !picked {
+		return code
+	}
+	run, err := client.Get(ctx, id)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)
 		return 1

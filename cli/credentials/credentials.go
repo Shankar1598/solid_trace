@@ -48,11 +48,12 @@ type Credentials struct {
 	AccessTokenExpiresAt time.Time     `json:"access_token_expires_at,omitzero"`
 	RefreshToken         string        `json:"refresh_token,omitempty"`
 	Organization         *Organization `json:"organization,omitempty"`
+	Person               string        `json:"person,omitempty"`
+	Fixed                bool          `json:"-"`
 }
 
-// SignedIn is true when the credentials hold a refresh token.
 func (c Credentials) SignedIn() bool {
-	return c.RefreshToken != ""
+	return c.RefreshToken != "" || c.Fixed
 }
 
 // Store is the credentials file in a directory.

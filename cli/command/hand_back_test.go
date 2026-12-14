@@ -45,13 +45,6 @@ func handBack(t *testing.T, args ...string) (int, string, string, []dispatcherap
 	return code, stdout.String(), stderr.String(), bodies
 }
 
-func TestHandBackWithNoRunIDExitsWithTwoAndCallsNoDispatcher(t *testing.T) {
-	code, _, stderr, bodies := handBack(t)
-	if code != 2 || !strings.Contains(stderr, "give a RUN_ID") || len(bodies) != 0 {
-		t.Errorf("exit %d, stderr %q, %d hand-back calls; want 2, the usage and no call", code, stderr, len(bodies))
-	}
-}
-
 func TestHandBackJoinsTheWordsOfTheMessage(t *testing.T) {
 	code, stdout, stderr, bodies := handBack(t, "r1", "Open", "the PR", "now")
 	if code != 0 || len(bodies) != 1 || bodies[0].Text != "Open the PR now" {

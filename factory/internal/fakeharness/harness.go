@@ -54,6 +54,9 @@ func Command(stream string) (program string, env []string) {
 }
 
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
+	if len(args) > 0 && args[0] == "plugin" {
+		return plugin(args[1:], stdout, stderr, getenv)
+	}
 	f, err := parseFlags(args)
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
@@ -82,6 +85,7 @@ type flags struct {
 	sessionID, resume, permissionMode string
 	settings                          string
 	mcpConfig                         string
+	pluginDirs                        []string
 	replay                            bool
 	disallowed                        map[string]bool
 	print                             bool
@@ -131,6 +135,8 @@ func parseFlags(args []string) (flags, error) {
 			f.settings = get()
 		case "--mcp-config":
 			f.mcpConfig = get()
+		case "--plugin-dir":
+			f.pluginDirs = append(f.pluginDirs, get())
 		case "--model", "--setting-sources", "--append-system-prompt", "--allowedTools", "--allowed-tools", "--add-dir":
 			get()
 		default:
@@ -181,7 +187,7 @@ func ParseScript(b []byte) ([]map[string]any, error) {
 		if step, ok := o["fake"]; ok {
 			switch step {
 			case "about", "await_message", "await_interrupt", "busy", "deliver", "sleep", "exit", "run", "tool", "stop",
-				"await_eof":
+				"await_eof", "skill":
 			default:
 				return nil, fmt.Errorf("line %d: no step %q", n+1, step)
 			}
@@ -392,6 +398,8 @@ func (h *harness) step(line map[string]any, stderr io.Writer) (code int, exit bo
 		return intOf(line["code"]), true
 	case "run":
 		h.run(line, stderr)
+	case "skill":
+		h.skill(line)
 	case "tool":
 		if !h.tool(line, stderr) {
 			return intOf(line["eof_code"]), true
@@ -550,6 +558,9 @@ func (h *harness) event(line map[string]any) {
 	if e["type"] == "system" && e["subtype"] == "init" {
 		e["cwd"] = h.cwd
 		e["permissionMode"] = h.flags.permissionMode
+		if len(h.flags.pluginDirs) > 0 {
+			e["plugins"], e["skills"] = inlinePlugins(h.flags.pluginDirs)
+		}
 		if tools, ok := e["tools"].([]any); ok {
 			kept := []any{}
 			for _, t := range tools {

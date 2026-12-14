@@ -125,6 +125,7 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	}
 
 	typeLine(t, env, terminal, "echo hello-$((40+2))", "hello-42")
+	typeLine(t, env, terminal, `(cd && bash -il -c 'echo "new-shell-in-${PWD##*/}"' 2>/dev/null)`, "new-shell-in-shop")
 	typeLine(t, env, terminal, "echo changed > vendor/lib/lib.rb && echo top > app.txt && echo done-1", "done-1")
 
 	if got := ana.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {

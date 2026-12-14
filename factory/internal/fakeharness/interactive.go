@@ -24,9 +24,10 @@ func interactive(f flags, stdin io.Reader, stdout, stderr io.Writer, getenv func
 			tools = append(tools, t)
 		}
 	}
+	plugins, _ := inlinePlugins(f.pluginDirs)
 	h.write(map[string]any{"type": "system", "subtype": "init", "form": "interactive", "session_id": h.sessionID,
 		"cwd": cwd, "permissionMode": f.permissionMode, "tools": tools, "resumed": f.resume != "",
-		"mcp_servers": mcpServers(f.mcpConfig)})
+		"mcp_servers": mcpServers(f.mcpConfig), "plugins": plugins})
 	screen := func(text string) {
 		h.outMu.Lock()
 		defer h.outMu.Unlock()

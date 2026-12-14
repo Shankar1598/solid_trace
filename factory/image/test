@@ -210,7 +210,21 @@ assert "working" in state.get("enum", []) or "working" in state.get("description
 ' || want "hc get with status_ms, and a status whose states have working"
 }
 
+plugin_folder_is_the_releases_and_roots() {
+  local sums='find . -type f | LC_ALL=C sort | xargs -d "\n" sha256sum; find . -type f -perm -u+x | LC_ALL=C sort'
+  local got expected
+  got="$(as root sh -c "cd /opt/solidtrace/marketplace && $sums")" || want "/opt/solidtrace/marketplace"
+  expected="$(cd "$work" && rm -rf release && mkdir -p release/cli && cp -R "$repo/.claude-plugin" release/ &&
+    cp -R "$repo/cli/plugin" release/cli/ && cd release && sh -c "$sums")"
+  [ "$got" = "$expected" ] ||
+    want "the marketplace file and the plugin of the checkout: $(diff <(echo "$expected") <(echo "$got") | head -n 8)"
+  [ -z "$(as root find /opt/solidtrace ! -user root -o ! -group root -o -perm /022)" ] ||
+    want "root:root and no write for others on each file in /opt/solidtrace"
+  as agent test -r /opt/solidtrace/marketplace/cli/plugin/.claude-plugin/plugin.json || want "the plugin readable by the run user"
+}
+
 check "each part is at its pinned version: Claude Code, hc, Vector, the wrapper and the agent CLI" each_part_is_at_its_pinned_version
+check "/opt/solidtrace/marketplace has the marketplace file and the plugin of the release, and root owns it" plugin_folder_is_the_releases_and_roots
 check "hc get gives the terminal's status that the wrapper reads: its state, and status_ms" hc_gives_the_terminal_status_that_the_wrapper_reads
 check "root owns each part, and the run user cannot change one" parts_are_roots_and_the_run_user_cannot_change_them
 
@@ -230,7 +244,7 @@ access_group_member_has_exactly_one_rule() {
   as root visudo -c >/dev/null || want "visudo accepts the sudoers files"
   as root sh -c 'getent passwd person >/dev/null || useradd --create-home --groups eng-team person'
   rules="$(as person sudo -n -l | sed -n '/may run the following commands/,$p' | sed 1d | sed 's/^ *//' | grep -v '^$')"
-  [ "$rules" = "(agent) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell" ] || want "one rule, got: $rules"
+  [ "$rules" = "(agent) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell, /bin/bash \"\"" ] || want "one rule, got: $rules"
   [ "$(as root ls /etc/sudoers.d | tr '\n' ' ')" = "README factory-take-over " ] || want "only the take-over rule in /etc/sudoers.d"
 }
 
@@ -251,6 +265,10 @@ take_over_rule_refuses_everything_else() {
   sudo_refused person -u agent /usr/local/bin/hc attach take-over extra
   sudo_refused person -u agent /usr/local/bin/hc attach
   sudo_refused person -u agent /bin/sh -c 'echo RAN'
+  sudo_refused person -u agent /bin/bash -c 'echo RAN'
+  sudo_refused person -iu agent echo RAN
+  sudo_refused person -iu root
+  sudo_refused person -u agent hc connect --session other
   sudo_refused person -u agent factory-wrapper version
   sudo_refused person -u root /usr/local/bin/hc connect
   sudo_refused person -u root /usr/local/bin/hc attach take-over
@@ -264,8 +282,19 @@ take_over_rule_refuses_everything_else() {
   sudo_refused other -u agent hc connect
 }
 
+member_runs_the_shell_and_herdrs_hc_connect() {
+  local out hello='{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}'
+  as root sh -c 'getent passwd person >/dev/null || useradd --create-home --groups eng-team person'
+  out="$(echo 'echo "IN $(id -un) $0"' | as person sudo -n -iu agent 2>&1)" || want "sudo -iu agent for a member, got: $out"
+  [[ $out == *"IN agent -bash"* ]] || want "a login shell of the run user, got: $out"
+  out="$(echo "$hello" | timeout 30 sh -c "docker exec -i -u person -w / $container sudo -n -u agent -H hc connect # \"\$1\"" \
+    sh "sh -c 'exec herdr-core connect'" 2>&1)"
+  grep -q '"id":1,"jsonrpc":"2.0","result":{' <<<"$out" || want "the hello answer of hc connect, got: $out"
+}
+
 check "the run user is not root, is in the docker group and has no password" run_user_is_not_root_and_is_in_the_docker_group
-check "'sudo -l' for a member of the access group shows one rule: hc attach take-over, hc attach shell and hc connect as the run user, no password" access_group_member_has_exactly_one_rule
+check "'sudo -l' for a member of the access group shows one rule: hc attach take-over, hc attach shell, hc connect and a login shell as the run user, no password" access_group_member_has_exactly_one_rule
+check "a member of the access group with no general sudo runs a login shell of the run user and Herdr's hc connect" member_runs_the_shell_and_herdrs_hc_connect
 check "sudo refuses each other command, user and option" take_over_rule_refuses_everything_else
 
 dialogs_are_accepted_in_roots_files() {
@@ -273,6 +302,7 @@ dialogs_are_accepted_in_roots_files() {
   as root grep -q '"skipDangerousModePermissionPrompt": true' "$settings_file" || want "no bypass-mode warning in the managed settings"
   as root grep -q '"DISABLE_AUTOUPDATER": "1"' "$settings_file" || want "no auto-updater in the managed settings"
   as root grep -q '"hasCompletedOnboarding": true' /etc/factory/claude.json || want "the onboarding done in the template"
+  as root grep -q '"theme": "dark"' /etc/factory/claude.json || want "the dark theme in the template"
 }
 check "the managed settings and the template of .claude.json accept the first-run dialogs" dialogs_are_accepted_in_roots_files
 

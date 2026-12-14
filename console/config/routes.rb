@@ -178,7 +178,11 @@ Rails.application.routes.draw do
       end
       resource :capture_setup, only: [ :show ], path: "agent_sessions/setup", controller: "capture_setups"
       resource :user, only: [ :show, :update ], controller: "user_settings"
-      resource :user_forge_token, only: [ :update, :destroy ], path: "user/forge_token", controller: "user_forge_tokens"
+      resource :user_forge_token, only: [ :update, :destroy ], path: "user/forge_token", controller: "user_tokens",
+        defaults: { kind: "forge_token" }
+      resource :user_claude_token, only: [ :update, :destroy ], path: "user/claude_token", controller: "user_tokens",
+        defaults: { kind: "claude_token" }
+      resource :dev_environment_sign_in, only: [ :update, :destroy ], path: "user/dev_environment_sign_in"
       resource :api_token_settings, only: [ :show ], path: "api_tokens", controller: "api_token_settings"
       resource :email_settings, only: [ :show, :update ], path: "email", controller: "email_settings" do
         post :send_test, path: "test"

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_130000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -444,6 +444,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
     t.integer "role", default: 0, null: false
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
+    t.datetime "dev_environment_sign_in_off_at"
+    t.datetime "dev_environment_sign_in_sent_at"
     t.index ["organization_id", "discarded_at"], name: "index_organizations_users_on_organization_id_and_discarded_at"
     t.index ["organization_id", "user_id"], name: "index_organizations_users_on_organization_id_and_user_id", unique: true
     t.index ["user_id"], name: "index_organizations_users_on_user_id"

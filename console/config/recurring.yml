@@ -18,6 +18,10 @@ tasks: &tasks
     class: PullRequestStatesJob
     schedule: every 10 minutes
 
+  dev_environment_sign_in_default:
+    class: DevEnvironmentSignInDefaultJob
+    schedule: every 10 minutes
+
   maintenance_notification_cleanup:
     class: "Maintenance::NotificationCleanupJob"
     schedule: at 3am every day

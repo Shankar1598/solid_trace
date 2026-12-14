@@ -17,9 +17,13 @@ func envCommand(ctx context.Context, args []string, env Env) int {
 			return envStart(ctx, args[1:], env)
 		case "list":
 			return envList(ctx, args[1:], env)
+		case "shell":
+			return envShell(ctx, args[1:], env)
+		case "herdr":
+			return envHerdr(ctx, args[1:], env)
 		}
 	}
-	fmt.Fprintln(env.Stderr, "solidtrace env: give start --region REGION, or list")
+	fmt.Fprintln(env.Stderr, "solidtrace env: give start --region REGION, list, shell RUN_ID or herdr RUN_ID")
 	return 2
 }
 
@@ -121,6 +125,7 @@ func envList(ctx context.Context, args []string, env Env) int {
 		return 0
 	}
 	axi.Help(env.Stdout, "Run `solidtrace attach <id>` to attach to a dev environment's shell",
+		"Run `solidtrace env shell <id>` to open one more shell, or `solidtrace env herdr <id>` to add it to Herdr",
 		"Run `solidtrace stop <id>` to end a dev environment", dataDiskHelp)
 	return 0
 }

@@ -16,9 +16,12 @@ ls "$work/dist" | sort | tr '\n' ' ' | grep -qx 'factory-SHA256SUMS factory-bin-
 mkdir "$work/bin" "$work/recipe"
 tar -xzf "$work/dist/factory-bin-linux-amd64.tar.gz" -C "$work/bin"
 tar -xzf "$work/dist/factory-image-recipe.tar.gz" -C "$work/recipe"
-[ "$(ls "$work/bin" | sort | tr '\n' ' ')" = "factory-wrapper solidtrace " ] || fail "the binaries are: $(ls "$work/bin")"
+[ "$(ls "$work/bin" | sort | tr '\n' ' ')" = "factory-wrapper marketplace solidtrace " ] || fail "the binaries are: $(ls "$work/bin")"
 [ "$("$work/bin/factory-wrapper" version)" = "$tag" ] || fail "the wrapper's version is not $tag"
 "$work/bin/solidtrace" --version 2>&1 | grep -q "$tag" || fail "the agent CLI's version is not $tag"
+diff -r "$here/../../.claude-plugin" "$work/bin/marketplace/.claude-plugin" >/dev/null &&
+  diff -r "$here/../../cli/plugin" "$work/bin/marketplace/cli/plugin" >/dev/null ||
+  fail "the marketplace in the archive is not the marketplace file and the plugin of this checkout"
 file "$work/bin/factory-wrapper" | grep -q 'statically linked' || fail "the wrapper is not static"
 [ -x "$work/recipe/agent-vm.sh" ] && [ -f "$work/recipe/files/managed-settings.json" ] && [ -f "$work/recipe/files/claude.json" ] ||
   fail "the recipe archive lacks the recipe or its files/"

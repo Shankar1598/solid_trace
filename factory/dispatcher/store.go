@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -454,6 +455,37 @@ var migrations = []string{
 		machine_kind, last_used_at) WHERE vm = '' AND deleted_at IS NULL;
 	ALTER TABLE vms ADD COLUMN data_disk TEXT NOT NULL DEFAULT '';
 	CREATE INDEX vms_by_data_disk ON vms (data_disk) WHERE data_disk != '';`,
+
+	`ALTER TABLE executions DROP COLUMN attach;`,
+
+	`CREATE TABLE person_claude_tokens (
+		organization_id TEXT NOT NULL,
+		person_id TEXT NOT NULL,
+		token BLOB NOT NULL,
+		set_at INTEGER NOT NULL,
+		PRIMARY KEY (organization_id, person_id)
+	);`,
+
+	`CREATE TABLE person_committers (
+		organization_id TEXT NOT NULL,
+		person_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		email TEXT NOT NULL,
+		PRIMARY KEY (organization_id, person_id)
+	);
+	INSERT INTO person_committers (organization_id, person_id, name, email)
+		SELECT organization_id, person_id, commit_name, commit_email FROM person_forge_tokens;
+	ALTER TABLE person_forge_tokens DROP COLUMN commit_name;
+	ALTER TABLE person_forge_tokens DROP COLUMN commit_email;`,
+
+	`CREATE TABLE person_sign_in_tokens (
+		organization_id TEXT NOT NULL,
+		person_id TEXT NOT NULL,
+		token BLOB NOT NULL,
+		set_at INTEGER NOT NULL,
+		PRIMARY KEY (organization_id, person_id)
+	);
+	ALTER TABLE execution_tokens ADD COLUMN of_starter INTEGER NOT NULL DEFAULT 0;`,
 }
 
 type store struct {
@@ -464,6 +496,7 @@ type store struct {
 	vmWake        chan struct{}
 	waitAtLimit   bool
 	diskKeep      time.Duration
+	vmSSH         string
 }
 
 var errNotFound = errors.New("not found")
@@ -662,7 +695,7 @@ func (s *store) runWithExecutions(organizationID, id string, at time.Time) (disp
 	if err != nil {
 		return r, err
 	}
-	if r.Executions, err = executionsIn(ctx, conn, r.ID); err != nil {
+	if r.Executions, err = executionsIn(ctx, conn, r.ID, s.vmSSH); err != nil {
 		return r, err
 	}
 	if r.StartSteps, err = startStepsIn(ctx, conn, r); err != nil {
@@ -673,8 +706,24 @@ func (s *store) runWithExecutions(organizationID, id string, at time.Time) (disp
 }
 
 func (s *store) runs(organizationID string, limit int) ([]dispatcherapi.Run, error) {
-	rows, err := s.db.Query(`SELECT `+runColumns+` FROM runs WHERE organization_id = ?
+	return s.queryRuns(`SELECT `+runColumns+` FROM runs WHERE organization_id = ?
 		ORDER BY created_at DESC, id DESC LIMIT ?`, organizationID, limit)
+}
+
+func (s *store) activeRuns(organizationID, personID string, limit int) ([]dispatcherapi.Run, error) {
+	const holds = `EXISTS (SELECT 1 FROM executions e WHERE e.run_id = runs.id AND e.taken_over_by_id = ?
+		AND e.state != ?)`
+	return s.queryRuns(`SELECT `+runColumns+` FROM runs WHERE organization_id = ?
+		AND `+activeRunSQL(dispatcherapi.StateTakenOver)+`
+		AND ((started_by_kind = '' AND started_by_id = ?) OR `+holds+`) AND (state != ? OR `+holds+`)
+		ORDER BY created_at DESC, id DESC LIMIT ?`,
+		slices.Concat([]any{organizationID}, activeRunArgs(dispatcherapi.StateTakenOver),
+			[]any{personID, personID, dispatcherapi.ExecutionEnded, dispatcherapi.StateTakenOver, personID,
+				dispatcherapi.ExecutionEnded, limit})...)
+}
+
+func (s *store) queryRuns(query string, args ...any) ([]dispatcherapi.Run, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

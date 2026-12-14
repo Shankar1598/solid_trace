@@ -28,6 +28,7 @@ type ChildToken struct {
 	ProjectID       string
 	Secret          string
 	Revoked         bool
+	Parent          string
 }
 
 type Upload struct {
@@ -51,7 +52,14 @@ type storedFile struct {
 func (r *Recorder) RefuseChildTokens(status int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.refuseChildren = status
+	r.refuseChildren, r.refuseChildrenFor = status, 0
+}
+
+// RefuseNextChildTokens refuses only the next n child token calls.
+func (r *Recorder) RefuseNextChildTokens(n, status int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refuseChildren, r.refuseChildrenFor = status, n
 }
 
 func (r *Recorder) RefusePath(path string) {
@@ -108,7 +116,9 @@ func answerJSON(w http.ResponseWriter, status int, v any) {
 func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, call Call) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, active := r.answers[r.CallerToken]; call.Authorization != "Bearer "+r.CallerToken || !active {
+	token, _ := strings.CutPrefix(call.Authorization, "Bearer ")
+	parent, active := r.answers[token]
+	if !active || token != r.CallerToken && !slices.Contains(strings.Fields(parent.Scope), "tokens:create") {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		answerJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 		return
@@ -116,7 +126,7 @@ func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, ca
 	if req.Method == http.MethodDelete {
 		id := strings.TrimPrefix(req.URL.Path, ChildTokensPath+"/")
 		for _, c := range r.children {
-			if c.ID == id && !c.Revoked {
+			if c.ID == id && c.Parent == token && !c.Revoked {
 				c.Revoked = true
 				delete(r.answers, c.Secret)
 				w.WriteHeader(http.StatusNoContent)
@@ -126,8 +136,13 @@ func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, ca
 		answerJSON(w, http.StatusNotFound, map[string]string{"error": "That token is not a child token of this token."})
 		return
 	}
-	if r.refuseChildren != 0 {
-		answerJSON(w, r.refuseChildren, map[string]any{"errors": map[string][]string{"base": {"refused by the test"}}})
+	if status := r.refuseChildren; status != 0 {
+		if r.refuseChildrenFor > 0 {
+			if r.refuseChildrenFor--; r.refuseChildrenFor == 0 {
+				r.refuseChildren = 0
+			}
+		}
+		answerJSON(w, status, map[string]any{"errors": map[string][]string{"base": {"refused by the test"}}})
 		return
 	}
 	var body struct {
@@ -153,9 +168,9 @@ func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, ca
 	}
 	n := len(r.children) + 1
 	child := &ChildToken{ID: strconv.Itoa(n), Name: body.Name, Scopes: body.Scopes, ExpiresAt: expires,
-		AgentSessionIDs: body.AgentSessionIDs, ProjectID: body.ProjectID, Secret: fmt.Sprintf("stk_child_%d", n)}
+		AgentSessionIDs: body.AgentSessionIDs, ProjectID: body.ProjectID, Secret: fmt.Sprintf("stk_child_%d", n),
+		Parent: token}
 	r.children = append(r.children, child)
-	parent := r.answers[r.CallerToken]
 	r.answers[child.Secret] = Answer{Sub: parent.Sub, Username: parent.Username, Scope: strings.Join(body.Scopes, " "),
 		Exp: expires.Unix(), Organizations: parent.Organizations}
 	answerJSON(w, http.StatusCreated, map[string]any{"api_token": map[string]any{"id": n, "name": body.Name,

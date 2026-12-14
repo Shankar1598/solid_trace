@@ -124,7 +124,7 @@ func leave(t *testing.T, env *factorytest.Env, terminal string) {
 
 func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachine(t *testing.T) {
 	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) {
-		e.Config.TakeOverAttach = "gcloud compute ssh {vm} --zone {zone} --tunnel-through-iap -- -t sudo -u {run_user} hc attach {terminal}"
+		e.Config.VMSSH = "gcloud compute ssh {vm} --zone {zone} --tunnel-through-iap --"
 	})
 	env.Project("shop")
 	ana, ben := env.Member("Ana"), env.Member("Ben")
@@ -768,13 +768,16 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 	id := inToolCallRun(t, env, ana)
 	vm, attach := takeOverCLI(t, env, ana, id)
 	runUser := env.Runner.RunUser()
-	onMachine := "docker exec -it -u engineer " + vm + " "
-	if attach != onMachine+"sudo -u "+runUser.Username+" hc attach take-over" {
+	onMachine := "ssh -J bastion " + vm + " "
+	if attach != onMachine+"-t sudo -u "+runUser.Username+" hc attach take-over" {
 		t.Fatalf("the attach command is %q", attach)
 	}
-	connect := "sudo -u " + runUser.Username + " hc connect"
 	run := takeOverRuns(t, env, ana, id)
 	takeOver := run.Executions[1]
+	connect, ok := strings.CutPrefix(takeOver.HerdrVia, onMachine+"-T ")
+	if !ok {
+		t.Fatalf("the Herdr via is %q", takeOver.HerdrVia)
+	}
 
 	var terminal string
 	deadline := time.Now().Add(30 * time.Second)
@@ -854,7 +857,7 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	attachAsPerson(t, strings.TrimPrefix(attach, onMachine), `"subtype":"init"`)
+	attachAsPerson(t, strings.TrimPrefix(attach, onMachine+"-t "), `"subtype":"init"`)
 	waitUntil(t, "the attach ended", func() bool {
 		return !slices.ContainsFunc(runUserHCOutside(t, runUser.Uid, nil), func(p string) bool {
 			return strings.HasSuffix(p, " attach take-over")
