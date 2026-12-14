@@ -523,7 +523,7 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 	if config, ok := env["CLAUDE_CONFIG_DIR"]; ok {
 		if cwd, err := os.Getwd(); err != nil {
 			fmt.Fprintln(stderr, "wrapper harness-env:", err)
-		} else if err := prepareClaudeJSON(strings.TrimPrefix(config, "CLAUDE_CONFIG_DIR="), template, cwd); err != nil {
+		} else if err := prepareClaudeJSON(strings.TrimPrefix(config, "CLAUDE_CONFIG_DIR="), template, false, cwd); err != nil {
 			// Claude Code then shows its first-run dialogs; the person
 			// can still answer them.
 			fmt.Fprintln(stderr, "wrapper harness-env: .claude.json:", err)
@@ -543,13 +543,15 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 }
 
 // prepareClaudeJSON puts the keys of the image's template (the onboarding
-// done) and projects[checkout].hasTrustDialogAccepted in
+// done) and projects[dir].hasTrustDialogAccepted of each dir in
 // <config>/.claude.json, and keeps the other keys that the Executions
 // before wrote there. With them, the interactive Claude Code opens at its
-// prompt, with no first-run dialog. It runs as the run user (harness-env),
-// so it writes only what that user can write. With no template, it writes
-// the trust, and gives the error.
-func prepareClaudeJSON(config, template, checkout string) error {
+// prompt, with no first-run dialog. With keep (a dev environment, whose home
+// is the person's), it writes a key only when the file does not have it.
+// It runs as the run user (harness-env, prepare-shells), so it writes only
+// what that user can write. With no template, it writes the trust, and
+// gives the error.
+func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error {
 	path := filepath.Join(config, ".claude.json")
 	got := map[string]any{}
 	if b, err := os.ReadFile(path); err == nil {
@@ -568,7 +570,7 @@ func prepareClaudeJSON(config, template, checkout string) error {
 			templateErr = fmt.Errorf("the template %s: %w", template, err)
 		}
 		for name, value := range keys {
-			if name != "projects" {
+			if _, has := got[name]; name != "projects" && !(keep && has) {
 				got[name] = value
 			}
 		}
@@ -577,12 +579,16 @@ func prepareClaudeJSON(config, template, checkout string) error {
 	if projects == nil {
 		projects = map[string]any{}
 	}
-	project, _ := projects[checkout].(map[string]any)
-	if project == nil {
-		project = map[string]any{}
+	for _, dir := range dirs {
+		project, _ := projects[dir].(map[string]any)
+		if project == nil {
+			project = map[string]any{}
+		}
+		if _, has := project["hasTrustDialogAccepted"]; !(keep && has) {
+			project["hasTrustDialogAccepted"] = true
+		}
+		projects[dir] = project
 	}
-	project["hasTrustDialogAccepted"] = true
-	projects[checkout] = project
 	got["projects"] = projects
 	b, err := json.MarshalIndent(got, "", "  ")
 	if err != nil {

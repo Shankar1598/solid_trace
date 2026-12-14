@@ -57,6 +57,7 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 			e.setupFailedNote(err)
 		}
 	}
+	e.prepareShells(ctx, environ)
 	e.reportStep(dispatcherapi.StepSetup)
 	e.setupDone = true
 	checkpointing, stopCheckpoints := context.WithCancel(e.marked)

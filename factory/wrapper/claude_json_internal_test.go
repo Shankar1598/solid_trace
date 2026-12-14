@@ -15,7 +15,7 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 	checkout := "/workspace/bitbucket.org/example/repo"
 
 	t.Run("a new config directory", func(t *testing.T) {
-		if err := prepareClaudeJSON(config, template, checkout); err != nil {
+		if err := prepareClaudeJSON(config, template, false, checkout); err != nil {
 			t.Fatal(err)
 		}
 		got := readClaudeJSON(t, config)
@@ -33,7 +33,7 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 	t.Run("a file that a headless Execution wrote", func(t *testing.T) {
 		os.WriteFile(filepath.Join(config, ".claude.json"),
 			[]byte(`{"firstStartTime": "x", "projects": {"`+checkout+`": {"allowedTools": ["Bash"]}}}`), 0o600)
-		if err := prepareClaudeJSON(config, template, checkout); err != nil {
+		if err := prepareClaudeJSON(config, template, false, checkout); err != nil {
 			t.Fatal(err)
 		}
 		got := readClaudeJSON(t, config)
@@ -48,7 +48,7 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 
 	t.Run("no template: the trust only", func(t *testing.T) {
 		other := filepath.Join(dir, "other")
-		if err := prepareClaudeJSON(other, filepath.Join(dir, "missing.json"), checkout); err == nil {
+		if err := prepareClaudeJSON(other, filepath.Join(dir, "missing.json"), false, checkout); err == nil {
 			t.Error("no error for a missing template")
 		}
 		if trust := projectOf(t, readClaudeJSON(t, other), checkout)["hasTrustDialogAccepted"]; trust != true {

@@ -353,7 +353,7 @@ func TestAKeptHomeWithALinkedClaudeFolderGivesTheShellWithANoteAndTheWrapperDoes
 	}
 	screen := typeLine(t, env, terminal, `readlink "$HOME/.claude"; ls -A "$HOME/dotfiles/claude"; cat app.rb; `+
 		`echo read-$((1+2))`, "read-3")
-	if !strings.Contains(screen, "dotfiles/claude\nsettings.json\nwork\nread-3") {
+	if !strings.Contains(screen, "dotfiles/claude\n.claude.json\nsettings.json\nwork\nread-3") {
 		t.Errorf("the home and the checkout are not as the person left them:\n%s", screen)
 	}
 	if run := getRun(t, ana, second); run.State != dispatcherapi.StateTakenOver {

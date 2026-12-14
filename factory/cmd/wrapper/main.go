@@ -20,6 +20,8 @@ func main() {
 			os.Exit(wrapper.StopHook(os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 		case wrapper.HarnessEnvCommand:
 			os.Exit(wrapper.HarnessEnv(os.Args[2:], os.Environ(), os.Stderr))
+		case wrapper.PrepareShellsCommand:
+			os.Exit(wrapper.PrepareShells(os.Args[2:], os.Stderr))
 		}
 	}
 	os.Exit(wrapper.Main(context.Background(), os.Getenv, os.Environ(), os.Stderr))

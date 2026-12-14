@@ -1,0 +1,128 @@
+package wrapper
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// PrepareShellsCommand is the wrapper's command that prepares the home of a
+// dev environment for each shell of the person. The wrapper runs it as the
+// run user, so it writes only what that user can write, and it follows the
+// links in the home, as the person's own programs do.
+const PrepareShellsCommand = "prepare-shells"
+
+const shellFileName = ".profile.factory"
+
+// shellInclude is the line that reads the shell file in the person's
+// startup files. A second read of the file does no harm.
+const shellInclude = `[ -r ~/` + shellFileName + ` ] && . ~/` + shellFileName
+
+// shellFile is the content of ~/.profile.factory. Each shell that reads it
+// gets the variables of the dev environment, and an interactive shell that
+// starts in the home or in / goes to the Project's folder. A non-interactive
+// shell (bash -c, as scp and rsync run it) stays where it starts.
+func (e *execution) shellFile() string {
+	dir := shellQuote(e.workDir)
+	return "# SolidTrace writes this file at each start of the dev environment. The next start replaces it.\n" +
+		"export CLAUDE_CONFIG_DIR=" + shellQuote(e.cfg.claudeConfig) + "\n" +
+		"case $- in\n" +
+		`*i*) case $PWD in "$HOME"|/) [ -d ` + dir + ` ] && cd ` + dir + " ;; esac ;;\n" +
+		"esac\n"
+}
+
+// prepareShells runs PrepareShellsCommand as the run user, before the shell
+// is ready. A failure gives a note in the shell: the dev environment starts.
+func (e *execution) prepareShells(ctx context.Context, environ []string) {
+	program, err := ownProgram()
+	if err == nil {
+		err = e.runAsRunUser(ctx, environ, program, PrepareShellsCommand, e.cfg.home, e.shellFile(),
+			e.cfg.claudeTemplate, e.cfg.claudeConfig, e.checkout, e.workDir)
+	}
+	if err != nil {
+		fmt.Fprintf(e.log, "wrapper: warning: prepare the shells: %v\n", err)
+		e.addShellNote("the wrapper could not prepare your shells (" + err.Error() + "). A new shell can start in " +
+			"your home, and claude can show its first-start screens.")
+	}
+}
+
+// PrepareShells writes the shell file in HOME, adds its include line to the
+// person's startup files, and puts the onboarding and the trust of each DIR
+// in CONFIG/.claude.json, with the values that the person has kept.
+func PrepareShells(args []string, stderr io.Writer) int {
+	if len(args) < 4 {
+		fmt.Fprintln(stderr, "wrapper prepare-shells: give HOME FILE TEMPLATE CONFIG [DIR...]")
+		return 2
+	}
+	home, file, template, config, dirs := args[0], args[1], args[2], args[3], args[4:]
+	err := errors.Join(writeShellFile(home, file), prepareClaudeJSON(config, template, true, dirs...))
+	if err != nil {
+		fmt.Fprintln(stderr, "wrapper prepare-shells:", err)
+		return 1
+	}
+	return 0
+}
+
+func writeShellFile(home, content string) error {
+	part, err := os.CreateTemp(home, shellFileName+".part")
+	if err != nil {
+		return err
+	}
+	_, err = part.WriteString(content)
+	if cerr := part.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(part.Name(), filepath.Join(home, shellFileName))
+	}
+	if err != nil {
+		os.Remove(part.Name())
+		return err
+	}
+	return errors.Join(addShellInclude(filepath.Join(home, ".bashrc")), addShellInclude(loginFile(home)))
+}
+
+// loginFile is the startup file that a login bash reads: the first of
+// ~/.bash_profile, ~/.bash_login and ~/.profile that is there. With none,
+// it is ~/.profile, which sh reads too.
+func loginFile(home string) string {
+	for _, name := range []string{".bash_profile", ".bash_login"} {
+		if _, err := os.Stat(filepath.Join(home, name)); err == nil {
+			return filepath.Join(home, name)
+		}
+	}
+	return filepath.Join(home, ".profile")
+}
+
+// addShellInclude adds the include line at the end of path, only when path
+// does not have the exact line. The open follows a link, as the person's
+// shell does when it reads the file.
+func addShellInclude(path string) error {
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if line == shellInclude {
+			return nil
+		}
+	}
+	add := shellInclude + "\n"
+	if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
+		add = "\n" + add
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(add)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}

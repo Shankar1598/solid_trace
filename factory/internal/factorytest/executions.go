@@ -52,6 +52,9 @@ func MainIfAsked() {
 		if len(os.Args) > 1 && os.Args[1] == wrapper.HarnessEnvCommand {
 			os.Exit(wrapper.HarnessEnv(os.Args[2:], os.Environ(), os.Stderr))
 		}
+		if len(os.Args) > 1 && os.Args[1] == wrapper.PrepareShellsCommand {
+			os.Exit(wrapper.PrepareShells(os.Args[2:], os.Stderr))
+		}
 		os.Exit(wrapper.Main(context.Background(), os.Getenv, os.Environ(), os.Stderr))
 	case harnessName:
 		os.Exit(fakeharness.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
@@ -258,6 +261,9 @@ func (r *Runner) HoldClock() {
 
 func (r *Runner) clockFile() string { return filepath.Join(r.dir, "clock") }
 
+// claudeTemplate is the template of .claude.json, as the image has it.
+func (r *Runner) claudeTemplate() string { return filepath.Join(r.dir, "claude.json") }
+
 func (r *Runner) renewIdentities(next time.Time) {
 	for _, execution := range r.Dispatched() {
 		claims := r.Claims(Workload(execution))
@@ -345,6 +351,10 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 		}
 	}
 	if err := os.WriteFile(filepath.Join(r.bin, "mount"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(r.claudeTemplate(), []byte(`{"hasCompletedOnboarding": true, "projects": {}}`),
+		0o644); err != nil {
 		return nil, err
 	}
 	if r.key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
@@ -482,6 +492,7 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvWorkspace + "=" + r.Workspace(x.Execution),
 		wrapper.EnvHome + "=" + r.Home(x.Execution),
 		wrapper.EnvCache + "=" + r.Cache(),
+		wrapper.EnvClaudeTemplate + "=" + r.claudeTemplate(),
 		harness,
 		"PATH=" + path,
 		"SOLIDTRACE_CONFIG_DIR=" + filepath.Join(r.dir, "agent-config"),
