@@ -284,6 +284,36 @@ After the mask, the SolidTrace server removes each match of its Redaction patter
 
 **Revoke an old token at its provider.** The mask finds only the values that the current Execution got. After you replace or delete a Run secret, the mask does not find the old value. So when you rotate a token, revoke the old token at the provider, such as Linear or Notion.
 
+## The repository's plugins in Runs
+
+A task Run gets the Claude Code plugins that the repository enables, as a person who opens the repository in Claude Code gets them. The agent can then use their skills, agents, hooks and MCP servers.
+
+**What the wrapper reads.** Before the agent starts, the wrapper reads `.claude/settings.json` in the Project's folder of the checkout (the folder where the agent starts; Claude Code reads the settings of that folder only). It takes each plugin of `enabledPlugins` whose value is `true`, and the marketplace of each one from `extraKnownMarketplaces`. Two marketplaces need no entry: `claude-plugins-official` (the wrapper adds `anthropics/claude-plugins-official`) and `anthropic-plugin-directory` (Claude Code has it). For example:
+
+```json
+{
+  "enabledPlugins": { "pstack@cursor-plugins": true, "frontend-design@claude-plugins-official": true },
+  "extraKnownMarketplaces": { "cursor-plugins": { "source": { "source": "github", "repo": "cursor/plugins" } } }
+}
+```
+
+The wrapper adds a marketplace of the source `github` (with its `ref`), `git` (with its `ref`), `url`, `directory` or `file`. A relative `path` is a path in the Project's folder, so a marketplace can be in the repository.
+
+**The plugin cache.** Each agent VM keeps the plugins in `/var/cache/factory/claude-plugins`, with one folder for each set of marketplace sources. When a plugin is not in the cache, the wrapper installs it one time, as the agent's user, with the Run's Claude account (the plugins of the Anthropic Directory need a sign-in): `claude plugin marketplace add` and `claude plugin install`, with a limit of 2 minutes. An Execution that starts during the install waits for it, and does not install again. Then each Execution starts the agent with one `--plugin-dir` for each plugin, and installs nothing. The plugin of a `directory` marketplace loads from that folder, so a marketplace in the repository gives the Run's own branch. An install of a few plugins takes about 5 to 10 seconds. A Run that finds its plugins in the cache waits less than a tenth of a second.
+
+- **A VM keeps the version of its install.** A new commit of a marketplace does not reach the Runs of a VM that has the plugin. A new VM installs again. To change the version at once, give the marketplace a new `ref`: that is a new cache folder. Or delete `/var/cache/factory/claude-plugins` on the VMs.
+- **The agent's user can change the cache.** As each folder of `/var/cache/factory`, a Run's agent can write it, and a later Run of another repository on the same VM can load what it wrote. Give the factory only repositories whose members you trust, as for the other caches.
+- **The plugins load as `<name>@inline`.** `--plugin-dir` does not install a plugin. So an `enabledPlugins` policy of your organization, and the policy of the Anthropic Directory, do not apply to the plugins of a task Run.
+- **A plugin that fails never fails a Run.** The Run continues with the plugins that loaded. The `plugins` Run event gives `plugins.loaded` and `plugins.failed`, with the reason of each failure (for example, a marketplace that is not in `extraKnownMarketplaces`, or a host that Squid refuses). The Run page shows them. The next Execution tries a failed plugin again.
+- **The solidtrace plugin comes from the image.** A task Run does not need it: the wrapper uploads the Agent session and opens the PR. When a repository enables `solidtrace@solidtrace`, the wrapper loads the copy of the image, of the same release as the wrapper, with no install.
+- **Take-overs get them too. Dev environments do not:** the person installs plugins in Claude Code there, as on their own computer.
+
+**The allowlist.** Squid must let the agent VMs reach the hosts of the plugins:
+
+- To install: `github.com` (the marketplaces on GitHub, and the plugins of the Anthropic Directory, which come from `github.com/anthropics/claude-plugins-official`) and `api.anthropic.com` (the Directory's catalog). The default allowlist has both (`.github.com`).
+- Another marketplace or plugin can name another git host in its `source`. Add that host.
+- When the agent works: the hosts of the plugins' MCP servers, for example `api.githubcopilot.com` for the `github` plugin, and `registry.npmjs.org` for a server that `npx` starts (such as `playwright`). Add a host with `allowed_hosts` in the repository's Factory file, or in your default allowlist. A server whose host Squid refuses does not connect, and the agent works without it.
+
 ## Run Logs
 
 A task Run can send the output of its dev stack and its tests to SolidTrace, as Logs of a Project. A person or an agent can then read that output after the agent VM is gone. Each Execution sends:
@@ -857,6 +887,7 @@ To check the second factory, start a Run of the Project (`solidtrace start --pro
   For the first release after v0.29.3, bake the agent VM image again after you upgrade the Dispatcher. An older wrapper does not give the agent the [MCP servers](#mcp-servers-in-runs) of the Factory file: the Dispatcher fails each Run whose Factory file has an MCP server until the image has the new wrapper.
   For the release with `hc attach` (see [The VM-ssh setting](#the-vm-ssh-setting)), bake the agent VM image again after you upgrade the Dispatcher. In that release, change a `DISPATCHER_TAKE_OVER_ATTACH` that ends with `hc connect` to `-t ... hc attach {terminal}`. From the release with `solidtrace env shell`, the setting is `DISPATCHER_VM_SSH` (see the next lines): when you upgrade to that release or a later one, set `DISPATCHER_VM_SSH`, not `DISPATCHER_TAKE_OVER_ATTACH`. The Dispatcher now makes the attach command, with the VM and the zone from Nomad and the run user from the wrapper. A take-over on an older wrapper's VM has no attach command, and an older image refuses `hc attach`. The upgrade also clears the attach command of each Execution that started before it, because the older wrapper sent that command, not your template. So `solidtrace attach` cannot attach to a take-over or a dev environment that runs during the upgrade. Tell the people to stop each such dev environment (`solidtrace stop RUN_ID`) and start a new one: the stop saves the work that they did not commit, and the new dev environment restores it. A CLI of this release runs only an attach command from a Dispatcher of its release: with an older Dispatcher, it prints the command and does not run it.
   For the release with `solidtrace env shell` and `solidtrace env herdr`, rename `DISPATCHER_TAKE_OVER_ATTACH` to `DISPATCHER_VM_SSH`, and remove the command at its end (` -t sudo -u {run_user} hc attach {terminal}`): the Dispatcher adds the command to run on the VM. A Dispatcher that has `DISPATCHER_TAKE_OVER_ATTACH` does not start, and its message gives the value of `DISPATCHER_VM_SSH`. Then bake the agent VM image again: its sudo rule now also lets the access group open a login shell of the run user, for `solidtrace env shell`. An older image refuses that shell, and the attach and `solidtrace env herdr` work on it. For `solidtrace env shell --root`, you can also give `roles/compute.osAdminLogin` on each dev environment's VM, only to the person who started it. This is optional: see [The VM-ssh setting](#the-vm-ssh-setting).
+  For the release with [the repository's plugins in Runs](#the-repositorys-plugins-in-runs), upgrade the Dispatcher first, then bake the agent VM image again: the new wrapper loads the plugins of each repository's `.claude/settings.json` in task Runs. An older Dispatcher does not record the `plugins` event (the wrapper writes a warning in its log, and the Run continues). Add the hosts of the plugins' MCP servers to the allowlist (see that section).
   For the release with [Run Logs](#run-logs), bake the agent VM image again after you upgrade the Dispatcher: the image installs Vector, and the Run Logs of an older wrapper are not sent (a `logs_not_sent` event says why). Add `[logs]` to a Factory file only after the Dispatcher runs that release: an older Dispatcher refuses the unknown key `logs`, and then each Run of that repository fails at its start.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
