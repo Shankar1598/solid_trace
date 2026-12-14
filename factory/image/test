@@ -302,6 +302,7 @@ dialogs_are_accepted_in_roots_files() {
   as root grep -q '"skipDangerousModePermissionPrompt": true' "$settings_file" || want "no bypass-mode warning in the managed settings"
   as root grep -q '"DISABLE_AUTOUPDATER": "1"' "$settings_file" || want "no auto-updater in the managed settings"
   as root grep -q '"hasCompletedOnboarding": true' /etc/factory/claude.json || want "the onboarding done in the template"
+  as root grep -q '"theme": "dark"' /etc/factory/claude.json || want "the dark theme in the template"
 }
 check "the managed settings and the template of .claude.json accept the first-run dialogs" dialogs_are_accepted_in_roots_files
 

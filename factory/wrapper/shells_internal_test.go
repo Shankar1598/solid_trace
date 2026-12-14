@@ -32,10 +32,8 @@ func newShellHome(t *testing.T) shellHome {
 
 func (h shellHome) start(t *testing.T) {
 	t.Helper()
-	template := filepath.Join(t.TempDir(), "claude.json")
-	os.WriteFile(template, []byte(`{"hasCompletedOnboarding": true, "projects": {}}`), 0o644)
 	var stderr strings.Builder
-	if code := PrepareShells([]string{h.home, h.e.shellFile(), template, h.config, h.e.cfg.tokenFile(), h.checkout, h.workDir},
+	if code := PrepareShells([]string{h.home, h.e.shellFile(), "../image/files/claude.json", h.config, h.e.cfg.tokenFile(), h.checkout, h.workDir},
 		&stderr); code != 0 {
 		t.Fatalf("prepare-shells: exit %d: %s", code, stderr.String())
 	}
@@ -200,8 +198,8 @@ func TestTheFirstStartAcceptsTheFirstStartScreens(t *testing.T) {
 	h := newShellHome(t)
 	h.start(t)
 	got := readClaudeJSON(t, h.config)
-	if got["hasCompletedOnboarding"] != true {
-		t.Errorf("hasCompletedOnboarding is %v, want true", got["hasCompletedOnboarding"])
+	if got["hasCompletedOnboarding"] != true || got["theme"] != "dark" {
+		t.Errorf("got %v, want the onboarding done and the dark theme of the image's template", got)
 	}
 	for _, dir := range []string{h.checkout, h.workDir} {
 		if trust := projectOf(t, got, dir)["hasTrustDialogAccepted"]; trust != true {
