@@ -89,6 +89,9 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	entries, taskLists := list.Repositories, list.TaskListRepositories
 	listStep := step{name: "Captured repositories"}
 	switch {
+	case errors.Is(err, signin.ErrSignInAgain):
+		steps[0] = refusedSignIn(creds, err)
+		listStep.text = "the list could not be read with no sign-in"
 	case err != nil:
 		listStep.text = fmt.Sprintf("the list could not be read: %v", err)
 		slug := ""
@@ -113,18 +116,20 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	if list.Organization.Name != "" {
 		org = list.Organization.Name
 	}
-	steps[0].text = "signed in to " + creds.InstanceURL
-	if creds.Person != "" {
-		steps[0].text += " as " + creds.Person
+	if steps[0].state == done {
+		steps[0].text = "signed in to " + creds.InstanceURL
+		if creds.Person != "" {
+			steps[0].text += " as " + creds.Person
+		}
+		steps[0].text += ", in the Organization " + org
 	}
-	steps[0].text += ", in the Organization " + org
 	steps = append(steps, listStep)
 
 	sessions, sessionsErr := machineSessions(env)
 	steps = append(steps, uploadsStep(sessions, sessionsErr, now, filepath.Join(env.ConfigDir, "capture.log")))
 
 	switch {
-	case steps[1].state != done || len(entries) == 0:
+	case steps[0].state != done || steps[1].state != done || len(entries) == 0:
 		fmt.Fprintln(out, "Capture is off: no Agent session uploads from this machine. Do each step marked ✗.")
 	case listStep.state != done || steps[3].state == notDone:
 		fmt.Fprintln(out, "Capture has a problem. Do each step marked ✗.")
@@ -158,6 +163,17 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	}
 	printSummary(out, env.ClaudeProjectsDir, sessions)
 	return 0
+}
+
+// refusedSignIn is the Sign-in step when SolidTrace refused the sign-in.
+func refusedSignIn(creds credentials.Credentials, err error) step {
+	s := step{name: "Sign-in", text: err.Error(),
+		fix: "Run the 'solidtrace login' command from Console: Settings → Agent sessions → Capture setup."}
+	if creds.Fixed {
+		s.fix = "Turn on Sign in my Dev environments in Console (Settings → Account) and start a new dev " +
+			"environment, or run 'solidtrace login' in this one."
+	}
+	return s
 }
 
 func pluginStep(claudeDir string) step {

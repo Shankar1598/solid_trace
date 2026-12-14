@@ -36,9 +36,9 @@ type Env struct {
 	// AgentSocket is the path of the agent's socket inside a Run (""
 	// outside one), for `report`.
 	AgentSocket string
-	// TokenFile is the sign-in file of a dev environment
-	// (dispatcherapi.EnvTokenFile; "": none). It takes the place of the
-	// sign-in of `login`.
+	// TokenFile is the file of a dev environment's Dev environment token
+	// (dispatcherapi.EnvTokenFile; "": none). The CLI uses it only when it
+	// has no sign-in of `login`.
 	TokenFile string
 	// ClaudeEffort is CLAUDE_EFFORT, which Claude Code sets in the
 	// environment of its Bash tool: the effort of the agent that runs the

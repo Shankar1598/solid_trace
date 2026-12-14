@@ -91,7 +91,8 @@ func login(ctx context.Context, args []string, env Env) int {
 	}
 	fmt.Fprintf(env.Stdout, "Signed in to %s.\n", instance)
 
-	api := &agentapi.Client{IngestURL: ingest, HTTP: env.HTTP, Tokens: env.Source(), Version: env.Version, Warnings: env.Stderr}
+	api := &agentapi.Client{IngestURL: ingest, HTTP: env.HTTP, Tokens: &signin.Source{Store: store, Client: client},
+		Version: env.Version, Warnings: env.Stderr}
 	list, err := api.CapturedRepositories(ctx)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace login: you are signed in, but the CLI could not get the captured repositories "+
