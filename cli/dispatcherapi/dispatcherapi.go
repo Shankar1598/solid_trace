@@ -465,10 +465,10 @@ type Task struct {
 	// dev environment ("": the person has none). The person's shells get it
 	// as CLAUDE_CODE_OAUTH_TOKEN. A task Run never gets it.
 	ClaudeToken string `json:"claude_token,omitempty"`
-	// SignIn is the Dev environment sign-in of the person who started a dev
-	// environment (nil: the person's switch is off). A task Run never gets
-	// it.
-	SignIn *SignIn `json:"sign_in,omitempty"`
+	// DevEnvironmentToken is the Dev environment token of the person who
+	// started a dev environment (nil: the person's switch is off). A task
+	// Run never gets it.
+	DevEnvironmentToken *DevEnvironmentToken `json:"dev_environment_token,omitempty"`
 	// SessionID is the Agent session id: --session-id for the first
 	// Execution, --resume when Resume is true.
 	SessionID string `json:"session_id"`
@@ -976,12 +976,12 @@ type MCPToken struct {
 	URL       string    `json:"url"`
 }
 
-// SignIn is a child token of the Dev environment sign-in token of the
-// person who started a dev environment, with sessions:write and mcp, until
-// the Run's total limit plus 1 hour. The Dispatcher revokes it at the
+// DevEnvironmentToken is a child token of the Dev environment sign-in token
+// of the person who started a dev environment, with sessions:write and mcp,
+// until the end of the Run's total limit plus 1 hour. The Dispatcher revokes it at the
 // Execution's end. The wrapper writes it, as JSON, in the file that
 // EnvTokenFile names, and the CLI signs in with it as the person.
-type SignIn struct {
+type DevEnvironmentToken struct {
 	// URL is the Console URL, and MCPURL the URL of its MCP server.
 	URL    string `json:"url"`
 	MCPURL string `json:"mcp_url"`
@@ -996,7 +996,7 @@ type SignIn struct {
 }
 
 // EnvTokenFile is the name of the variable in a dev environment's shells
-// that names the file of the person's SignIn.
+// that names the file of the person's DevEnvironmentToken.
 const EnvTokenFile = "SOLIDTRACE_TOKEN_FILE"
 
 // MCPServer is a remote MCP server that the harness calls over HTTPS,
@@ -1351,8 +1351,8 @@ const PersonClaudeTokenPath = "/me/claude-token"
 // under Path, with the same methods and rules as PersonForgeTokenPath. It
 // is a SolidTrace API token with sessions:write, mcp and tokens:create,
 // which Console makes when the person turns on "Sign in my Dev
-// environments". The Dispatcher makes a child token of it (SignIn) for each
-// dev environment of the person.
+// environments". The Dispatcher makes a child token of it, a
+// DevEnvironmentToken, for each dev environment of the person.
 const PersonSignInTokenPath = "/me/sign-in-token"
 
 // SetPersonToken is the body of a set of a person's own token.

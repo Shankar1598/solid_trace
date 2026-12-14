@@ -15,7 +15,7 @@ import (
 // ana@example.com, with a token of acme that the fake server accepts.
 func (w *world) devEnvironment() {
 	w.t.Helper()
-	b, _ := json.Marshal(dispatcherapi.SignIn{URL: w.oauth.URL(), MCPURL: w.oauth.URL() + "/mcp",
+	b, _ := json.Marshal(dispatcherapi.DevEnvironmentToken{URL: w.oauth.URL(), MCPURL: w.oauth.URL() + "/mcp",
 		IngestURL: w.agent.URL(), Token: w.oauth.AccessToken("acme"), ExpiresAt: w.clock.Now().Add(8 * time.Hour),
 		Person: "ana@example.com", Organization: "acme"})
 	w.tokenFile = filepath.Join(w.t.TempDir(), "solidtrace-token")

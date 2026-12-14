@@ -24,7 +24,7 @@ var sessionScopes = []string{"sessions:write", "sessions:read"}
 
 var mcpScopes = []string{"mcp:read"}
 
-var signInScopes = []string{"sessions:write", "mcp"}
+var devEnvironmentTokenScopes = []string{"sessions:write", "mcp"}
 
 // sessionIDPattern is an Agent session id as Claude Code makes it: a UUID
 // in lower case.
@@ -158,10 +158,10 @@ func (d *Dispatcher) mcpToken(ctx context.Context, e storedExecution, started ti
 	return &dispatcherapi.MCPToken{Token: secret, ExpiresAt: expires, URL: d.config.SolidTraceURL + "/mcp"}, nil
 }
 
-// signIn is a child token of the Dev environment sign-in token of the
-// person who started the dev environment, with what the CLI needs to sign
-// in. It is nil when the person's switch is off.
-func (d *Dispatcher) signIn(ctx context.Context, e storedExecution, started time.Time) (*dispatcherapi.SignIn, error) {
+// devEnvironmentToken makes a child token of the Dev environment sign-in
+// token of the person who started the dev environment, with what the CLI
+// needs to sign in. It is nil when the person's switch is off.
+func (d *Dispatcher) devEnvironmentToken(ctx context.Context, e storedExecution, started time.Time) (*dispatcherapi.DevEnvironmentToken, error) {
 	parent, err := d.starterChildren(e.runID)
 	if errors.Is(err, errNotFound) {
 		return nil, nil
@@ -174,7 +174,7 @@ func (d *Dispatcher) signIn(ctx context.Context, e storedExecution, started time
 		return nil, err
 	}
 	secret, err := d.executionToken(ctx, e, parent, child{name: "Dev environment " + e.runID,
-		scopes: signInScopes, expires: expires})
+		scopes: devEnvironmentTokenScopes, expires: expires})
 	if err != nil {
 		return nil, fmt.Errorf("make the dev environment's sign-in token: %w", err)
 	}
@@ -183,7 +183,7 @@ func (d *Dispatcher) signIn(ctx context.Context, e storedExecution, started time
 		Scan(&person, &organization); err != nil {
 		return nil, err
 	}
-	return &dispatcherapi.SignIn{URL: d.config.SolidTraceURL, MCPURL: d.config.SolidTraceURL + "/mcp",
+	return &dispatcherapi.DevEnvironmentToken{URL: d.config.SolidTraceURL, MCPURL: d.config.SolidTraceURL + "/mcp",
 		IngestURL: d.config.ingestURL(), Token: secret, ExpiresAt: expires, Person: person,
 		Organization: organization}, nil
 }

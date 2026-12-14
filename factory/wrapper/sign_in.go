@@ -28,12 +28,12 @@ const solidtraceServerMark = "X-SolidTrace-Dev-Environment"
 // Claude Code uses the entry of the checkout also in its folders. With no
 // sign-in file, it removes the server that the wrapper wrote, and solidtrace
 // from disabledMcpjsonServers.
-func setSolidTraceMCP(config, signInFile, checkout string) error {
-	var signIn *dispatcherapi.SignIn
-	if b, err := os.ReadFile(signInFile); err == nil {
-		signIn = &dispatcherapi.SignIn{}
-		if err := json.Unmarshal(b, signIn); err != nil {
-			return fmt.Errorf("the sign-in file %s: %w", signInFile, err)
+func setSolidTraceMCP(config, tokenFile, checkout string) error {
+	var token *dispatcherapi.DevEnvironmentToken
+	if b, err := os.ReadFile(tokenFile); err == nil {
+		token = &dispatcherapi.DevEnvironmentToken{}
+		if err := json.Unmarshal(b, token); err != nil {
+			return fmt.Errorf("the sign-in file %s: %w", tokenFile, err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -48,7 +48,7 @@ func setSolidTraceMCP(config, signInFile, checkout string) error {
 	servers, _ := project["mcpServers"].(map[string]any)
 	server, _ := servers[solidtraceServer].(map[string]any)
 	headers, _ := server["headers"].(map[string]any)
-	if server != nil && headers[solidtraceServerMark] == nil || server == nil && signIn == nil {
+	if server != nil && headers[solidtraceServerMark] == nil || server == nil && token == nil {
 		return nil
 	}
 	if projects == nil {
@@ -65,11 +65,11 @@ func setSolidTraceMCP(config, signInFile, checkout string) error {
 	}
 	disabled, _ := project["disabledMcpjsonServers"].([]any)
 	disabled = slices.DeleteFunc(disabled, func(name any) bool { return name == solidtraceServer })
-	if signIn == nil {
+	if token == nil {
 		delete(servers, solidtraceServer)
 	} else {
-		servers[solidtraceServer] = map[string]any{"type": "http", "url": signIn.MCPURL,
-			"headers": map[string]any{"Authorization": "Bearer " + signIn.Token,
+		servers[solidtraceServer] = map[string]any{"type": "http", "url": token.MCPURL,
+			"headers": map[string]any{"Authorization": "Bearer " + token.Token,
 				solidtraceServerMark: "the dev environment writes this server at each start"}}
 		disabled = append(disabled, solidtraceServer)
 	}

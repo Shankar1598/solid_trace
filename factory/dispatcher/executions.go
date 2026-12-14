@@ -255,9 +255,9 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			return
 		}
 	}
-	var signIn *dispatcherapi.SignIn
+	var devEnvironmentToken *dispatcherapi.DevEnvironmentToken
 	if e.kind == dispatcherapi.RunEnvironment {
-		signIn, err = d.signIn(r.Context(), e, run.startedAt)
+		devEnvironmentToken, err = d.devEnvironmentToken(r.Context(), e, run.startedAt)
 		if errors.Is(err, errEnded) {
 			writeProblem(w, http.StatusConflict, errEnded.Error())
 			return
@@ -269,44 +269,44 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		}
 	}
 	writeJSON(w, http.StatusOK, dispatcherapi.Task{
-		RunID:             e.runID,
-		ExecutionID:       e.id,
-		Prompt:            prompt,
-		MessageID:         dispatcherapi.TaskMessageID(e.id),
-		Repository:        repository,
-		CloneURL:          cloneURL,
-		BaseBranch:        run.baseBranch,
-		TaskList:          run.taskList,
-		Branch:            dispatcherapi.RunBranch(e.runID),
-		GitURL:            f.GitBaseURL(),
-		Project:           run.project,
-		Folder:            run.folder,
-		ForgeUsername:     cmp.Or(access.user, f.GitUser()),
-		ForgeToken:        access.token,
-		Committer:         access.committer,
-		AccountToken:      accountToken,
-		ClaudeToken:       starterClaudeToken,
-		SignIn:            signIn,
-		SessionID:         run.sessionID,
-		Resume:            run.resume,
-		IngestURL:         d.config.ingestURL(),
-		Limits:            run.limits,
-		Uploads:           uploads,
-		MCP:               mcp,
-		MCPServers:        servers,
-		Secrets:           secrets,
-		Logs:              logs,
-		FactoryFile:       file.Path,
-		Setup:             setup,
-		Checks:            file.Checks,
-		SaveExclude:       file.SaveExclude,
-		WIPRef:            wipRef,
-		CheckpointSeconds: int64(d.config.CheckpointInterval / time.Second),
-		Messages:          run.messages,
-		Form:              run.form,
-		Restore:           run.restore,
-		Kind:              e.kind,
-		LostMachine:       run.lostMachine,
+		RunID:               e.runID,
+		ExecutionID:         e.id,
+		Prompt:              prompt,
+		MessageID:           dispatcherapi.TaskMessageID(e.id),
+		Repository:          repository,
+		CloneURL:            cloneURL,
+		BaseBranch:          run.baseBranch,
+		TaskList:            run.taskList,
+		Branch:              dispatcherapi.RunBranch(e.runID),
+		GitURL:              f.GitBaseURL(),
+		Project:             run.project,
+		Folder:              run.folder,
+		ForgeUsername:       cmp.Or(access.user, f.GitUser()),
+		ForgeToken:          access.token,
+		Committer:           access.committer,
+		AccountToken:        accountToken,
+		ClaudeToken:         starterClaudeToken,
+		DevEnvironmentToken: devEnvironmentToken,
+		SessionID:           run.sessionID,
+		Resume:              run.resume,
+		IngestURL:           d.config.ingestURL(),
+		Limits:              run.limits,
+		Uploads:             uploads,
+		MCP:                 mcp,
+		MCPServers:          servers,
+		Secrets:             secrets,
+		Logs:                logs,
+		FactoryFile:         file.Path,
+		Setup:               setup,
+		Checks:              file.Checks,
+		SaveExclude:         file.SaveExclude,
+		WIPRef:              wipRef,
+		CheckpointSeconds:   int64(d.config.CheckpointInterval / time.Second),
+		Messages:            run.messages,
+		Form:                run.form,
+		Restore:             run.restore,
+		Kind:                e.kind,
+		LostMachine:         run.lostMachine,
 	})
 }
 

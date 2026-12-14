@@ -104,7 +104,7 @@ func readTokenFile(path string) (credentials.Credentials, error) {
 		return credentials.Credentials{}, fmt.Errorf("read the sign-in of this dev environment (%s): %w",
 			dispatcherapi.EnvTokenFile, err)
 	}
-	var f dispatcherapi.SignIn
+	var f dispatcherapi.DevEnvironmentToken
 	if err := json.Unmarshal(b, &f); err != nil || f.URL == "" || f.IngestURL == "" || f.Token == "" {
 		return credentials.Credentials{}, fmt.Errorf("the sign-in of this dev environment (%s) is not valid: %v",
 			path, err)

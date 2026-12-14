@@ -32,12 +32,12 @@ const shellInclude = `[ -r ~/` + shellFileName + ` ] && . ~/` + shellFileName
 // secrets have them.
 func (e *execution) shellFile() string {
 	dir := shellQuote(e.workDir)
-	claudeToken, signIn := shellQuote(e.cfg.claudeToken()), shellQuote(e.cfg.signIn())
+	claudeToken, tokenFile := shellQuote(e.cfg.claudeToken()), shellQuote(e.cfg.tokenFile())
 	return "# SolidTrace writes this file at each start of the dev environment. The next start replaces it.\n" +
 		"if [ -r " + claudeToken + " ]; then\n" +
 		"\tCLAUDE_CODE_OAUTH_TOKEN=$(cat " + claudeToken + ") && export CLAUDE_CODE_OAUTH_TOKEN\n" +
 		"fi\n" +
-		"if [ -r " + signIn + " ]; then export " + dispatcherapi.EnvTokenFile + "=" + signIn + "; fi\n" +
+		"if [ -r " + tokenFile + " ]; then export " + dispatcherapi.EnvTokenFile + "=" + tokenFile + "; fi\n" +
 		"export CLAUDE_CONFIG_DIR=" + shellQuote(e.cfg.claudeConfig) + "\n" +
 		"case $- in\n" +
 		`*i*) case $PWD in "$HOME"|/) [ -d ` + dir + ` ] && cd ` + dir + " ;; esac ;;\n" +
@@ -50,7 +50,7 @@ func (e *execution) prepareShells(ctx context.Context, environ []string) {
 	program, err := ownProgram()
 	if err == nil {
 		err = e.runAsRunUser(ctx, environ, program, PrepareShellsCommand, e.cfg.home, e.shellFile(),
-			e.cfg.claudeTemplate, e.cfg.claudeConfig, e.cfg.signIn(), e.checkout, e.workDir)
+			e.cfg.claudeTemplate, e.cfg.claudeConfig, e.cfg.tokenFile(), e.checkout, e.workDir)
 	}
 	if err != nil {
 		fmt.Fprintf(e.log, "wrapper: warning: prepare the shells: %v\n", err)
@@ -68,12 +68,12 @@ func PrepareShells(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "wrapper prepare-shells: give HOME FILE TEMPLATE CONFIG SIGNIN CHECKOUT [DIR...]")
 		return 2
 	}
-	home, file, template, config, signIn, dirs := args[0], args[1], args[2], args[3], args[4], args[5:]
+	home, file, template, config, tokenFile, dirs := args[0], args[1], args[2], args[3], args[4], args[5:]
 	err := errors.Join(replaceFile(filepath.Join(home, shellFileName), []byte(file), 0o644),
 		addShellInclude(filepath.Join(home, ".bashrc")), addShellInclude(loginFile(home)),
 		prepareClaudeJSON(config, template, true, dirs...))
 	if err == nil {
-		err = setSolidTraceMCP(config, signIn, dirs[0])
+		err = setSolidTraceMCP(config, tokenFile, dirs[0])
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper prepare-shells:", err)

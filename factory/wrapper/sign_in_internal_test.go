@@ -10,15 +10,15 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-func (h shellHome) writeSignIn(t *testing.T, token string) {
+func (h shellHome) writeTokenFile(t *testing.T, token string) {
 	t.Helper()
 	if err := os.MkdirAll(h.e.cfg.secrets(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := json.Marshal(dispatcherapi.SignIn{URL: "https://console.example", MCPURL: "https://console.example/mcp",
+	b, _ := json.Marshal(dispatcherapi.DevEnvironmentToken{URL: "https://console.example", MCPURL: "https://console.example/mcp",
 		Token: token, ExpiresAt: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)})
-	os.Remove(h.e.cfg.signIn())
-	if err := os.WriteFile(h.e.cfg.signIn(), b, 0o400); err != nil {
+	os.Remove(h.e.cfg.tokenFile())
+	if err := os.WriteFile(h.e.cfg.tokenFile(), b, 0o400); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -29,10 +29,10 @@ func TestAShellGetsTheSignInFileOnlyWhenItCanReadIt(t *testing.T) {
 	if got := h.shell(t, h.home, "${SOLIDTRACE_TOKEN_FILE-unset}", "-il"); got != "unset" {
 		t.Errorf("a shell with no sign-in file has SOLIDTRACE_TOKEN_FILE %q", got)
 	}
-	h.writeSignIn(t, "st_child_ana")
+	h.writeTokenFile(t, "st_child_ana")
 	for _, flags := range []string{"-il", "-i", "-l"} {
-		if got := h.shell(t, h.home, "$SOLIDTRACE_TOKEN_FILE", flags); got != h.e.cfg.signIn() {
-			t.Errorf("bash %s has SOLIDTRACE_TOKEN_FILE %q, want %s", flags, got, h.e.cfg.signIn())
+		if got := h.shell(t, h.home, "$SOLIDTRACE_TOKEN_FILE", flags); got != h.e.cfg.tokenFile() {
+			t.Errorf("bash %s has SOLIDTRACE_TOKEN_FILE %q, want %s", flags, got, h.e.cfg.tokenFile())
 		}
 	}
 	if got := h.shell(t, h.home, "${CLAUDE_CODE_PROJECT_DIR_NAME-unset}", "-il"); got != "unset" {
@@ -41,7 +41,7 @@ func TestAShellGetsTheSignInFileOnlyWhenItCanReadIt(t *testing.T) {
 	if os.Getuid() == 0 {
 		return
 	}
-	if err := os.Chmod(h.e.cfg.signIn(), 0); err != nil {
+	if err := os.Chmod(h.e.cfg.tokenFile(), 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.shell(t, h.home, "${SOLIDTRACE_TOKEN_FILE-unset}", "-il"); got != "unset" {
@@ -64,7 +64,7 @@ func TestTheStartSetsTheSolidTraceServerOfTheSignInAndReplacesOnlyItsOwn(t *test
 	os.WriteFile(h.config+"/.claude.json", []byte(`{"projects": {"`+h.checkout+`": {"disabledMcpjsonServers": ["other"],
 		"mcpServers": {"mine": {"type": "stdio", "command": "mine"}}}}}`), 0o600)
 
-	h.writeSignIn(t, "st_child_first")
+	h.writeTokenFile(t, "st_child_first")
 	h.start(t)
 	want := map[string]any{"type": "http", "url": "https://console.example/mcp", "headers": map[string]any{
 		"Authorization": "Bearer st_child_first", solidtraceServerMark: "the dev environment writes this server at each start"}}
@@ -74,7 +74,7 @@ func TestTheStartSetsTheSolidTraceServerOfTheSignInAndReplacesOnlyItsOwn(t *test
 			disabled, want)
 	}
 
-	h.writeSignIn(t, "st_child_second")
+	h.writeTokenFile(t, "st_child_second")
 	h.start(t)
 	server, disabled := solidtraceServerOf(t, h)
 	if headers, _ := server["headers"].(map[string]any); headers["Authorization"] != "Bearer st_child_second" ||
@@ -82,7 +82,7 @@ func TestTheStartSetsTheSolidTraceServerOfTheSignInAndReplacesOnlyItsOwn(t *test
 		t.Errorf("after a second start: server %v, disabled %v; want the new token, and solidtrace once", server, disabled)
 	}
 
-	os.Remove(h.e.cfg.signIn())
+	os.Remove(h.e.cfg.tokenFile())
 	h.start(t)
 	project := projectOf(t, readClaudeJSON(t, h.config), h.checkout)
 	if server, disabled := solidtraceServerOf(t, h); server != nil || !reflect.DeepEqual(disabled, []any{"other"}) ||
@@ -102,9 +102,9 @@ func TestTheStartKeepsASolidTraceServerThatThePersonAdded(t *testing.T) {
 
 	for _, token := range []string{"st_child_ana", ""} {
 		if token == "" {
-			os.Remove(h.e.cfg.signIn())
+			os.Remove(h.e.cfg.tokenFile())
 		} else {
-			h.writeSignIn(t, token)
+			h.writeTokenFile(t, token)
 		}
 		h.start(t)
 		if server, disabled := solidtraceServerOf(t, h); !reflect.DeepEqual(server, before) || disabled != nil {

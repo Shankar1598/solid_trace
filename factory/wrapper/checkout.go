@@ -548,14 +548,14 @@ func (e *execution) makeSecrets() error {
 			return err
 		}
 	}
-	if e.task.SignIn == nil {
+	if e.task.DevEnvironmentToken == nil {
 		return nil
 	}
-	b, err := json.Marshal(e.task.SignIn)
+	b, err := json.Marshal(e.task.DevEnvironmentToken)
 	if err != nil {
 		return err
 	}
-	return writeSecret(e.cfg.signIn(), b, 0o440, e.runUser.share)
+	return writeSecret(e.cfg.tokenFile(), b, 0o440, e.runUser.share)
 }
 
 // deleteSecrets deletes the secret files of the Execution, then the tmpfs
