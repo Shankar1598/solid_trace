@@ -85,8 +85,32 @@ func (o *repoPluginsOutput) fail(id string, err error) {
 	o.Failed = append(o.Failed, dispatcherapi.PluginFailure{Plugin: id, Reason: err.Error()})
 }
 
+// pluginRetryAfter is the time that the Executions of a VM do not fill a
+// plugin again after its fill failed. A marketplace host that is slow or down
+// would add up to repoPluginsWait to each Execution, and a plugin that never
+// installs would fill again at each Execution. A marketplace host that comes
+// back, or a fix of the marketplace, reaches the Runs in this time.
+const pluginRetryAfter = 15 * time.Minute
+
+const listWait = 10 * time.Second
+
 type pluginRecord struct {
-	Plugins map[string]string `json:"plugins"`
+	Plugins map[string]string        `json:"plugins"`
+	Failed  map[string]pluginFailure `json:"failed,omitempty"`
+}
+
+type pluginFailure struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
+func (r pluginRecord) failedRecently(id string, now time.Time) error {
+	f, ok := r.Failed[id]
+	if !ok || now.Sub(f.At) >= pluginRetryAfter {
+		return nil
+	}
+	return fmt.Errorf("its install failed at %s (%s). The wrapper installs it again from %s", f.At.Format(time.RFC3339),
+		f.Reason, f.At.Add(pluginRetryAfter).Format(time.RFC3339))
 }
 
 func readPluginRecord(entry string) pluginRecord {
@@ -96,6 +120,9 @@ func readPluginRecord(entry string) pluginRecord {
 	}
 	if r.Plugins == nil {
 		r.Plugins = map[string]string{}
+	}
+	if r.Failed == nil {
+		r.Failed = map[string]pluginFailure{}
 	}
 	return r
 }
@@ -210,10 +237,12 @@ func collectCached(ctx context.Context, claude, dir, cache string, plan cachePla
 	key, _ := json.Marshal(plan.sources)
 	sum := sha256.Sum256(key)
 	entry := filepath.Join(cache, "claude-plugins", hex.EncodeToString(sum[:8]))
-	record := readPluginRecord(entry)
+	record, now := readPluginRecord(entry), time.Now()
 	var installErrs map[string]error
 	var fillErr error
-	if slices.ContainsFunc(plan.ids, func(id string) bool { return !exists(record.Plugins[id]) }) {
+	if slices.ContainsFunc(plan.ids, func(id string) bool {
+		return !exists(record.Plugins[id]) && record.failedRecently(id, now) == nil
+	}) {
 		record, installErrs, fillErr = fillPluginCache(ctx, claude, dir, entry, plan)
 	}
 	for _, id := range plan.ids {
@@ -225,6 +254,8 @@ func collectCached(ctx context.Context, claude, dir, cache string, plan cachePla
 			out.fail(id, installErrs[id])
 		case fillErr != nil:
 			out.fail(id, fillErr)
+		case record.failedRecently(id, now) != nil:
+			out.fail(id, record.failedRecently(id, now))
 		case folder == "":
 			out.fail(id, errors.New("claude plugin install recorded no folder for it"))
 		default:
@@ -240,36 +271,57 @@ func fillPluginCache(ctx context.Context, claude, dir, entry string, plan cacheP
 		return readPluginRecord(entry), nil, err
 	}
 	defer unlock()
-	record := readPluginRecord(entry)
+	record, now := readPluginRecord(entry), time.Now()
 	config := filepath.Join(entry, "config")
+	known := knownMarketplaces(config)
 	addErrs := map[string]error{}
 	installErrs := map[string]error{}
 	for _, id := range plan.ids {
-		if exists(record.Plugins[id]) {
+		if exists(record.Plugins[id]) || record.failedRecently(id, now) != nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			installErrs[id] = fmt.Errorf("the fill did not try it, because its time limit ended: %w", ctx.Err())
 			continue
 		}
 		_, marketplace, _ := strings.Cut(id, "@")
 		addErr, added := addErrs[marketplace]
 		if !added && plan.adds[marketplace] != "" {
-			_, addErr = runClaude(ctx, claude, dir, config, "plugin", "marketplace", "add", plan.adds[marketplace])
+			// A second add of a known marketplace does not get its new commits, and update does.
+			if _, ok := known[marketplace]; ok {
+				_, addErr = runClaude(ctx, claude, dir, config, "plugin", "marketplace", "update", marketplace)
+			} else {
+				_, addErr = runClaude(ctx, claude, dir, config, "plugin", "marketplace", "add", plan.adds[marketplace])
+			}
 			addErrs[marketplace] = addErr
 		}
-		if addErr != nil {
-			installErrs[id] = addErr
-		} else if _, err := runClaude(ctx, claude, dir, config, "plugin", "install", id); err != nil {
+		err := addErr
+		if err == nil {
+			_, err = runClaude(ctx, claude, dir, config, "plugin", "install", id)
+		}
+		if err != nil {
 			installErrs[id] = err
+			record.Failed[id] = pluginFailure{At: time.Now(), Reason: err.Error()}
+		} else {
+			delete(record.Failed, id)
 		}
 	}
-	installed, err := listInstalled(ctx, claude, dir, config)
-	if err != nil {
-		return record, installErrs, err
-	}
+	listCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), listWait)
+	defer cancel()
+	installed, listErr := listInstalled(listCtx, claude, dir, config)
 	maps.Copy(record.Plugins, installed)
 	b, _ := json.Marshal(record)
 	if err := replaceFile(filepath.Join(entry, "plugins.json"), b, 0o600); err != nil {
 		fmt.Fprintln(os.Stderr, "wrapper repo-plugins: record the plugin cache:", err)
 	}
-	return record, installErrs, nil
+	return record, installErrs, listErr
+}
+
+func knownMarketplaces(config string) map[string]json.RawMessage {
+	var known map[string]json.RawMessage
+	b, _ := os.ReadFile(filepath.Join(config, "plugins", "known_marketplaces.json"))
+	_ = json.Unmarshal(b, &known)
+	return known
 }
 
 func runClaude(ctx context.Context, claude, dir, config string, args ...string) ([]byte, error) {

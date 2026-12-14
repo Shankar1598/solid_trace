@@ -43,7 +43,7 @@ const gitMarketplaceSettings = `{"enabledPlugins": {"hello@team": true},
 
 func TestAFillAtItsTimeLimitKillsTheChildrenOfClaude(t *testing.T) {
 	dir := checkoutWithSettings(t, gitMarketplaceSettings)
-	claude := fakeClaude(t, `sleep 60 & echo $! >child.pid; wait`)
+	claude := fakeClaude(t, `case "$2" in list) echo '[]' ;; *) sleep 60 & echo $! >child.pid; wait ;; esac`)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 
@@ -249,5 +249,119 @@ func TestTheFolderOfEachPluginOfTheRealClaudePluginList(t *testing.T) {
 	if err != nil || !maps.Equal(folders, want) {
 		t.Errorf("the folders are %v (%v), want %v: the installPath of a github plugin, the readFromFolder of a "+
 			"directory plugin", folders, err, want)
+	}
+}
+
+const listInstalledScript = `list) printf '['; sort -u "$CLAUDE_CONFIG_DIR/installed" |
+  sed 's|.*|{"id":"&","installPath":"'"$CLAUDE_CONFIG_DIR"'/p/&"}|' | paste -sd, -; echo ']' ;;`
+
+const fastAndHangingMarketplaces = `{"enabledPlugins": {"a@fast": true, "z@slow": true},
+	"extraKnownMarketplaces": {
+		"fast": {"source": {"source": "git", "url": "https://fast.example/m.git"}},
+		"slow": {"source": {"source": "git", "url": "https://slow.example/m.git"}}}}`
+
+const hangingMarketplaceClaude = `mkdir -p "$CLAUDE_CONFIG_DIR" && echo "$*" >>"$CLAUDE_CONFIG_DIR/calls"
+case "$*" in
+"plugin marketplace add https://slow.example/m.git") exec sleep 60 ;;
+esac
+case "$2" in
+install) mkdir -p "$CLAUDE_CONFIG_DIR/p/$3" && echo "$3" >>"$CLAUDE_CONFIG_DIR/installed" ;;
+` + listInstalledScript + `
+esac`
+
+func TestAMarketplaceThatHangsFailsOnlyItsPluginAndIsNotFilledAgainForAWhile(t *testing.T) {
+	cache, claude := t.TempDir(), fakeClaude(t, hangingMarketplaceClaude)
+	dir := checkoutWithSettings(t, fastAndHangingMarketplaces)
+	var firstCalls []string
+	for run, reason := range []string{"context deadline exceeded", "The wrapper installs it again from"} {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		out := pluginsOfCheckout(ctx, claude, dir, cache, t.TempDir())
+		cancel()
+		if got := loaded(out); !slices.Equal(got, []string{"a@fast"}) {
+			t.Errorf("Run %d loads %v, want [a@fast]: it installed, and only z@slow hung", run+1, got)
+		}
+		if len(out.Failed) != 1 || out.Failed[0].Plugin != "z@slow" || !strings.Contains(out.Failed[0].Reason, reason) {
+			t.Errorf("Run %d: failed is %+v, want z@slow with %q", run+1, out.Failed, reason)
+		}
+		if run == 0 {
+			firstCalls = fillCalls(t, cache)
+		}
+	}
+	if got := fillCalls(t, cache); !slices.Equal(got, firstCalls) {
+		t.Errorf("the second Run filled again (%q after %q): a hanging marketplace adds its wait to each Execution",
+			got, firstCalls)
+	}
+}
+
+func TestAPluginWhoseInstallFailedInstallsAgainAfterTheRetryTime(t *testing.T) {
+	cache := t.TempDir()
+	claude := fakeClaude(t, `mkdir -p "$CLAUDE_CONFIG_DIR" && echo "$*" >>"$CLAUDE_CONFIG_DIR/calls"
+case "$2" in
+install) echo "Plugin not found" >&2; exit 1 ;;
+list) echo '[]' ;;
+esac`)
+	dir := checkoutWithSettings(t, gitSettings(t, "gone@team"))
+	installs := func() int {
+		return len(slices.DeleteFunc(fillCalls(t, cache), func(c string) bool { return c != "plugin install gone@team" }))
+	}
+	for run := 1; run <= 2; run++ {
+		if out := pluginsOfCheckout(context.Background(), claude, dir, cache, t.TempDir()); len(out.Failed) != 1 {
+			t.Fatalf("Run %d: failed is %+v, want gone@team", run, out.Failed)
+		}
+	}
+	if n := installs(); n != 1 {
+		t.Errorf("two Runs in the retry time installed gone@team %d times, want 1", n)
+	}
+	entry := cacheEntry(t, cache)
+	record := readPluginRecord(entry)
+	record.Failed["gone@team"] = pluginFailure{At: time.Now().Add(-pluginRetryAfter), Reason: "an old failure"}
+	b, _ := json.Marshal(record)
+	if err := os.WriteFile(filepath.Join(entry, "plugins.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	pluginsOfCheckout(context.Background(), claude, dir, cache, t.TempDir())
+
+	if n := installs(); n != 2 {
+		t.Errorf("a Run after the retry time installed gone@team %d times in all, want 2", n)
+	}
+}
+
+// staleCloneClaude keeps a marketplace as Claude Code 2.1.325 does: the first
+// add copies the marketplace, a second add does not change the copy, and
+// update copies it again.
+const staleCloneClaude = `mkdir -p "$CLAUDE_CONFIG_DIR/plugins" && echo "$*" >>"$CLAUDE_CONFIG_DIR/calls"
+known="$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json" clone="$CLAUDE_CONFIG_DIR/clone"
+case "$2 $3" in
+"marketplace add") [ -e "$known" ] || { echo '{"team": {}}' >"$known" && cp "$MARKETPLACE" "$clone"; } ;;
+"marketplace update") cp "$MARKETPLACE" "$clone" ;;
+esac
+case "$2" in
+install) grep -qx "${3%@*}" "$clone" || { echo "Plugin ${3%@*} not found in marketplace team" >&2; exit 1; }
+  mkdir -p "$CLAUDE_CONFIG_DIR/p/$3" && echo "$3" >>"$CLAUDE_CONFIG_DIR/installed" ;;
+` + listInstalledScript + `
+esac`
+
+func TestAPluginThatTheMarketplaceAddedLaterInstallsFromTheCache(t *testing.T) {
+	cache, claude := t.TempDir(), fakeClaude(t, staleCloneClaude)
+	marketplace := filepath.Join(t.TempDir(), "plugins")
+	t.Setenv("MARKETPLACE", marketplace)
+	if err := os.WriteFile(marketplace, []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := pluginsOfCheckout(context.Background(), claude, checkoutWithSettings(t, gitSettings(t, "one@team")), cache,
+		t.TempDir()); !slices.Equal(loaded(out), []string{"one@team"}) {
+		t.Fatalf("the first fill loads %v (failed %+v), want one@team", loaded(out), out.Failed)
+	}
+	if err := os.WriteFile(marketplace, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out := pluginsOfCheckout(context.Background(), claude, checkoutWithSettings(t, gitSettings(t, "one@team", "two@team")),
+		cache, t.TempDir())
+
+	if got := loaded(out); !slices.Equal(got, []string{"one@team", "two@team"}) {
+		t.Errorf("after the marketplace added two, the Run loads %v (failed %+v), want one@team and two@team", got,
+			out.Failed)
 	}
 }
