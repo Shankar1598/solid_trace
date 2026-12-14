@@ -179,7 +179,8 @@ solidtrace env shell [--root] [--dispatcher URL] RUN_ID
     user, in the checkout. It waits as solidtrace attach does. With
     --root, a root shell (sudo -i): it needs the role
     roles/compute.osAdminLogin on the VM, which the operator gives.
-    When stdin or stdout is not a terminal, it prints the command.
+    When stdin or stdout is not a terminal, it does not wait: it
+    prints the command at once, and says if the shell is ready.
 solidtrace env herdr [--remove] [--dispatcher URL] RUN_ID
     Add the dev environment's VM to Herdr on this computer, as the
     machine env-RUN_ID, when its shell is ready. It removes a machine of

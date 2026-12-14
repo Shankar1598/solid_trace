@@ -46,11 +46,40 @@ func TestEnvShellRootThatSudoRefusesNamesTheRole(t *testing.T) {
 	}
 }
 
-func TestEnvShellWithNoTerminalPrintsTheCommand(t *testing.T) {
-	got := fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, nil, "env", "shell", "r1")
+func TestEnvShellThatSudoRefusesSaysThatTheImageIsOlderIfTheShellDidNotOpen(t *testing.T) {
+	got := fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, exitCode(1), "env", "shell", "r1")
 
-	if want := "Open the shell with:\n  " + envShellCommand + "\n"; got.code != 0 || !strings.HasSuffix(got.stdout, want) {
-		t.Errorf("exit %d, stdout:\n%s\nwant the end:\n%s", got.code, got.stdout, want)
+	if got.code != 1 || len(got.ran) != 1 || got.ran[0] != envShellCommand {
+		t.Fatalf("exit %d, ran %q; want exit 1 and the shell command", got.code, got.ran)
+	}
+	want := "The shell command ended with exit code 1.\n  " + envShellCommand + "\nIf the shell did not open and sudo " +
+		"said that a password is required: the agent image is older than the Dispatcher, and the operator must bake " +
+		"it again.\n"
+	if got.stderr != want {
+		t.Errorf("stderr:\n%s\nwant:\n%s", got.stderr, want)
+	}
+}
+
+func TestEnvShellWithNoTerminalPrintsTheCommandAtOnce(t *testing.T) {
+	for _, c := range []struct {
+		ready bool
+		want  string
+	}{
+		{true, "The shell is ready.\nOpen the shell with:\n  " + envShellCommand + "\n"},
+		{false, "The shell is not ready yet.\nOpen the shell with:\n  " + envShellCommand + "\n"},
+	} {
+		got := fakeRun{reads: []dispatcherapi.Run{environment(c.ready), environment(true)}}.run(t, nil, "env", "shell", "r1")
+		if got.code != 0 || got.stdout != c.want || got.reads != 1 {
+			t.Errorf("ready %v: exit %d after %d reads, stdout:\n%s\nwant one read and:\n%s", c.ready, got.code,
+				got.reads, got.stdout, c.want)
+		}
+	}
+
+	queued := dispatcherapi.Run{State: dispatcherapi.StateQueued, Kind: dispatcherapi.RunEnvironment}
+	got := fakeRun{reads: []dispatcherapi.Run{queued}}.run(t, nil, "env", "shell", "--root", "r1")
+	if got.code != 0 || got.reads != 1 || !strings.HasPrefix(got.stdout, "The root shell command of dev environment r1 "+
+		"is not known yet") || !strings.Contains(got.stdout, "solidtrace env shell --root r1` again") {
+		t.Errorf("queued: exit %d after %d reads, stdout:\n%s", got.code, got.reads, got.stdout)
 	}
 }
 
@@ -112,22 +141,32 @@ func fakeHC(t *testing.T, machines ...string) (log func() []string) {
 }
 
 func TestEnvHerdrAddsTheMachineAfterItRemovesTheSameNameAndTheMachinesOfEndedDevEnvironments(t *testing.T) {
-	calls := fakeHC(t, "laptop", "env-r1", "env-oldrun", "env-liverun")
-	f := fakeRun{reads: []dispatcherapi.Run{environment(false), environment(true)},
+	calls := fakeHC(t, "laptop", "env-r1", "env-oldrun", "env-liverun", "env-donerun", "env-failedrun", "env-unknown",
+		"env-sickrun")
+	// Before the shell is ready, the Execution has another via: env herdr
+	// adds the machine only after it waits for the shell.
+	early := environment(false)
+	early.Executions[0].HerdrVia = "ssh early-vm -T sudo -n -u agent -H hc connect #"
+	f := fakeRun{reads: []dispatcherapi.Run{early, environment(true)},
 		others: map[string]dispatcherapi.Run{
-			"oldrun":  {State: dispatcherapi.StateStopped, Kind: dispatcherapi.RunEnvironment},
-			"liverun": {State: dispatcherapi.StateTakenOver, Kind: dispatcherapi.RunEnvironment},
-		}}
+			"oldrun":    {State: dispatcherapi.StateStopped, Kind: dispatcherapi.RunEnvironment},
+			"liverun":   {State: dispatcherapi.StateTakenOver, Kind: dispatcherapi.RunEnvironment},
+			"donerun":   {State: dispatcherapi.StateDone, Kind: dispatcherapi.RunEnvironment},
+			"failedrun": {State: dispatcherapi.StateFailed, Kind: dispatcherapi.RunEnvironment},
+		},
+		unavailable: map[string]bool{"sickrun": true}}
 	got := f.run(t, exitCode(0), "env", "herdr", "r1")
 
 	via := strings.ReplaceAll(envHerdrVia, " ", "_")
-	want := []string{"machine|ls|--json|", "machine|rm|env-oldrun|", "machine|rm|env-r1|",
-		"machine|add|--name|env-r1|--via|" + via + "|"}
-	if got.code != 0 || strings.Join(calls(), "\n") != strings.Join(want, "\n") {
-		t.Fatalf("exit %d, hc calls:\n%s\nwant:\n%s\nstderr:\n%s", got.code, strings.Join(calls(), "\n"),
-			strings.Join(want, "\n"), got.stderr)
+	want := []string{"machine|ls|--json|", "machine|rm|env-oldrun|", "machine|rm|env-donerun|",
+		"machine|rm|env-failedrun|", "machine|rm|env-r1|", "machine|add|--name|env-r1|--via|" + via + "|"}
+	if got.code != 0 || strings.Join(calls(), "\n") != strings.Join(want, "\n") || got.reads != 2 {
+		t.Fatalf("exit %d after %d reads of r1, hc calls:\n%s\nwant 2 reads and:\n%s\nstderr:\n%s", got.code,
+			got.reads, strings.Join(calls(), "\n"), strings.Join(want, "\n"), got.stderr)
 	}
 	for _, line := range []string{"Removed the Herdr machine env-oldrun: its dev environment is stopped.\n",
+		"Removed the Herdr machine env-donerun: its dev environment is done.\n",
+		"Removed the Herdr machine env-failedrun: its dev environment is failed.\n",
 		"Added the Herdr machine env-r1 for dev environment r1 on env-vm-x1.\n", "Run `hc machine rm env-r1` to remove it"} {
 		if !strings.Contains(got.stdout, line) {
 			t.Errorf("stdout has no %q:\n%s", line, got.stdout)
@@ -161,5 +200,34 @@ func TestEnvHerdrRemoveRemovesOnlyTheMachineOfTheRun(t *testing.T) {
 	got = fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, exitCode(0), "env", "herdr", "--remove", "r1")
 	if got.code != 0 || got.stdout != "Herdr has no machine env-r1.\n" || len(calls()) != 1 {
 		t.Errorf("with no machine: exit %d, stdout %q, hc calls %q", got.code, got.stdout, calls())
+	}
+}
+
+func TestEnvHerdrOverPlainHTTPToAnotherNetworkPrintsTheAddCommandAndRunsNoHc(t *testing.T) {
+	calls := fakeHC(t, "env-r1")
+	f := fakeRun{reads: []dispatcherapi.Run{environment(true)}, dispatcherURL: "http://203.0.113.5:7600"}
+	got := f.run(t, exitCode(0), "env", "herdr", "r1")
+
+	want := "The Herdr command:\n  hc machine add --name env-r1 --via '" + envHerdrVia + "'\n"
+	if got.code != 0 || len(calls()) != 0 || !strings.HasSuffix(got.stdout, want) {
+		t.Errorf("exit %d, hc calls %q, stdout:\n%s\nwant the end:\n%s", got.code, calls(), got.stdout, want)
+	}
+}
+
+func TestEnvHerdrOnAnOlderDispatcherSaysSoAndRunsNoHc(t *testing.T) {
+	calls := fakeHC(t)
+	got := fakeRun{reads: []dispatcherapi.Run{shell(dispatcherapi.ExecutionRunning, true)}}.run(t, exitCode(0), "env", "herdr", "r1")
+
+	if got.code != 1 || len(calls()) != 0 || !strings.Contains(got.stderr, "the Dispatcher is older than this CLI and gives no Herdr command") {
+		t.Errorf("exit %d, hc calls %q, stderr %q", got.code, calls(), got.stderr)
+	}
+}
+
+func TestEnvHerdrRemoveWithNoHcPrintsTheRemoveCommand(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	got := fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, exitCode(0), "env", "herdr", "--remove", "r1")
+
+	if want := "hc (Herdr) is not on PATH. Remove the machine with:\n  hc machine rm env-r1\n"; got.code != 0 || got.stdout != want {
+		t.Errorf("exit %d, stdout:\n%s\nwant:\n%s", got.code, got.stdout, want)
 	}
 }

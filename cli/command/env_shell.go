@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/cli/internal/axi"
@@ -31,44 +32,79 @@ func envShell(ctx context.Context, args []string, env Env) int {
 	if client == nil {
 		return code
 	}
+	if env.RunAttach == nil {
+		return printShellCommand(env, run, *root)
+	}
 	run, e, ok := waitForTerminal(ctx, env, client, run, "env shell")
 	if !ok {
 		return 1
 	}
-	name, command := "shell", e.Shell
-	if *root {
-		name, command = "root shell", e.RootShell
-	}
+	name, command := shellOf(e, *root)
 	if command == "" {
-		fmt.Fprintf(env.Stderr, "solidtrace env shell: the Dispatcher is older than this CLI and gives no %s command. "+
-			"Run `solidtrace attach %s` to attach to the dev environment's shell.\n", name, run.ID)
+		printNoShellCommand(env, run, name)
 		return 1
 	}
-	if env.RunAttach == nil {
-		fmt.Fprintf(env.Stdout, "Open the %s with:\n  %s\n", name, command)
-		return 0
+	exit, ran := runFromDispatcher(env, client, "env shell", name, "Opening the "+name, command)
+	if !ran || exit == 0 {
+		return exit
 	}
-	if !runsAttachFrom(client.URL, proxyOf(client.HTTP)) {
-		printPlainHTTP(env.Stdout, name, command)
-		return 0
-	}
-	fmt.Fprintf(env.Stdout, "Opening the %s: %s\n", name, command)
-	exit, err := env.RunAttach(command)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace env shell: %v\n", err)
-		return 1
-	}
-	if exit != 0 {
-		fmt.Fprintf(env.Stderr, "The %s command ended with exit code %d.\n  %s\n", name, exit, command)
-		if *root {
-			fmt.Fprintln(env.Stderr, "If sudo refused it: a root shell needs the role roles/compute.osAdminLogin on "+
-				"the dev environment's VM. Ask the operator.")
-		} else {
-			fmt.Fprintln(env.Stderr, "If sudo refused it: the agent image is older than the Dispatcher, and the "+
-				"operator must bake it again.")
-		}
+	// The exit code of a shell that opened is the code of its last
+	// command, so only the person knows if sudo refused it.
+	if *root {
+		fmt.Fprintln(env.Stderr, "If the root shell did not open and sudo said that a password is required: a "+
+			"root shell needs the role roles/compute.osAdminLogin on the dev environment's VM. Ask the operator.")
+	} else {
+		fmt.Fprintln(env.Stderr, "If the shell did not open and sudo said that a password is required: the agent "+
+			"image is older than the Dispatcher, and the operator must bake it again.")
 	}
 	return exit
+}
+
+// shellOf gives the name and the command of the shell or the root shell.
+func shellOf(e dispatcherapi.Execution, root bool) (name, command string) {
+	if root {
+		return "root shell", e.RootShell
+	}
+	return "shell", e.Shell
+}
+
+// printShellCommand prints the command at once, as printAttachCommand does,
+// when the CLI cannot run it.
+func printShellCommand(env Env, run dispatcherapi.Run, root bool) int {
+	words := wordsOf(run)
+	e, state := terminalOf(run)
+	name, command := shellOf(e, root)
+	switch {
+	case state == terminalNone:
+		fmt.Fprintf(env.Stderr, "solidtrace env shell: %s\n", words.notLiveMessage)
+		return 1
+	case state == terminalNoCommand:
+		printNoCommand(env, "env shell", words)
+		return 1
+	case e.State != dispatcherapi.ExecutionRunning:
+		again := "solidtrace env shell " + run.ID
+		if root {
+			again = "solidtrace env shell --root " + run.ID
+		}
+		fmt.Fprintf(env.Stdout, "The %s command of dev environment %s is not known yet: its Execution does not run "+
+			"yet.\n%s\n", name, run.ID, run.URL)
+		axi.Help(env.Stdout, "Run `"+again+"` again when the Execution runs")
+		return 0
+	case command == "":
+		printNoShellCommand(env, run, name)
+		return 1
+	case state == terminalWaiting:
+		fmt.Fprintln(env.Stdout, "The shell is not ready yet.")
+	default:
+		fmt.Fprintln(env.Stdout, "The shell is ready.")
+	}
+	fmt.Fprintf(env.Stdout, "Open the %s with:\n  %s\n", name, command)
+	return 0
+}
+
+func printNoShellCommand(env Env, run dispatcherapi.Run, name string) {
+	fmt.Fprintf(env.Stderr, "solidtrace env shell: the Dispatcher is older than this CLI and gives no %s command. "+
+		"Run `solidtrace attach %s` to attach to the dev environment's shell.\n", name, run.ID)
 }
 
 func envHerdr(ctx context.Context, args []string, env Env) int {
@@ -116,7 +152,7 @@ func envHerdr(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	for _, m := range machines {
-		id, ok := strings.CutPrefix(m, "env-")
+		id, ok := runOfHerdrMachine(m)
 		if !ok || m == name {
 			continue
 		}
@@ -146,10 +182,17 @@ func envHerdr(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// herdrMachine is the name of a dev environment's Herdr machine: Herdr
-// takes 1 to 32 of a-z, 0-9, '-', '_' and '.', and a Run id is 16 of a-z
-// and 2-7.
-func herdrMachine(runID string) string { return "env-" + runID }
+// herdrMachinePrefix starts the name of a dev environment's Herdr machine:
+// Herdr takes 1 to 32 of a-z, 0-9, '-', '_' and '.', and a Run id is 16 of
+// a-z and 2-7.
+const herdrMachinePrefix = "env-"
+
+func herdrMachine(runID string) string { return herdrMachinePrefix + runID }
+
+// runOfHerdrMachine gives the Run id of a dev environment's Herdr machine.
+func runOfHerdrMachine(machine string) (string, bool) {
+	return strings.CutPrefix(machine, herdrMachinePrefix)
+}
 
 func runEnded(state string) bool {
 	switch state {
@@ -197,14 +240,29 @@ func herdrMachines(ctx context.Context, hc string) ([]string, error) {
 	return names, nil
 }
 
-// runHC runs hc with no input, so that it asks nothing.
+// hcTimeout bounds each hc call. hc machine add reaches the VM: over IAP,
+// the first gcloud compute ssh of a person can also push a new key to OS
+// Login.
+const hcTimeout = 2 * time.Minute
+
+// runHC runs hc with no input, so that it asks nothing, for at most
+// hcTimeout.
 func runHC(ctx context.Context, hc string, args ...string) ([]byte, error) {
-	out, err := exec.CommandContext(ctx, hc, args...).Output()
+	ctx, cancel := context.WithTimeout(ctx, hcTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, hc, args...)
+	// A process that hc starts can keep its output open after hc ends.
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	call := "hc " + strings.Join(args[:min(len(args), 2)], " ")
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("%s: no answer in %s", call, hcTimeout)
+	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return nil, fmt.Errorf("hc %s: %v: %s", strings.Join(args[:2], " "), err, strings.TrimSpace(string(exit.Stderr)))
+		return nil, fmt.Errorf("%s: %v: %s", call, err, strings.TrimSpace(string(exit.Stderr)))
 	}
 	if err != nil {
-		return nil, fmt.Errorf("hc %s: %w", strings.Join(args[:2], " "), err)
+		return nil, fmt.Errorf("%s: %w", call, err)
 	}
 	return out, nil
 }
