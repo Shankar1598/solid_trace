@@ -280,8 +280,8 @@ func readEnvironment(ctx context.Context, env Env, verb, dispatcherURL string,
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
 		return nil, dispatcherapi.Run{}, 1
 	}
-	id, code := runIDOf(ctx, env, client, positional, environmentPick(verb))
-	if id == "" {
+	id, picked, code := runIDOf(ctx, env, client, positional, environmentPick(verb))
+	if !picked {
 		return nil, dispatcherapi.Run{}, code
 	}
 	run, err := client.Get(ctx, id)

@@ -138,8 +138,8 @@ func stop(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace stop: %v\n", err)
 		return 1
 	}
-	id, code := runIDOf(ctx, env, client, positional, stopPick)
-	if id == "" {
+	id, picked, code := runIDOf(ctx, env, client, positional, stopPick)
+	if !picked {
 		return code
 	}
 	run, err := client.Stop(ctx, id)
@@ -230,8 +230,8 @@ func handBack(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", err)
 		return 1
 	}
-	id, code := runIDOf(ctx, env, client, positional, handBackPick)
-	if id == "" {
+	id, picked, code := runIDOf(ctx, env, client, positional, handBackPick)
+	if !picked {
 		return code
 	}
 	var text string

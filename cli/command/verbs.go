@@ -188,7 +188,7 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
     env-<id> machines of dev environments that ended. It prints the
     command that removes the machine. With no hc on PATH, it prints
     the command that adds it. With --remove, it removes the machine.
-` + runPickerHelp("your dev environments"),
+` + runPickerHelp(environmentPick("env"), "your dev environments"),
 		},
 		{
 			name:     "stop",
@@ -199,7 +199,7 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
     account limit. The Run is stopped at once; its agent is
     interrupted and its Execution ends. A message continues a stopped
     Run.
-` + runPickerHelp("your Runs that you can stop"),
+` + runPickerHelp(stopPick, "your Runs that you can stop"),
 		},
 		{
 			name:     "switch-account",
@@ -275,7 +275,7 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
     --no-attach, or when stdin or stdout is not a terminal, it does not
     wait: it prints the attach command when the Execution runs, else
     that the command is not known yet.
-` + runPickerHelp("your taken-over Runs and dev environments"),
+` + runPickerHelp(attachPick, "your taken-over Runs and dev environments"),
 		},
 		{
 			name:     "hand-back",
@@ -289,7 +289,7 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
     saved work restored, to its report and PR. With no MESSAGE, the
     agent is told to continue the task. Only the person who took the
     Run over, or an Admin, can hand it back.
-` + runPickerHelp("your taken-over Runs"),
+` + runPickerHelp(handBackPick, "your taken-over Runs"),
 		},
 		{
 			name:     "wait",

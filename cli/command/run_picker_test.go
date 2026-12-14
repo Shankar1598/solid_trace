@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,15 +20,20 @@ import (
 )
 
 // keyTerminal gives one key for each read, as a terminal in raw mode
-// does, and keeps what the CLI writes.
+// does, and keeps what the CLI writes. After the keys, a read gives err
+// (nil: io.EOF).
 type keyTerminal struct {
 	keys   []string
+	err    error
 	screen strings.Builder
 	closed bool
 }
 
 func (f *keyTerminal) Read(p []byte) (int, error) {
 	if len(f.keys) == 0 {
+		if f.err != nil {
+			return 0, f.err
+		}
 		return 0, io.EOF
 	}
 	n := copy(p, f.keys[0])
@@ -54,10 +60,18 @@ type picker struct {
 	// active is the person's Active Runs (nil: a Dispatcher from before
 	// the Run picker).
 	active []dispatcherapi.Run
+	// activeStatus, when not 0, is the status of the answer to the list
+	// of Active Runs.
+	activeStatus int
 	// keys are the keys of the person (nil: stdin or stdout is not a
 	// terminal).
 	keys []string
-	rows int
+	// readErr is what a read of the terminal gives after the keys (nil:
+	// io.EOF).
+	readErr error
+	// rawErr is the error of the change of the terminal to raw mode.
+	rawErr error
+	rows   int
 }
 
 type pickResult struct {
@@ -75,6 +89,10 @@ func (p picker) run(t *testing.T, args ...string) pickResult {
 	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, dispatcherapi.Path)
 		if path == "/active-runs" {
+			if p.activeStatus != 0 {
+				http.Error(w, `{"error":"the store is down"}`, p.activeStatus)
+				return
+			}
 			if p.active == nil {
 				http.NotFound(w, r)
 				return
@@ -103,8 +121,13 @@ func (p picker) run(t *testing.T, args ...string) pickResult {
 	env := command.Env{Stdout: &stdout, Stderr: &stderr, ConfigDir: config, HTTP: dispatcher.Client(), Now: time.Now,
 		Sleep: noWait}
 	if p.keys != nil {
-		result.terminal = &keyTerminal{keys: p.keys}
-		env.RawTerminal = func() (io.ReadWriteCloser, error) { return result.terminal, nil }
+		result.terminal = &keyTerminal{keys: p.keys, err: p.readErr}
+		env.RawTerminal = func() (io.ReadWriteCloser, error) {
+			if p.rawErr != nil {
+				return nil, p.rawErr
+			}
+			return result.terminal, nil
+		}
 		if p.rows > 0 {
 			env.StdoutSize = func() command.TerminalSize { return command.TerminalSize{Columns: 80, Rows: p.rows} }
 		}
@@ -230,5 +253,111 @@ func TestACommandWithNoRunIDOnAnOlderDispatcherAsksForARunID(t *testing.T) {
 		"Active Runs.\n"
 	if got.code != 2 || len(got.calls) != 0 || !strings.HasPrefix(got.stderr, want) {
 		t.Errorf("exit %d, calls %q, stderr %q; want 2 and %q", got.code, got.calls, got.stderr, want)
+	}
+}
+
+func TestThePickerScrollsBackUpAndStaysAtTheFirstRun(t *testing.T) {
+	keys := []string{keyDown, keyDown, keyUp, keyUp, keyUp, keyEnter}
+	got := picker{active: personsRuns, keys: keys, rows: 4}.run(t, "stop")
+
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r1/stop"}) {
+		t.Fatalf("exit %d, calls %q, stderr %q; want the stop of r1", got.code, got.calls, got.stderr)
+	}
+	top := "\x1b[2A\r\x1b[K> r1  running     shop  Fix the cart\r\n" +
+		"\r\x1b[K  r3  taken_over  shop  Fix the tax\r\n"
+	if !strings.Contains(got.terminal.screen.String(), top) {
+		t.Errorf("the screen:\n%q\nwant a frame that scrolled back up to r1:\n%q", got.terminal.screen.String(), top)
+	}
+}
+
+func TestStopShowsThePickerAlsoForOneRun(t *testing.T) {
+	got := picker{active: personsRuns[:2], keys: []string{keyEnter}}.run(t, "stop")
+
+	if got.code != 0 || !slices.Equal(got.calls, []string{"POST /runs/r1/stop"}) {
+		t.Fatalf("exit %d, calls %q, stderr %q; want the stop of r1", got.code, got.calls, got.stderr)
+	}
+	if want := "Select a Run that you can stop (↑ ↓ and Enter, Esc cancels):\r\n" +
+		"\r\x1b[K> r1  running  shop  Fix the cart\r\n"; !strings.HasPrefix(got.terminal.screen.String(), want) {
+		t.Errorf("the screen:\n%q\nwant the start:\n%q", got.terminal.screen.String(), want)
+	}
+	if !strings.HasPrefix(got.stdout, "Selected r1 (running, shop): Fix the cart\n") {
+		t.Errorf("stdout:\n%s", got.stdout)
+	}
+
+	got = picker{active: personsRuns[:2], keys: []string{keyEsc}}.run(t, "stop")
+	if got.code != 1 || len(got.calls) != 0 {
+		t.Errorf("Esc: exit %d, calls %q; want 1 and no stop", got.code, got.calls)
+	}
+}
+
+func TestAnErrorOfTheListOfActiveRunsExitsWith1(t *testing.T) {
+	got := picker{activeStatus: http.StatusInternalServerError, keys: []string{}}.run(t, "attach")
+
+	if got.code != 1 || len(got.calls) != 0 || !strings.HasPrefix(got.stderr, "solidtrace attach: ") ||
+		strings.Contains(got.stderr, "older") || got.terminal.screen.Len() != 0 {
+		t.Errorf("exit %d, calls %q, stderr %q, screen %q; want 1, no call and the error", got.code, got.calls,
+			got.stderr, got.terminal.screen.String())
+	}
+}
+
+func TestATerminalThatCannotGoToRawModeExitsWith1(t *testing.T) {
+	got := picker{active: personsRuns, keys: []string{}, rawErr: errors.New("inappropriate ioctl for device")}.run(t,
+		"stop")
+
+	if got.code != 1 || len(got.calls) != 0 ||
+		got.stderr != "solidtrace stop: inappropriate ioctl for device\n" || got.terminal.screen.Len() != 0 {
+		t.Errorf("exit %d, calls %q, stderr %q, screen %q; want 1, no call and the error", got.code, got.calls,
+			got.stderr, got.terminal.screen.String())
+	}
+}
+
+func TestAReadErrorInThePickerErasesItAndExitsWith1(t *testing.T) {
+	for _, readErr := range []error{nil, errors.New("input/output error")} {
+		got := picker{active: personsRuns, keys: []string{keyDown}, readErr: readErr}.run(t, "stop")
+
+		want := "solidtrace stop: EOF\n"
+		if readErr != nil {
+			want = "solidtrace stop: " + readErr.Error() + "\n"
+		}
+		if got.code != 1 || len(got.calls) != 0 || got.stderr != want {
+			t.Errorf("%v: exit %d, calls %q, stderr %q; want 1, no call and %q", readErr, got.code, got.calls,
+				got.stderr, want)
+		}
+		if !strings.HasSuffix(got.terminal.screen.String(), "\x1b[4A\r\x1b[J") || !got.terminal.closed {
+			t.Errorf("%v: the picker did not erase its lines and restore the terminal: closed %v, screen %q", readErr,
+				got.terminal.closed, got.terminal.screen.String())
+		}
+	}
+}
+
+func TestACommandWithThePickerRefusesTwoRunIDs(t *testing.T) {
+	for _, args := range [][]string{{"stop"}, {"env", "shell"}, {"env", "herdr"}, {"attach"}} {
+		got := picker{active: personsRuns, keys: []string{}}.run(t, append(args, "r1", "r3")...)
+
+		want := "solidtrace " + strings.Join(args, " ") + ": give one RUN_ID\n"
+		if got.code != 2 || len(got.calls) != 0 || !strings.HasPrefix(got.stderr, want) {
+			t.Errorf("%v: exit %d, calls %q, stderr %q; want 2, no call and %q", args, got.code, got.calls, got.stderr,
+				want)
+		}
+	}
+}
+
+func TestACommandWithThePickerRefusesAnEmptyRunID(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"stop", ""}, "solidtrace stop: give one RUN_ID"},
+		{[]string{"attach", " "}, "solidtrace attach: give one RUN_ID"},
+		{[]string{"env", "shell", ""}, "solidtrace env shell: give one RUN_ID"},
+		{[]string{"hand-back", "", "Continue"}, "solidtrace hand-back: give a RUN_ID, and a message if you have one"},
+	} {
+		got := picker{active: personsRuns, keys: []string{}}.run(t, c.args...)
+
+		want := c.want + ". The RUN_ID that you gave is empty.\n"
+		if got.code != 2 || len(got.calls) != 0 || !strings.HasPrefix(got.stderr, want) {
+			t.Errorf("%q: exit %d, calls %q, stderr %q; want 2, no call and %q", c.args, got.code, got.calls,
+				got.stderr, want)
+		}
 	}
 }
