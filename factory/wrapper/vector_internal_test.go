@@ -682,6 +682,16 @@ func TestVectorSendsTheLinesOfTwoFilesWithTheSameFirstLine(t *testing.T) {
 	}
 }
 
+func TestTheRunLogsMaskTheTokensOfADevEnvironment(t *testing.T) {
+	task := dispatcherapi.Task{Kind: dispatcherapi.RunEnvironment, ForgeToken: "ATATT-ana-secret",
+		ClaudeToken: "sk-ant-oat01-ana-secret"}
+	for _, token := range []string{task.ForgeToken, task.ClaudeToken} {
+		if !slices.Contains(maskedInLogs(task), token) {
+			t.Errorf("the Run Logs do not mask %q", token)
+		}
+	}
+}
+
 func TestVectorMasksTheRunSecretsInEachStringOfALog(t *testing.T) {
 	program := realVector(t)
 	ingest, url := newTestIngest(t)
