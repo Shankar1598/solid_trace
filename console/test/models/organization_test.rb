@@ -145,4 +145,21 @@ class OrganizationTest < ActiveSupport::TestCase
     assert_equal({ "acme.slug" => [ "is in the list more than once" ] }, change.problems)
     assert_equal [ nil, nil ], [ acme.reload.dispatcher_url, beta.reload.dispatcher_url ]
   end
+
+  test "a new Dispatcher URL revokes the sign-in tokens of the Organization, and keeps those of the others" do
+    acme = create(:organization, slug: "acme", dispatcher_url: "http://10.0.0.5:7600")
+    beta = create(:organization, slug: "beta", dispatcher_url: "http://10.0.0.6:7600")
+    user = create(:user)
+    [ acme, beta ].each { |org| create(:organization_user, user: user, organization: org) }
+    moved, = ApiToken.issue_sign_in!(user: user, organization: acme)
+    kept, = ApiToken.issue_sign_in!(user: user, organization: beta)
+
+    change = Organization.save_dispatcher_urls([ { slug: "acme", dispatcher_url: "http://10.0.0.7:7600" },
+                                                 { slug: "beta", dispatcher_url: "http://10.0.0.6:7600" } ])
+
+    assert change.saved?
+    assert_not ApiToken.exists?(moved.id), "the old Dispatcher must not keep a live sign-in token"
+    assert ApiToken.exists?(kept.id)
+    assert_nil OrganizationUser.find_by(user: user, organization: acme).dev_environment_sign_in_off_at
+  end
 end
