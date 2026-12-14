@@ -32,18 +32,18 @@ func rawTerminal(stdin, stdout *os.File) func() (io.ReadWriteCloser, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &raw{in: stdin, out: stdout, state: state}, nil
+		return &rawMode{in: stdin, out: stdout, state: state}, nil
 	}
 }
 
-type raw struct {
+type rawMode struct {
 	in, out *os.File
 	state   *term.State
 }
 
-func (r *raw) Read(p []byte) (int, error)  { return r.in.Read(p) }
-func (r *raw) Write(p []byte) (int, error) { return r.out.Write(p) }
-func (r *raw) Close() error                { return term.Restore(int(r.in.Fd()), r.state) }
+func (r *rawMode) Read(p []byte) (int, error)  { return r.in.Read(p) }
+func (r *rawMode) Write(p []byte) (int, error) { return r.out.Write(p) }
+func (r *rawMode) Close() error                { return term.Restore(int(r.in.Fd()), r.state) }
 
 // terminalSize gives 80 by 24 for a terminal that does not give its size.
 func terminalSize(f *os.File) func() command.TerminalSize {
