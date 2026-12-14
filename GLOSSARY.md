@@ -449,7 +449,7 @@ The act of putting your terminal on the terminal of a **Take-over** or the shell
 _Avoid_: connect, join, take over (for the attach)
 
 **Run picker**:
-The list in which a person selects a **Run** with the arrow keys and Enter, when a CLI command that takes one RUN_ID (`attach`, `env shell`, `env herdr`, `stop`, `hand-back`) gets none on a terminal. It lists the person's **Active Runs** that the command can use: the Runs that the person started or took over. With one such Run, the command uses it. With no terminal, the command prints the list and asks for a RUN_ID.
+The list in which a person selects a **Run** with the arrow keys and Enter, when a CLI command that takes one RUN_ID (`attach`, `env shell`, `env herdr`, `stop`, `hand-back`) gets none on a terminal. It lists the person's **Active Runs** that the command can use: the Runs that the person started or took over. A taken-over Run is in it only while the person holds its take-over. With one such Run, the command uses it, but `stop` always asks. With no terminal, the command prints the list and asks for a RUN_ID.
 _Avoid_: Run selector, chooser
 
 **Start step**:
