@@ -60,14 +60,14 @@ To change a pinned version, change the version and its SHA-256 at the top of `ag
 ## The take-over rule
 
 ```
-%factory-access ALL=(agent) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell
+%factory-access ALL=(agent) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell, /bin/bash ""
 ```
 
-A member of the access group runs exactly `sudo -u agent hc attach take-over` (the terminal of a take-over), `sudo -u agent hc attach shell` (the shell of a dev environment) or `sudo -u agent hc connect` (the Herdr app), with no password, and nothing else: no other command, no other argument, no other user, no `-E`, no shell. The run user and each other user have no sudo rule. This gives the person the run user's rights, and root on that VM through the `docker` group; that is accepted, because the VM holds one Run. Attach only to a core that the wrapper started: when no core runs, `hc attach` or `hc connect` starts one of its own, and that core gets the `SUDO_*` variables.
+A member of the access group runs exactly `sudo -u agent hc attach take-over` (the terminal of a take-over), `sudo -u agent hc attach shell` (the shell of a dev environment), `sudo -u agent hc connect` (the Herdr app) or `sudo -iu agent` (a login shell of the run user with no command, for `solidtrace env shell`), with no password, and nothing else: no other command, no other argument, no other user, no `-E`, no shell with a command. `/bin/bash ""` is the run user's shell from `/etc/passwd` with no argument, which `sudo -i` runs. The login shell gives no new right: `hc attach shell` gives the same shell. Herdr runs `hc connect` exactly, because the Dispatcher's Herdr via drops the command line that Herdr adds (docs/factory.md, "The VM-ssh setting"). The run user and each other user have no sudo rule. This gives the person the run user's rights, and root on that VM through the `docker` group; that is accepted, because the VM holds one Run. Attach only to a core that the wrapper started: when no core runs, `hc attach` or `hc connect` starts one of its own, and that core gets the `SUDO_*` variables.
 
 The rule is the one sudoers rule only when two more things are true:
 
-- Give the Google group the role `roles/compute.osLogin` on the agent VMs, and never `roles/compute.osAdminLogin`. OS Login gives general sudo to each person with the admin role, through sudoers files of its own.
+- Give the Google group the role `roles/compute.osLogin` on the agent VMs. Give `roles/compute.osAdminLogin` only on one dev environment's VM, and only to the person who started it, for `solidtrace env shell --root`; never on the instance template, the task VMs or the project. OS Login gives general sudo to each person with the admin role, through sudoers files of its own. The run user is in the `docker` group, so root on a dev environment's VM adds only the Nomad client's key and the VM's service account.
 - The base image has no other sudoers rule. At the end of its sudoers step, the recipe fails with a message that starts "no general sudo" when `/etc/sudoers.d` has a file other than `README` and `factory-take-over` (for example, a rule that a cloud guest agent wrote for the user of the image build), or when the group `sudo` has a member, in its member list or as a user's primary group (Debian's `/etc/sudoers` gives that group all commands). Remove that file or member from the base image, and run the recipe again.
 
 ## Test it

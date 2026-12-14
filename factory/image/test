@@ -230,7 +230,7 @@ access_group_member_has_exactly_one_rule() {
   as root visudo -c >/dev/null || want "visudo accepts the sudoers files"
   as root sh -c 'getent passwd person >/dev/null || useradd --create-home --groups eng-team person'
   rules="$(as person sudo -n -l | sed -n '/may run the following commands/,$p' | sed 1d | sed 's/^ *//' | grep -v '^$')"
-  [ "$rules" = "(agent) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell" ] || want "one rule, got: $rules"
+  [ "$rules" = "(agent) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell, /bin/bash \"\"" ] || want "one rule, got: $rules"
   [ "$(as root ls /etc/sudoers.d | tr '\n' ' ')" = "README factory-take-over " ] || want "only the take-over rule in /etc/sudoers.d"
 }
 
@@ -251,6 +251,10 @@ take_over_rule_refuses_everything_else() {
   sudo_refused person -u agent /usr/local/bin/hc attach take-over extra
   sudo_refused person -u agent /usr/local/bin/hc attach
   sudo_refused person -u agent /bin/sh -c 'echo RAN'
+  sudo_refused person -u agent /bin/bash -c 'echo RAN'
+  sudo_refused person -iu agent echo RAN
+  sudo_refused person -iu root
+  sudo_refused person -u agent hc connect --session other
   sudo_refused person -u agent factory-wrapper version
   sudo_refused person -u root /usr/local/bin/hc connect
   sudo_refused person -u root /usr/local/bin/hc attach take-over
@@ -264,8 +268,23 @@ take_over_rule_refuses_everything_else() {
   sudo_refused other -u agent hc connect
 }
 
+member_runs_the_shell_and_herdrs_hc_connect() {
+  local out hello='{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}'
+  as root sh -c 'getent passwd person >/dev/null || useradd --create-home --groups eng-team person'
+  # The VM side of 'solidtrace env shell': a login shell as the run user.
+  out="$(echo 'echo "IN $(id -un) $0"' | as person sudo -n -iu agent 2>&1)" || want "sudo -iu agent for a member, got: $out"
+  [[ $out == *"IN agent -bash"* ]] || want "a login shell of the run user, got: $out"
+  # Herdr runs its via as sh -c '<via> "$1"', with its own command line in $1; the # of the
+  # Dispatcher's Herdr via (factory/dispatcher/executions.go) drops it. Here docker exec takes
+  # the part of ssh.
+  out="$(echo "$hello" | timeout 30 sh -c "docker exec -i -u person -w / $container sudo -n -u agent -H hc connect # \"\$1\"" \
+    sh "sh -c 'exec herdr-core connect'" 2>&1)"
+  grep -q '"id":1,"jsonrpc":"2.0","result":{' <<<"$out" || want "the hello answer of hc connect, got: $out"
+}
+
 check "the run user is not root, is in the docker group and has no password" run_user_is_not_root_and_is_in_the_docker_group
-check "'sudo -l' for a member of the access group shows one rule: hc attach take-over, hc attach shell and hc connect as the run user, no password" access_group_member_has_exactly_one_rule
+check "'sudo -l' for a member of the access group shows one rule: hc attach take-over, hc attach shell, hc connect and a login shell as the run user, no password" access_group_member_has_exactly_one_rule
+check "a member of the access group with no general sudo runs a login shell of the run user and Herdr's hc connect" member_runs_the_shell_and_herdrs_hc_connect
 check "sudo refuses each other command, user and option" take_over_rule_refuses_everything_else
 
 dialogs_are_accepted_in_roots_files() {

@@ -131,13 +131,16 @@ users() {
 }
 
 sudoers() {
+  # sudo -i runs the run user's shell from passwd with no argument: the rule names it.
+  shell="$(getent passwd "$run_user" | cut -d: -f7)"
+  printf '%s' "$shell" | grep -q -x -E '/[A-Za-z0-9/._-]+' || die "the shell '$shell' of the run user $run_user is not a path"
   tmp="$(mktemp)"
   printf '%s\n' \
     '# The take-over rule: the one sudoers rule of an agent VM (factory/image/agent-vm.sh).' \
     '# Members of the access group run exactly "hc attach take-over", "hc attach shell"' \
-    '# (a terminal) and "hc connect" (the Herdr app) as the run user, with no password,' \
-    '# and nothing else.' \
-    "%$access_group ALL=($run_user) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell" >"$tmp"
+    '# (a terminal), "hc connect" (the Herdr app) and a login shell with no command' \
+    '# ("sudo -iu", "solidtrace env shell") as the run user, with no password, and nothing else.' \
+    "%$access_group ALL=($run_user) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell, $shell \"\"" >"$tmp"
   visudo -c -q -f "$tmp" || die "visudo refuses the take-over rule"
   put "$tmp" /etc/sudoers.d/factory-take-over 440
   rm -f "$tmp"
