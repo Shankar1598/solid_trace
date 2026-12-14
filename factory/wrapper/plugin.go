@@ -19,14 +19,17 @@ const InstallPluginCommand = "install-plugin"
 
 const pluginID = "solidtrace@solidtrace"
 
-// pluginManifest is the plugin's file in the image's marketplace folder,
+// PluginManifest is the plugin's file in the image's marketplace folder,
 // at the path that factory/image/build gives it.
-const pluginManifest = "cli/plugin/.claude-plugin/plugin.json"
+const PluginManifest = "cli/plugin/.claude-plugin/plugin.json"
 
+// pluginWait is a minute: the install takes less than a second with no network, so a longer one is a hung claude.
 const pluginWait = time.Minute
 
 // installPlugin runs InstallPluginCommand as the run user, before the shell
 // is ready. A failure gives a note in the shell: the dev environment starts.
+// When the config has a record of the plugin, the note gives the update: an
+// install of a recorded plugin only says that it is installed.
 func (e *execution) installPlugin(ctx context.Context, environ []string) {
 	ctx, cancel := context.WithTimeout(ctx, pluginWait)
 	defer cancel()
@@ -37,9 +40,13 @@ func (e *execution) installPlugin(ctx context.Context, environ []string) {
 	}
 	if err != nil {
 		fmt.Fprintf(e.log, "wrapper: warning: install the solidtrace plugin: %v\n", err)
+		step := "install"
+		if _, installed := installedPluginVersion(e.cfg.claudeConfig); installed {
+			step = "update"
+		}
 		e.addShellNote("the wrapper could not install the solidtrace plugin for claude (" + err.Error() + "). " +
-			"To install it: claude plugin marketplace add " + e.cfg.pluginMarketplace + " && claude plugin install " +
-			pluginID)
+			"To " + step + " it: claude plugin marketplace add " + e.cfg.pluginMarketplace + " && claude plugin " +
+			step + " " + pluginID)
 	}
 }
 
@@ -47,29 +54,29 @@ func (e *execution) installPlugin(ctx context.Context, environ []string) {
 // MARKETPLACE in the Claude Code configuration CONFIG with the program
 // CLAUDE, only when CONFIG does not have it at the folder's version. Claude
 // Code loads a plugin of a folder in place, so the install only records it,
-// and on a new version an update records that version.
+// and on another version, also an older one, an update records that version.
 func InstallPlugin(args []string, stderr io.Writer) int {
 	if len(args) != 3 {
 		fmt.Fprintln(stderr, "wrapper install-plugin: give CLAUDE MARKETPLACE CONFIG")
 		return 2
 	}
-	if err := installPluginOf(args[0], args[1], args[2]); err != nil {
+	if err := installOrUpdatePlugin(args[0], args[1], args[2]); err != nil {
 		fmt.Fprintln(stderr, "wrapper install-plugin:", err)
 		return 1
 	}
 	return 0
 }
 
-func installPluginOf(claude, marketplace, config string) error {
+func installOrUpdatePlugin(claude, marketplace, config string) error {
 	var manifest struct {
 		Version string `json:"version"`
 	}
-	b, err := os.ReadFile(filepath.Join(marketplace, pluginManifest))
+	b, err := os.ReadFile(filepath.Join(marketplace, PluginManifest))
 	if err == nil {
 		err = json.Unmarshal(b, &manifest)
 	}
 	if err != nil || manifest.Version == "" {
-		return fmt.Errorf("the image has no plugin version in %s: %v", filepath.Join(marketplace, pluginManifest), err)
+		return fmt.Errorf("the image has no plugin version in %s: %v", filepath.Join(marketplace, PluginManifest), err)
 	}
 	have, installed := installedPluginVersion(config)
 	if installed && have == manifest.Version {

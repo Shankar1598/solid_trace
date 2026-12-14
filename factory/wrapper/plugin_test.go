@@ -2,6 +2,7 @@ package wrapper_test
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -54,20 +55,63 @@ func TestADevEnvironmentInstallsTheImagesPluginOneTimeAndAgainForANewVersion(t *
 	}
 }
 
-func TestADevEnvironmentWhoseImageHasNoPluginGivesTheShellWithANote(t *testing.T) {
+// pluginNote is the shell's note of a plugin that the wrapper could not
+// install, with the error and the command that the note gives.
+func pluginNote(cause, step string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^SolidTrace: the wrapper could not install the solidtrace plugin for claude \(.*` + cause +
+		`.*\)\. To ` + step + ` it: claude plugin marketplace add \S+ && claude plugin ` + step +
+		` solidtrace@solidtrace$`)
+}
+
+func TestADevEnvironmentWhosePluginInstallFailsGivesTheShellWithANote(t *testing.T) {
+	for _, tc := range []struct {
+		name, cause string
+		image       func(marketplace string) error
+	}{
+		{"no plugin in the image", "the image has no plugin version in ", os.RemoveAll},
+		{"a claude plugin command fails", "claude plugin marketplace add .*the test makes marketplace add .* fail",
+			func(marketplace string) error {
+				return os.WriteFile(filepath.Join(marketplace, fakeharness.PluginAddFails), nil, 0o644)
+			}},
+		{"a claude plugin install that records nothing", `claude plugin install recorded solidtrace@solidtrace at ` +
+			`version "", want "` + regexp.QuoteMeta(factorytest.PluginVersion) + `"`,
+			func(marketplace string) error {
+				return os.WriteFile(filepath.Join(marketplace, fakeharness.PluginRecordsNothing), nil, 0o644)
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, ana := environmentEnv(t, "")
+			if err := tc.image(env.Runner.PluginMarketplace()); err != nil {
+				t.Fatal(err)
+			}
+			id, terminal := startEnvironment(t, env, ana)
+			if got := shellNote(t, env, terminal); !pluginNote(tc.cause, "install").MatchString(got) {
+				t.Errorf("the shell's note is %q, want the note of the plugin that the wrapper could not install", got)
+			}
+			typeLine(t, env, terminal, `echo read-$((1+2))`, "read-3")
+			if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver {
+				t.Errorf("the dev environment is %s (%q), want the shell", run.State, run.Reason)
+			}
+		})
+	}
+}
+
+func TestADevEnvironmentWhosePluginUpdateFailsGivesTheUpdateCommand(t *testing.T) {
 	env, ana := dataDiskEnv(t, "")
-	if err := os.RemoveAll(env.Runner.PluginMarketplace()); err != nil {
+	first, _ := startEnvironment(t, env, ana)
+	disk := stopAndFreeDisk(t, env, ana, first)
+
+	marketplace := env.Runner.PluginMarketplace()
+	if err := fakeharness.WritePluginMarketplace(marketplace, "0.0.1-test"); err != nil {
 		t.Fatal(err)
 	}
-	id, terminal := startEnvironment(t, env, ana)
-	note := regexp.MustCompile(`(?m)^SolidTrace: the wrapper could not install the solidtrace plugin for claude \(.*` +
-		`the image has no plugin version in .*\)\. To install it: claude plugin marketplace add \S+ && ` +
-		`claude plugin install solidtrace@solidtrace$`)
-	if got := shellNote(t, env, terminal); !note.MatchString(got) {
-		t.Errorf("the shell's note is %q, want the note of the plugin that the wrapper could not install", got)
+	if err := os.WriteFile(filepath.Join(marketplace, fakeharness.PluginAddFails), nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	typeLine(t, env, terminal, `echo read-$((1+2))`, "read-3")
-	if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver {
-		t.Errorf("the dev environment is %s (%q), want the shell", run.State, run.Reason)
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	expectDisk(t, ana, second, disk, true)
+	if got := shellNote(t, env, terminal); !pluginNote("the test makes marketplace add", "update").MatchString(got) {
+		t.Errorf("the shell's note is %q, want the note with the update of the plugin of %s", got,
+			factorytest.PluginVersion)
 	}
 }

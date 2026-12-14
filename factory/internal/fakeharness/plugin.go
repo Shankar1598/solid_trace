@@ -7,62 +7,83 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/solidtrace/factory/wrapper"
 )
 
 // PluginCalls is the file in CLAUDE_CONFIG_DIR/plugins where the fake
 // adds one line for each claude plugin command, with its arguments.
 const PluginCalls = "fake-plugin-calls"
 
-const pluginManifest = "cli/plugin/.claude-plugin/plugin.json"
+// PluginAddFails and PluginRecordsNothing are files that a test puts in a
+// marketplace folder. With PluginAddFails, marketplace add of the folder
+// fails. With PluginRecordsNothing, install and update of a plugin of the
+// folder exit 0 and record nothing.
+const (
+	PluginAddFails       = "fake-add-fails"
+	PluginRecordsNothing = "fake-records-nothing"
+)
 
 // WritePluginMarketplace makes a marketplace folder, as factory/image/build
 // lays it out, with the solidtrace plugin at version.
 func WritePluginMarketplace(dir, version string) error {
-	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(pluginManifest)), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(wrapper.PluginManifest)), 0o755); err != nil {
 		return err
 	}
 	b, _ := json.Marshal(map[string]string{"name": "solidtrace", "version": version})
-	return os.WriteFile(filepath.Join(dir, pluginManifest), b, 0o644)
+	return os.WriteFile(filepath.Join(dir, wrapper.PluginManifest), b, 0o644)
 }
 
 // plugin does the claude plugin commands of the wrapper's plugin install,
 // in CLAUDE_CONFIG_DIR/plugins: marketplace add DIR, and install or update
 // of a plugin, which records the version of DIR's plugin.
 func plugin(args []string, stderr io.Writer, getenv func(string) string) int {
-	dir := filepath.Join(getenv("CLAUDE_CONFIG_DIR"), "plugins")
-	err := os.MkdirAll(dir, 0o755)
-	if err == nil {
-		err = appendLine(filepath.Join(dir, PluginCalls), strings.Join(args, " "))
-	}
-	marketplace := filepath.Join(dir, "fake-marketplace")
-	switch {
-	case err != nil:
-	case len(args) == 3 && args[0] == "marketplace" && args[1] == "add":
-		err = os.WriteFile(marketplace, []byte(args[2]), 0o644)
-	case len(args) == 2 && (args[0] == "install" || args[0] == "update"):
-		var from []byte
-		var manifest struct {
-			Version string `json:"version"`
-		}
-		if from, err = os.ReadFile(marketplace); err == nil {
-			var b []byte
-			if b, err = os.ReadFile(filepath.Join(string(from), pluginManifest)); err == nil {
-				err = json.Unmarshal(b, &manifest)
-			}
-		}
-		if err == nil {
-			b, _ := json.Marshal(map[string]any{"version": 2, "plugins": map[string]any{
-				args[1]: []map[string]string{{"scope": "user", "version": manifest.Version}}}})
-			err = os.WriteFile(filepath.Join(dir, "installed_plugins.json"), b, 0o644)
-		}
-	default:
-		err = fmt.Errorf("the fake has no claude plugin %s", strings.Join(args, " "))
-	}
-	if err != nil {
+	if err := pluginCommand(args, filepath.Join(getenv("CLAUDE_CONFIG_DIR"), "plugins")); err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 1
 	}
 	return 0
+}
+
+func pluginCommand(args []string, dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := appendLine(filepath.Join(dir, PluginCalls), strings.Join(args, " ")); err != nil {
+		return err
+	}
+	marketplace := filepath.Join(dir, "fake-marketplace")
+	switch {
+	case len(args) == 3 && args[0] == "marketplace" && args[1] == "add":
+		if exists(filepath.Join(args[2], PluginAddFails)) {
+			return fmt.Errorf("the test makes marketplace add of %s fail", args[2])
+		}
+		return os.WriteFile(marketplace, []byte(args[2]), 0o644)
+	case len(args) == 2 && (args[0] == "install" || args[0] == "update"):
+		from, err := os.ReadFile(marketplace)
+		if err != nil || exists(filepath.Join(string(from), PluginRecordsNothing)) {
+			return err
+		}
+		var manifest struct {
+			Version string `json:"version"`
+		}
+		b, err := os.ReadFile(filepath.Join(string(from), wrapper.PluginManifest))
+		if err == nil {
+			err = json.Unmarshal(b, &manifest)
+		}
+		if err != nil {
+			return err
+		}
+		b, _ = json.Marshal(map[string]any{"version": 2, "plugins": map[string]any{
+			args[1]: []map[string]string{{"scope": "user", "version": manifest.Version}}}})
+		return os.WriteFile(filepath.Join(dir, "installed_plugins.json"), b, 0o644)
+	}
+	return fmt.Errorf("the fake has no claude plugin %s", strings.Join(args, " "))
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func appendLine(path, line string) error {
