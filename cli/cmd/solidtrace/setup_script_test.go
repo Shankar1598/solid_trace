@@ -57,15 +57,16 @@ type setupWorld struct {
 	state string
 	home  string
 	tools string
+	bin   string
 	env   []string
 }
 
 func newSetupWorld(t *testing.T, oldRef string, installed bool) *setupWorld {
 	t.Helper()
 	root := t.TempDir()
-	w := &setupWorld{t: t, state: filepath.Join(root, "state"), home: filepath.Join(root, "home"), tools: filepath.Join(root, "tools")}
-	tools := w.tools
-	bin := filepath.Join(root, "bin")
+	w := &setupWorld{t: t, state: filepath.Join(root, "state"), home: filepath.Join(root, "home"), tools: filepath.Join(root, "tools"),
+		bin: filepath.Join(root, "bin")}
+	tools, bin := w.tools, w.bin
 	for _, dir := range []string{w.state, tools, bin, filepath.Join(root, "home")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -434,5 +435,39 @@ func TestSetupNamesTheVideoToolsThatItCannotInstall(t *testing.T) {
 	}
 	if !strings.Contains(out, "  - The videos of same-page need: ffmpeg node. Install them with your package manager.") {
 		t.Errorf("the summary does not name ffmpeg and node:\n%s", out)
+	}
+}
+
+func TestSetupSignsInWithTheConsoleURLAndGivesAnIngestURLOnlyWhenSet(t *testing.T) {
+	const console, ingest = "https://solidtrace.example.com", "https://solidtrace.example.com:4443"
+	for name, tc := range map[string]struct {
+		env  []string
+		want string
+	}{
+		"Console URL only":           {[]string{"SOLIDTRACE_CONSOLE_URL=" + console}, console},
+		"an older Console's command": {[]string{"SOLIDTRACE_CONSOLE_URL=" + console, "SOLIDTRACE_INGEST_URL=" + ingest}, "--ingest-url " + ingest + " " + console},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newSetupWorld(t, "v0.28.0", true)
+			notSignedIn := "#!/bin/sh\ncase \"$1\" in version) echo v0.28.0 ;; login) echo \"solidtrace $*\" >>\"$STATE/calls\" ;; esac\n"
+			if err := os.WriteFile(filepath.Join(w.bin, "solidtrace"), []byte(notSignedIn), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			w.env = append(w.env, tc.env...)
+
+			if out, err := w.setup(); err != nil {
+				t.Fatalf("setup: %v\n%s", err, out)
+			}
+			calls, _ := w.read("calls")
+			var logins []string
+			for _, line := range strings.Split(calls, "\n") {
+				if args, ok := strings.CutPrefix(line, "solidtrace login "); ok {
+					logins = append(logins, strings.TrimPrefix(args, "--device "))
+				}
+			}
+			if !slices.Equal(logins, []string{tc.want}) {
+				t.Errorf("logins = %q, want [solidtrace login [--device] %s]", logins, tc.want)
+			}
+		})
 	}
 }
