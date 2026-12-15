@@ -12,20 +12,29 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
+// keepArgs is an agent step that keeps the harness's arguments in path.
+func keepArgs(path string) string { return shell(`cat /proc/$PPID/cmdline >` + path) }
+
+// readArgs gives the harness's arguments that keepArgs kept in path.
+func readArgs(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("the agent kept no arguments of the harness: %v", err)
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+}
+
 // harnessArgs runs a Run of prompt, and gives the harness's arguments
 // and the first message of its transcript.
 func harnessArgs(t *testing.T, env *factorytest.Env, ana *factorytest.Person, prompt string) ([]string, string) {
 	t.Helper()
 	args := filepath.Join(t.TempDir(), "args")
-	env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+args),
+	env.Runner.Agent(takeTask, keepArgs(args),
 		reportStep("--outcome", "done", "--summary", "Done"), reply, result, waitForEnd)
 	id := start(t, env, ana, prompt)
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
-	b, err := os.ReadFile(args)
-	if err != nil {
-		t.Fatalf("the agent kept no arguments of the harness: %v", err)
-	}
-	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00"), firstUserText(t, uploadedTranscript(t, env))
+	return readArgs(t, args), firstUserText(t, uploadedTranscript(t, env))
 }
 
 func TestTheHarnessGetsTheNoteInItsSystemPromptAndTheModelAndTheEffortOfTheFactoryFile(t *testing.T) {

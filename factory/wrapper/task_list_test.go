@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -25,11 +23,7 @@ func setTaskList(t *testing.T, env *factorytest.Env, on bool) {
 
 func wantNote(t *testing.T, env *factorytest.Env, args string, taskList bool, prompt string) {
 	t.Helper()
-	b, err := os.ReadFile(args)
-	if err != nil {
-		t.Fatalf("the agent kept no arguments of the harness: %v", err)
-	}
-	if got := flagValue(strings.Split(string(b), "\x00"), "--append-system-prompt"); got != dispatcherapi.CommandsNote(taskList) {
+	if got := flagValue(readArgs(t, args), "--append-system-prompt"); got != dispatcherapi.CommandsNote(taskList) {
 		t.Errorf("the harness got --append-system-prompt %q, want the note with the task list %v", got, taskList)
 	}
 	transcript := uploadedTranscript(t, env)
@@ -90,7 +84,7 @@ var runStarts = map[string]func(t *testing.T, env *factorytest.Env, ana *factory
 func TestTheSystemPromptTellsTheAgentToKeepATaskListOnlyWhenTheProjectHasItOn(t *testing.T) {
 	agent := func(t *testing.T, env *factorytest.Env) string {
 		args := filepath.Join(t.TempDir(), "args")
-		env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+args), initLine(t),
+		env.Runner.Agent(takeTask, keepArgs(args), initLine(t),
 			reportStep("--outcome", "done", "--summary", "Fixed"), reply, result, waitForEnd)
 		return args
 	}
@@ -112,9 +106,11 @@ func TestTheSystemPromptTellsTheAgentToKeepATaskListOnlyWhenTheProjectHasItOn(t 
 	})
 }
 
-func TestAnInteractiveStartGivesTheTaskListInstructionWhenTheProjectHasItOn(t *testing.T) {
+func TestAnInteractiveStartGivesTheTaskListInstructionAndTheModelAndTheEffortOfTheFactoryFile(t *testing.T) {
 	env, ana := newEnv(t)
 	setTaskList(t, env, true)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): "model = \"opus\"\neffort = \"high\"\n"},
+		"Name the model")
 
 	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
 	m := startedInATerminalLine.FindStringSubmatch(got.Stdout)
@@ -129,8 +125,12 @@ func TestAnInteractiveStartGivesTheTaskListInstructionWhenTheProjectHasItOn(t *t
 	if err != nil {
 		t.Fatalf("the agent did not answer the prompt: %v", err)
 	}
-	if got := screenInit(t, env.Runner.TakeOver.Screen(terminal))["append_system_prompt"]; got != dispatcherapi.CommandsNote(true) {
+	init := screenInit(t, env.Runner.TakeOver.Screen(terminal))
+	if got := init["append_system_prompt"]; got != dispatcherapi.CommandsNote(true) {
 		t.Errorf("the take-over's harness got --append-system-prompt %q, want the note with the task list", got)
+	}
+	if init["model"] != "opus" || init["effort"] != "high" {
+		t.Errorf("the take-over's harness got --model %q and --effort %q, want opus and high", init["model"], init["effort"])
 	}
 	leave(t, env, terminal)
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)

@@ -465,7 +465,7 @@ const (
 func personText(text string, limit int) string {
 	if command, ok := tagText(text, "command-name"); ok {
 		args, _ := tagText(text, "command-args")
-		return oneLine(command+" "+args, limit)
+		return oneLine(command+" "+withoutFactoryNote(args), limit)
 	}
 	if command, ok := tagText(text, "bash-input"); ok {
 		return oneLine("! "+command, limit)
@@ -505,7 +505,8 @@ var factoryNoteStarts = []string{
 // system prompt, and the first message is the task, with a note of the
 // factory after it when the Run's last Execution was lost. A wrapper from
 // before put the commands, then "The task:", before the task: an older
-// Agent session has that form.
+// Agent session has that form. In a slash command, the note is in the
+// command's arguments, and personText removes it there.
 func runTask(text string) string {
 	for _, start := range factoryNoteStarts {
 		if strings.HasPrefix(text, start) {
@@ -519,6 +520,13 @@ func runTask(text string) string {
 		}
 		text = task
 	}
+	if _, ok := tagText(text, "command-name"); ok {
+		return text
+	}
+	return withoutFactoryNote(text)
+}
+
+func withoutFactoryNote(text string) string {
 	for _, start := range factoryNoteStarts {
 		if i := strings.LastIndex(text, "\n\n"+start); i >= 0 {
 			text = text[:i]

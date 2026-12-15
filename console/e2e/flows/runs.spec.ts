@@ -635,7 +635,7 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
   expect(errors).toEqual([])
 })
 
-test('an Admin turns the task list off; the first message of a Run that starts after the save has no instruction', async ({ page }) => {
+test('an Admin turns the task list off; the system prompt of a Run that starts after the save has no instruction', async ({ page }) => {
   test.setTimeout(180_000)
   const errors = watchErrors(page)
   const kept = join(work, 'kept-off')
@@ -673,8 +673,8 @@ test('an Admin turns the task list off; the first message of a Run that starts a
     const transcript = readFileSync(join(kept, `${session}.jsonl`), 'utf8')
     expect(transcript).toContain(`Fix the labels ${RUN}`)
     expect(transcript).not.toContain('You work in a SolidTrace factory Run.')
-    const systemPrompt = readFileSync(`${kept}.args`, 'utf8').split('\0')
-    const note = systemPrompt[systemPrompt.indexOf('--append-system-prompt') + 1]
+    const args = readFileSync(`${kept}.args`, 'utf8').split('\0')
+    const note = args[args.indexOf('--append-system-prompt') + 1]
     expect(note).toContain('You work in a SolidTrace factory Run.')
     expect(note).not.toContain('Keep a task list')
   } finally {

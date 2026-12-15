@@ -365,12 +365,13 @@ func TestWithNoAgentSessionInSolidTraceTheRunKeepsItsAgentSession(t *testing.T) 
 	}
 }
 
-func TestEachHarnessOfARunAlsoTheResumeHasTheFactorysCommandsInItsSystemPromptAndNotInTheTranscript(t *testing.T) {
+func TestEachHarnessOfARunIncludingTheResumeHasTheFactorysCommandsAndModelAndNotTheCommandsInTheTranscript(t *testing.T) {
 	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): "model = \"opus\"\n"}, "Name the model")
 	dir := t.TempDir()
-	env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+filepath.Join(dir, "1")), initLine(t), done("First"),
+	env.Runner.Agent(takeTask, keepArgs(filepath.Join(dir, "1")), initLine(t), done("First"),
 		reply, result, waitForEnd)
-	env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+filepath.Join(dir, "2")), done("Second"), reply,
+	env.Runner.Agent(takeTask, keepArgs(filepath.Join(dir, "2")), done("Second"), reply,
 		result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
@@ -379,13 +380,12 @@ func TestEachHarnessOfARunAlsoTheResumeHasTheFactorysCommandsInItsSystemPromptAn
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
 	for _, n := range []string{"1", "2"} {
-		b, err := os.ReadFile(filepath.Join(dir, n))
-		if err != nil {
-			t.Fatalf("the agent of Execution %s kept no arguments of the harness: %v", n, err)
-		}
-		args := strings.Split(string(b), "\x00")
+		args := readArgs(t, filepath.Join(dir, n))
 		if got := flagValue(args, "--append-system-prompt"); got != dispatcherapi.CommandsNote(false) {
 			t.Errorf("the harness of Execution %s got --append-system-prompt %q, want the factory's commands", n, got)
+		}
+		if got := flagValue(args, "--model"); got != "opus" {
+			t.Errorf("the harness of Execution %s got --model %q, want opus", n, got)
 		}
 		if resumed := slices.Contains(args, "--resume"); resumed != (n == "2") {
 			t.Errorf("the harness of Execution %s resumes %v", n, resumed)

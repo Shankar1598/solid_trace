@@ -541,11 +541,11 @@ func TestALostMachineRestartsTheRunFromTheLastCheckpoint(t *testing.T) {
 	}
 }
 
-func TestAfterALostMachineWithNoUploadTheFirstMessageIsTheTaskThenTheNoteAndTheSystemPromptHasTheCommands(t *testing.T) {
+func TestAfterALostMachineWithNoUploadTheFirstMessageHasTheTaskThenTheNoteAndTheSystemPromptHasTheCommands(t *testing.T) {
 	env, ana := newEnv(t)
 	args := filepath.Join(t.TempDir(), "args")
 	env.Runner.Agent(takeTask, initLine(t), waitForever(t, env))
-	env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+args), initLine(t),
+	env.Runner.Agent(takeTask, keepArgs(args), initLine(t),
 		reportStep("--outcome", "done", "--summary", "Fixed"), reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
 	if err := env.Runner.Fake.LoseMachine(runningExecution(t, ana, id, 1)); err != nil {
@@ -558,11 +558,7 @@ func TestAfterALostMachineWithNoUploadTheFirstMessageIsTheTaskThenTheNoteAndTheS
 	if !strings.HasPrefix(first, "Fix the cart\n\nA message from the factory: ") || !strings.Contains(first, "was lost with no notice") {
 		t.Errorf("want the task, then the note of the lost machine, in the first message: %q", first)
 	}
-	b, err := os.ReadFile(args)
-	if err != nil {
-		t.Fatalf("the agent kept no arguments of the harness: %v", err)
-	}
-	if got := flagValue(strings.Split(string(b), "\x00"), "--append-system-prompt"); got != dispatcherapi.CommandsNote(false) {
+	if got := flagValue(readArgs(t, args), "--append-system-prompt"); got != dispatcherapi.CommandsNote(false) {
 		t.Errorf("the second harness got --append-system-prompt %q, want the factory's commands", got)
 	}
 }

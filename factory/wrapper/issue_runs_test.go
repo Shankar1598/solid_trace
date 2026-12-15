@@ -62,6 +62,8 @@ func TestAnIssueOrAMonitorDeliveryStartsARunWhoseFirstMessageHasTheStandingTask(
 			if !bytes.Contains(transcript, []byte(standingTask)) || !bytes.Contains(transcript, []byte("the cart total is wrong")) {
 				t.Errorf("the first message has no standing task, or not the delivery's prompt:\n%s", transcript)
 			}
+			checkFields(t, eventsOf(env, id, "execution_started")[0], map[string]any{
+				"message.sha256": dispatcherapi.TextSHA256(firstUserText(t, transcript))})
 		})
 	}
 }

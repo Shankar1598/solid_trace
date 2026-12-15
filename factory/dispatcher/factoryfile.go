@@ -169,9 +169,10 @@ type factoryFileTOML struct {
 var checkName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
 // modelName is an alias, such as opus, or a model id, such as
-// claude-opus-5-5 or claude-opus-5-5[1m]. It does not start with '-', so
-// the harness does not read it as a flag.
-var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}$`)
+// claude-opus-5-5[1m], a Vertex id with '@' or a Bedrock ARN with '/'. It
+// has no space, and it does not start with '-', so the harness does not
+// read it as a flag.
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][!-~]{0,199}$`)
 
 // efforts are the values of claude --effort.
 var efforts = []string{"low", "medium", "high", "xhigh", "max"}
