@@ -8,7 +8,7 @@ A person adds a dev environment to Herdr on their computer with `solidtrace env 
 - `herdr-claude`: the same command runs `hc run --on <vm> --name claude --bg bash -lic claude` and prints `Started claude in the checkout, in the Herdr machine <vm> (terminal <vm>/claude).` A second run prints `claude already runs in the Herdr machine <vm> ...` and exits with 0.
 - `herdr-start`: `solidtrace env start` does the same steps when the shell is ready, before it attaches you or prints the ready lines. With no `hc` on PATH, it prints one line that names `solidtrace env herdr <run id>`. When a step fails, it prints the error and the `hc` commands on stderr, and its exit code does not change.
 - `herdr-gcloud`: with `gcloud` on PATH, the via starts with `PATH=<folder of gcloud>:"$PATH" `.
-- `herdr-cleanup`: before the add, the command removes the other machines of the same Run, the `env-*` machines of ended Runs, and the `env-*` machines of Runs that the Dispatcher does not know.
+- `herdr-cleanup`: before the add, the command removes the other machines of the same Run. It also removes each `env-*` machine whose Run the Dispatcher gives as done, failed or stopped. An `env-*` machine stays when the Dispatcher does not know its Run or does not answer.
 - `herdr-remove`: `solidtrace env herdr --remove <run id>` removes the machines of the Run.
 
 ## How to get to it (user POV)

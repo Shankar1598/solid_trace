@@ -176,8 +176,15 @@ func withGcloudPath(via string) string {
 // reads the run user's profile, which goes to the checkout and sets the
 // tokens.
 func (m herdrMachine) startClaude() []string {
-	return []string{"run", "--on", m.name, "--name", "claude", "--bg", "bash", "-lic", "claude"}
+	return []string{"run", "--on", m.name, "--name", claudeTerminal, "--bg", "bash", "-lic", "claude"}
 }
+
+// claudeTerminal is the name of the Herdr terminal that runs claude in the
+// machine.
+const claudeTerminal = "claude"
+
+// claudeAddress is the address of the claude terminal of m in Herdr.
+func (m herdrMachine) claudeAddress() string { return m.name + "/" + claudeTerminal }
 
 // commands are the hc commands that add m and start claude in it, for the
 // person to run.
@@ -199,7 +206,7 @@ func printCommands(w io.Writer, commands []string) {
 // step. When claude already runs in m, it says so: a second run gives the
 // same end.
 func addToHerdr(ctx context.Context, env Env, client *dispatcherapi.Client, hc, runID string, m herdrMachine) error {
-	machines, err := herdrMachines(ctx, hc)
+	machines, err := herdrMachineNames(ctx, hc)
 	if err != nil {
 		return err
 	}
@@ -224,23 +231,24 @@ func addToHerdr(ctx context.Context, env Env, client *dispatcherapi.Client, hc, 
 	fmt.Fprintf(env.Stdout, "Added the Herdr machine %s for dev environment %s.\n", m.name, runID)
 	_, err = runHC(ctx, hc, m.startClaude()...)
 	if failed, ok := errors.AsType[*hcError](err); ok && failed.kind == "name_taken" {
-		fmt.Fprintf(env.Stdout, "claude already runs in the Herdr machine %s (terminal %s/claude).\n", m.name, m.name)
+		fmt.Fprintf(env.Stdout, "claude already runs in the Herdr machine %s (terminal %s).\n", m.name, m.claudeAddress())
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(env.Stdout, "Started claude in the checkout, in the Herdr machine %s (terminal %s/claude).\n", m.name,
-		m.name)
+	fmt.Fprintf(env.Stdout, "Started claude in the checkout, in the Herdr machine %s (terminal %s).\n", m.name,
+		m.claudeAddress())
 	return nil
 }
 
 // removable tells why the Herdr machine other can go when the CLI adds the
 // machine keep of dev environment runID: it is another machine of runID (a
-// VM that a new VM replaced, or the name of an older CLI), or its dev
-// environment ended, or the Dispatcher has no such Run. A machine that is
-// not a dev environment's stays, and so does one whose Run the CLI could not
-// read.
+// VM that a new VM replaced, or the name of an older CLI), or the Dispatcher
+// gives its Run as ended. All other machines stay: a machine that is not a
+// dev environment's, and one whose Run the CLI cannot read. A 404 does not
+// mean that the Run ended: it can be a Run of another Organization, of
+// another Dispatcher, or a machine that a person named env-*.
 func removable(ctx context.Context, client *dispatcherapi.Client, runID, keep, other string) (string, bool) {
 	id, ok := runOfHerdrMachine(other)
 	switch {
@@ -250,13 +258,10 @@ func removable(ctx context.Context, client *dispatcherapi.Client, runID, keep, o
 		return "dev environment " + runID + " now has the machine " + keep, true
 	}
 	run, err := client.Get(ctx, id)
-	switch {
-	case isNotFound(err):
-		return "the Dispatcher has no dev environment " + id, true
-	case err == nil && runEnded(run.State):
-		return "its dev environment is " + run.State, true
+	if err != nil || !runEnded(run.State) {
+		return "", false
 	}
-	return "", false
+	return "its dev environment is " + run.State, true
 }
 
 // runOfHerdrMachine gives the Run id in the name of a dev environment's
@@ -299,7 +304,7 @@ func removeHerdrMachines(ctx context.Context, env Env, run dispatcherapi.Run) in
 		fmt.Fprintf(env.Stdout, "hc (Herdr) is not on PATH. Remove the machine with:\n  hc machine rm %s\n", vm)
 		return 0
 	}
-	machines, err := herdrMachines(ctx, hc)
+	machines, err := herdrMachineNames(ctx, hc)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n", err)
 		return 1
@@ -322,7 +327,7 @@ func removeHerdrMachines(ctx context.Context, env Env, run dispatcherapi.Run) in
 	return 0
 }
 
-func herdrMachines(ctx context.Context, hc string) ([]string, error) {
+func herdrMachineNames(ctx context.Context, hc string) ([]string, error) {
 	out, err := runHC(ctx, hc, "machine", "ls", "--json")
 	if err != nil {
 		return nil, err
