@@ -68,7 +68,10 @@ func reviewFinal(args []string, env Env) int {
 	return 0
 }
 
+// recordLink gives the link of the record in the Organization of the
+// default sign-in: the capture uploads the record with that sign-in.
 func recordLink(env Env, record review.Record, sessionID string) string {
+	env.Org = ""
 	c, err := env.store().Load()
 	if err != nil || c.InstanceURL == "" || c.Organization == nil {
 		if c, err = env.Source().Credentials(); err != nil || c.InstanceURL == "" || c.Organization == nil {

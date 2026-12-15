@@ -341,3 +341,22 @@ func TestReviewFinalInADevEnvironmentGivesTheLinkOfItsDevEnvironmentToken(t *tes
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s\nwant the record line, then %s", code, stdout.String(), stderr.String(), want)
 	}
 }
+
+func TestReviewFinalGivesTheLinkOfTheDefaultSignInThatTheCaptureUploadsTheRecordWith(t *testing.T) {
+	config := t.TempDir()
+	for _, slug := range []string{"acme", "globex"} {
+		if err := (credentials.Store{Dir: config}).Save(credentials.Credentials{InstanceURL: "https://" + slug + ".example.com",
+			RefreshToken: "str_" + slug, Organization: &credentials.Organization{Name: slug, Slug: slug}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	projects, _ := finalProjects(t)
+	var stdout, stderr bytes.Buffer
+	code := command.Run(context.Background(), []string{"review", "final", "--org", "globex",
+		writeText(t, "record.json", finalRecord)}, command.Env{Stdout: &stdout, Stderr: &stderr,
+		ClaudeProjectsDir: projects, ClaudeSessionID: finalSession, ConfigDir: config, Org: "globex"})
+	want := "link: https://acme.example.com/acme/review_records/record?key=local%3A%2Ftmp%2Fpr.md"
+	if lines := strings.Split(strings.TrimSpace(stdout.String()), "\n"); code != 0 || len(lines) != 2 || lines[1] != want {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s\nwant the record line, then %s", code, stdout.String(), stderr.String(), want)
+	}
+}

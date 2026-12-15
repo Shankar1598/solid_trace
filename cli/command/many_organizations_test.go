@@ -1,7 +1,11 @@
 package command_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/solidtrace/cli/command"
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/cli/internal/fake"
 )
@@ -25,6 +30,7 @@ type orgDispatcher struct {
 	*httptest.Server
 	requests atomic.Int32
 	down     atomic.Bool
+	lastBody atomic.Value
 }
 
 func newOrgDispatcher(t *testing.T, w *world, slug string, runs ...dispatcherapi.Run) *orgDispatcher {
@@ -32,6 +38,8 @@ func newOrgDispatcher(t *testing.T, w *world, slug string, runs ...dispatcherapi
 	d := &orgDispatcher{}
 	d.Server = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		d.requests.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		d.lastBody.Store(string(body))
 		answer := func(status int, v any) {
 			rw.Header().Set("Content-Type", "application/json")
 			rw.WriteHeader(status)
@@ -50,6 +58,11 @@ func newOrgDispatcher(t *testing.T, w *world, slug string, runs ...dispatcherapi
 				", not " + org.Slug})
 			return
 		}
+		if r.URL.Path == dispatcherapi.Path+"/runs" && r.Method == http.MethodPost {
+			answer(http.StatusOK, dispatcherapi.Run{ID: "rnew", State: dispatcherapi.StateQueued,
+				URL: "https://console.example.com/runs/rnew"})
+			return
+		}
 		id, action, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, dispatcherapi.Path+"/runs/"), "/")
 		var run *dispatcherapi.Run
 		for i := range runs {
@@ -65,6 +78,10 @@ func newOrgDispatcher(t *testing.T, w *world, slug string, runs ...dispatcherapi
 		case "messages":
 			answer(http.StatusOK, dispatcherapi.MessageAccepted{ID: "m1", RunID: id})
 		case "stop":
+			if run.State == dispatcherapi.StateDone {
+				answer(http.StatusConflict, dispatcherapi.Problem{Error: "Run " + id + " has ended"})
+				return
+			}
 			stopped := *run
 			stopped.State = dispatcherapi.StateStopped
 			answer(http.StatusOK, stopped)
@@ -228,8 +245,36 @@ func TestCaptureUploadsWithTheDefaultSignInOnly(t *testing.T) {
 func TestTheHomeViewListsEachSignInAndMarksTheDefault(t *testing.T) {
 	w, _, _ := twoSignIns(t)
 	w.cwd = t.TempDir()
-	mustHave(t, w.home(), "\nsigned_in[2]{organization,console,default}:\n  acme,\""+w.oauth.URL()+
-		"\",yes\n  globex,\""+w.oauth.URL()+"\",no\n")
+	mustHave(t, w.home(), "\nsigned_in[2]{organization,console,default,state}:\n  acme,\""+w.oauth.URL()+
+		"\",yes,signed in\n  globex,\""+w.oauth.URL()+"\",no,signed in\n")
+}
+
+func TestTheHomeViewListsASignedOutSignInAndTheOthers(t *testing.T) {
+	for _, c := range []struct{ signedOut, want string }{
+		{"acme", "acme,\"URL\",yes,signed out\n  globex,\"URL\",no,signed in\n"},
+		{"globex", "acme,\"URL\",yes,signed in\n  globex,\"URL\",no,signed out\n"},
+	} {
+		t.Run(c.signedOut, func(t *testing.T) {
+			w, _, _ := twoSignIns(t)
+			w.editSignIn(c.signedOut, func(s map[string]any) { s["access_token"], s["refresh_token"] = "", "" })
+			w.cwd = t.TempDir()
+			mustHave(t, w.home(), "\nsigned_in[2]{organization,console,default,state}:\n  "+
+				strings.ReplaceAll(c.want, "URL", w.oauth.URL()))
+		})
+	}
+}
+
+func TestTheSessionStartContextNamesTheDefaultSignInOnly(t *testing.T) {
+	w, _, _ := twoSignIns(t)
+	w.editSignIn("globex", func(s map[string]any) { s["instance_url"] = "https://globex.example.com" })
+	s := w.session(w.gitRepo("origin=git@bitbucket.org:acme/shop.git"))
+	s.keepList()
+	out, _ := s.hookOutput("SessionStart", "startup", false)
+	got := hookContext(t, out)
+	mustHave(t, got, "signed_in[1]{organization,console,default,state}:\n  acme,\""+w.oauth.URL()+"\",yes,signed in\n")
+	if strings.Contains(got, "globex") {
+		t.Errorf("the context names another sign-in; capture uploads it to acme:\n%s", got)
+	}
 }
 
 func TestLogoutRemovesTheDefaultSignInAndTheNextOneIsTheDefault(t *testing.T) {
@@ -344,5 +389,249 @@ func TestASignInWithNoOrganizationWorksAndTheNextLoginReplacesIt(t *testing.T) {
 	}
 	if n := globexDispatcher.requests.Load(); n != 1 {
 		t.Errorf("the globex Dispatcher got %d requests, want 1", n)
+	}
+}
+
+func TestOrgOfTheDevEnvironmentsOrganizationUsesItsToken(t *testing.T) {
+	w := newWorld(t, acme)
+	w.devEnvironment("acme")
+	newOrgDispatcher(t, w, "acme", takenOverRun("racme"))
+	if code, out, stderr := w.cli("runs", "get", "--org", "acme", "racme"); code != 0 || !strings.Contains(out, "racme") {
+		t.Errorf("runs get --org acme: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+	w.org = "acme"
+	if code, out, stderr := w.cli("runs", "get", "racme"); code != 0 || !strings.Contains(out, "racme") {
+		t.Errorf("runs get with SOLIDTRACE_ORG=acme: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+}
+
+func TestOrgOfASignedOutSignInNeverUsesTheTokenOfAnotherOrganization(t *testing.T) {
+	w := newWorld(t, acme, globex, initech)
+	w.signIn()
+	w.oauth.Pick = "globex"
+	w.signIn()
+	f := w.storedFile()
+	signedOut := f["sign_ins"].(map[string]any)["globex"].(map[string]any)
+	signedOut["access_token"], signedOut["refresh_token"] = "", ""
+	data, _ := json.Marshal(f)
+	if err := os.WriteFile(w.credentialsFile(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.devEnvironment("initech")
+	newOrgDispatcher(t, w, "globex")
+	initechDispatcher := newOrgDispatcher(t, w, "initech", takenOverRun("rinit"))
+
+	code, _, stderr := w.cli("stop", "--org", "globex", "rinit")
+	if code != 1 || !strings.Contains(stderr, "solidtrace stop: not signed in to "+w.oauth.URL()) {
+		t.Errorf("stop --org globex: exit %d\nstderr: %s\nwant the error of the signed-out globex sign-in", code, stderr)
+	}
+	if n := initechDispatcher.requests.Load(); n != 0 {
+		t.Errorf("the initech Dispatcher got %d requests, want none: --org globex must not use the initech token", n)
+	}
+}
+
+func (w *world) editSignIn(slug string, edit func(signIn map[string]any)) {
+	w.t.Helper()
+	f := w.storedFile()
+	edit(f["sign_ins"].(map[string]any)[slug].(map[string]any))
+	data, _ := json.Marshal(f)
+	if err := os.WriteFile(w.credentialsFile(), data, 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func TestTheSearchGoesOnPastAnOrganizationThatItCannotAsk(t *testing.T) {
+	for _, c := range []struct {
+		name, reason string
+		globex       func(w *world)
+	}{
+		{"no Dispatcher URL", "the Organization globex has no Dispatcher URL", func(*world) {}},
+		{"Dispatcher down", "the Dispatcher answered 503: the Dispatcher is down", func(w *world) {
+			newOrgDispatcher(t, w, "globex").down.Store(true)
+		}},
+		{"ingest down", "get the Organization's Dispatcher URL", func(w *world) {
+			newOrgDispatcher(t, w, "globex")
+			w.editSignIn("globex", func(s map[string]any) { s["ingest_url"] = "http://127.0.0.1:1" })
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, acme, globex, initech)
+			for _, slug := range []string{"acme", "globex", "initech"} {
+				w.oauth.Pick = slug
+				w.signIn()
+			}
+			newOrgDispatcher(t, w, "acme")
+			initechDispatcher := newOrgDispatcher(t, w, "initech", takenOverRun("rinit"))
+			c.globex(w)
+
+			if code, out, stderr := w.cli("stop", "rinit"); code != 0 || out != "Run rinit is stopped.\n"+
+				"https://console.example.com/runs/rinit\n" {
+				t.Errorf("stop rinit: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+			}
+			if n := initechDispatcher.requests.Load(); n != 1 {
+				t.Errorf("the initech Dispatcher got %d requests, want 1", n)
+			}
+
+			code, _, stderr := w.cli("runs", "get", "rnone")
+			want := "solidtrace runs get: the CLI did not find Run rnone. It asked these Organizations: acme, initech. " +
+				"It could not ask globex: " + c.reason
+			if code != 1 || !strings.HasPrefix(stderr, want) || !strings.Contains(stderr, "Give --org SLUG") {
+				t.Errorf("runs get rnone: exit %d\nstderr: %s\nwant it to start with: %s", code, stderr, want)
+			}
+		})
+	}
+}
+
+func TestAnErrorOfAnotherOrganizationsDispatcherNamesIt(t *testing.T) {
+	w, _, _ := twoSignIns(t)
+	code, _, stderr := w.cli("stop", "rdone")
+	want := "solidtrace stop: the Organization globex has Run rdone: the Dispatcher answered 409: Run rdone has ended\n"
+	if code != 1 || stderr != want {
+		t.Errorf("exit %d\nstderr: %s\nwant: %s", code, stderr, want)
+	}
+}
+
+func TestADefaultOrganizationThatTheCLICannotAskStillLetsTheSearchFindTheRun(t *testing.T) {
+	for _, c := range []struct {
+		name, reason string
+		acme         func(w *world)
+	}{
+		{"no Dispatcher URL", "the Organization acme has no Dispatcher URL", func(*world) {}},
+		{"sign-in ended", "not signed in to ", func(w *world) {
+			newOrgDispatcher(t, w, "acme")
+			w.editSignIn("acme", func(s map[string]any) { s["access_token"], s["refresh_token"] = "", "" })
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, acme, globex)
+			w.signIn()
+			w.oauth.Pick = "globex"
+			w.signIn()
+			done := takenOverRun("rdone")
+			done.State = dispatcherapi.StateDone
+			newOrgDispatcher(t, w, "globex", takenOverRun("rglobex"), done)
+			c.acme(w)
+
+			for _, args := range [][]string{{"runs", "get", "rglobex"}, {"attach", "--no-attach", "rglobex"},
+				{"message", "rglobex", "Open", "the PR"}, {"wait", "rdone"}} {
+				if code, out, stderr := w.cli(args...); code != 0 || !strings.Contains(out, "Run") {
+					t.Errorf("%v: exit %d\nstdout: %s\nstderr: %s", args, code, out, stderr)
+				}
+			}
+			code, _, stderr := w.cli("stop", "rnone")
+			want := "solidtrace stop: the CLI did not find Run rnone. It asked these Organizations: globex. " +
+				"It could not ask acme: " + c.reason
+			if code != 1 || !strings.HasPrefix(stderr, want) {
+				t.Errorf("stop rnone: exit %d\nstderr: %s\nwant it to start with: %s", code, stderr, want)
+			}
+			if code, _, stderr := w.cli("runs", "get", "--org", "acme", "rglobex"); code != 1 ||
+				!strings.Contains(stderr, c.reason) || strings.Contains(stderr, "did not find") {
+				t.Errorf("runs get --org acme: exit %d\nstderr: %s\nwant the error of acme only", code, stderr)
+			}
+		})
+	}
+}
+
+func TestTheSearchErrorInADevEnvironmentNamesTheOrganizationOfItsToken(t *testing.T) {
+	w := newWorld(t, acme)
+	w.devEnvironment("acme")
+	newOrgDispatcher(t, w, "acme", takenOverRun("racme"))
+	code, _, stderr := w.cli("stop", "rnone")
+	want := "solidtrace stop: Run rnone is not in an Organization that this machine is signed in to. The CLI asked " +
+		"these Organizations: acme. Run 'solidtrace login <Console URL>' to sign in to one more Organization\n"
+	if code != 1 || stderr != want {
+		t.Errorf("exit %d\nstderr: %s\nwant: %s", code, stderr, want)
+	}
+}
+
+func TestOrgInTheTextOfAVerbStaysInTheText(t *testing.T) {
+	w, acmeDispatcher, globexDispatcher := twoSignIns(t)
+	for _, c := range []struct {
+		args       []string
+		dispatcher *orgDispatcher
+		body       string
+	}{
+		{[]string{"start", "--project", "shop", "Add", "an", "--org", "flag", "to", "login"}, acmeDispatcher,
+			`"Add an --org flag to login"`},
+		{[]string{"message", "rglobex", "tell", "it", "to", "use", "--org", "globex"}, globexDispatcher,
+			`"tell it to use --org globex"`},
+		{[]string{"hand-back", "rglobex", "use", "--org=acme"}, globexDispatcher, `"use --org=acme"`},
+	} {
+		code, out, stderr := w.cli(c.args...)
+		if body, _ := c.dispatcher.lastBody.Load().(string); code != 0 || !strings.Contains(body, c.body) {
+			t.Errorf("%q: exit %d\nstdout: %s\nstderr: %s\nthe Dispatcher got %s, want the text %s", c.args, code, out,
+				stderr, body, c.body)
+		}
+	}
+}
+
+func TestOrgBeforeTheTextOfAVerbOrAnyPlaceInAnotherVerbSelectsTheOrganization(t *testing.T) {
+	w, acmeDispatcher, _ := twoSignIns(t)
+	for _, args := range [][]string{
+		{"--org", "globex", "stop", "rglobex"},
+		{"stop", "--org", "globex", "rglobex"},
+		{"stop", "rglobex", "--org", "globex"},
+		{"stop", "rglobex", "--org=globex"},
+		{"message", "--org", "globex", "rglobex", "Open", "the PR"},
+		{"message", "rglobex", "--org", "globex", "Open", "the PR"},
+		{"--org=globex", "interrupt", "rglobex", "Stop"},
+	} {
+		if code, out, stderr := w.cli(args...); code != 0 {
+			t.Errorf("%q: exit %d\nstdout: %s\nstderr: %s", args, code, out, stderr)
+		}
+	}
+	if n := acmeDispatcher.requests.Load(); n != 0 {
+		t.Errorf("the default Dispatcher got %d requests, want none: each command selects globex", n)
+	}
+}
+
+func TestCheckKeepsOrgInItsCommand(t *testing.T) {
+	dir, err := os.MkdirTemp("", "check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	listener, err := net.Listen("unix", dir+"/agent.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	server := &http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		var run dispatcherapi.CheckRun
+		json.NewDecoder(r.Body).Decode(&run)
+		got = append(got, run.Command)
+		json.NewEncoder(rw).Encode(dispatcherapi.CheckAnswer{Checks: []dispatcherapi.CheckResult{{Command: run.Command,
+			Passed: true}}})
+	})}
+	go server.Serve(listener)
+	t.Cleanup(func() { server.Close() })
+
+	for _, args := range [][]string{{"check", "gh", "repo", "list", "--org", "acme"}, {"check", "./bin/lint", "--org"}} {
+		var stdout, stderr bytes.Buffer
+		code := command.Run(context.Background(), args, command.Env{Stdout: &stdout, Stderr: &stderr,
+			AgentSocket: dir + "/agent.sock"})
+		if code != 0 {
+			t.Errorf("%q: exit %d\nstdout: %s\nstderr: %s", args, code, stdout.String(), stderr.String())
+		}
+	}
+	if want := []string{"gh repo list --org acme", "./bin/lint --org"}; strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("the wrapper got the commands %q, want %q", got, want)
+	}
+}
+
+func TestLogoutOfASignInWithNoOrganizationNamesItsConsole(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	older := w.stored()
+	delete(older, "organization")
+	data, _ := json.Marshal(older)
+	if err := os.WriteFile(w.credentialsFile(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := w.cli("logout")
+	want := "Signed out of the sign-in to " + w.oauth.URL() + " on this machine.\n" +
+		"This machine has no sign-in now, so no Agent session uploads from it.\n"
+	if code != 0 || out != want {
+		t.Errorf("exit %d\nstdout: %s\nstderr: %s\nwant: %s", code, out, stderr, want)
 	}
 }

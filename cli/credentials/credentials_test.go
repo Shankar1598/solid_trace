@@ -78,6 +78,25 @@ func TestRemovingTheDefaultSignInMakesTheFirstOtherOneTheDefault(t *testing.T) {
 	}
 }
 
+func TestRemovingTheDefaultSignInMakesTheFirstOtherSignedInOneTheDefault(t *testing.T) {
+	var f credentials.File
+	for _, slug := range []string{"initech", "acme", "globex"} {
+		c := signIn(slug)
+		if slug == "acme" {
+			c.RefreshToken = ""
+		}
+		f.Put(c, false)
+	}
+	f.Remove("initech")
+	if f.Default != "globex" {
+		t.Errorf("default %q, want globex: acme comes first, but it is signed out", f.Default)
+	}
+	f.Remove("globex")
+	if f.Default != "acme" {
+		t.Errorf("default %q, want acme: with no other sign-in signed in, the first one", f.Default)
+	}
+}
+
 func TestAnOrganizationWithNoSignInGivesAnErrorThatNamesTheSignIns(t *testing.T) {
 	dir := t.TempDir()
 	for _, slug := range []string{"acme", "globex"} {

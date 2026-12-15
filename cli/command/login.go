@@ -131,17 +131,21 @@ func logout(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	slug := cmp.Or(env.Org, f.Default)
+	removed := "the Organization " + slug
+	if slug == "" {
+		removed = "the sign-in to " + f.SignIns[slug].InstanceURL
+	}
 	f.Remove(slug)
 	if err := store.Write(f); err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace logout: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(env.Stdout, "Signed out of the Organization %s on this machine.\n", slug)
+	fmt.Fprintf(env.Stdout, "Signed out of %s on this machine.\n", removed)
 	switch {
-	case f.Default == "":
+	case len(f.SignIns) == 0:
 		fmt.Fprintln(env.Stdout, "This machine has no sign-in now, so no Agent session uploads from it.")
 	case f.Default != slug:
-		fmt.Fprintf(env.Stdout, "The default sign-in is for %s.\n", f.Default)
+		fmt.Fprintf(env.Stdout, "The default sign-in is for %s.\n", cmp.Or(f.Default, f.SignIns[""].InstanceURL))
 	}
 	return 0
 }

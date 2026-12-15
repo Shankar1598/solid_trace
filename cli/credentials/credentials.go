@@ -128,14 +128,19 @@ func (f *File) Put(c Credentials, makeDefault bool) {
 }
 
 // Remove removes the sign-in of the Organization slug. When it is the
-// default, the first other sign-in in slug order becomes the default.
+// default, the first other signed-in sign-in in slug order becomes the
+// default. When no other one is signed in, the first other one does.
 func (f *File) Remove(slug string) {
 	delete(f.SignIns, slug)
-	if f.Default == slug {
-		f.Default = ""
-		if slugs := f.Slugs(); len(slugs) > 0 {
-			f.Default = slugs[0]
-		}
+	if f.Default != slug {
+		return
+	}
+	f.Default = ""
+	slugs := f.Slugs()
+	if i := slices.IndexFunc(slugs, func(s string) bool { return f.SignIns[s].SignedIn() }); i >= 0 {
+		f.Default = slugs[i]
+	} else if len(slugs) > 0 {
+		f.Default = slugs[0]
 	}
 }
 

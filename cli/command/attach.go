@@ -276,16 +276,16 @@ func attach(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace attach: give one RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(ctx, *dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)
+	client, setupErr := env.dispatcher(ctx, *dispatcherURL)
+	if env.setupStops(setupErr, *dispatcherURL, positional) {
+		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", setupErr)
 		return 1
 	}
 	id, picked, code := runIDOf(ctx, env, client, positional, attachPick)
 	if !picked {
 		return code
 	}
-	run, client, err := onRun(ctx, env, client, *dispatcherURL, id,
+	run, client, err := onRun(ctx, env, client, setupErr, *dispatcherURL, id,
 		func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.Get(ctx, id) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)

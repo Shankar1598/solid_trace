@@ -29,8 +29,12 @@ func init() {
     Other commands use the default sign-in, or the sign-in of
     --org SLUG (or SOLIDTRACE_ORG). A command with a RUN_ID and no
     --org asks the default Organization's Dispatcher first. When it
-    does not have the Run, the command asks the Dispatcher of each other
-    signed-in Organization, in slug order.
+    does not have the Run, or the CLI cannot ask it, the command asks
+    the Dispatcher of each other signed-in Organization, in slug order.
+    It goes on past an Organization that it cannot ask.
+    In check, start, message, interrupt and hand-back, give --org
+    before the command, the prompt or the message. An --org in them
+    stays in their text.
 `,
 		},
 		{
@@ -39,8 +43,8 @@ func init() {
 			run:      logout,
 			help: `solidtrace logout [--org SLUG]
     Remove the default sign-in, or the sign-in of --org SLUG, from this
-    machine. When it was the default, the first other sign-in in slug
-    order becomes the default.
+    machine. When it was the default, the first other signed-in sign-in
+    in slug order becomes the default.
 `,
 		},
 		{

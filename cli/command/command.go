@@ -142,14 +142,20 @@ type verbStderr struct {
 	helpWritten bool
 }
 
-// takeOrg takes --org SLUG out of args, up to a "--".
+// wordsBeforeText gives, for each verb that ends with free text or a
+// command, the number of words that come before that text and are not
+// flags: the RUN_ID of message.
+var wordsBeforeText = map[string]int{"check": 0, "start": 0, "message": 1, "interrupt": 1, "hand-back": 1}
+
+// takeOrg takes --org SLUG out of args, up to a "--", and up to the free
+// text or the command of a verb in wordsBeforeText.
 func takeOrg(args []string) ([]string, string, bool) {
 	var rest []string
-	org := ""
+	org, before := "", -1
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--":
+		case a == "--" || before == 0 && !strings.HasPrefix(a, "-"):
 			return append(rest, args[i:]...), org, true
 		case a == "--org":
 			if i+1 == len(args) || args[i+1] == "" {
@@ -162,10 +168,21 @@ func takeOrg(args []string) ([]string, string, bool) {
 				return nil, "", false
 			}
 		default:
+			if before > 0 && !strings.HasPrefix(a, "-") {
+				before--
+			}
+			if n, ok := wordsBeforeText[a]; ok && len(rest) == 0 {
+				before = n
+			}
 			rest = append(rest, a)
 		}
 	}
 	return rest, org, true
+}
+
+// isOrgFlag tells if a word is --org or --org=SLUG.
+func isOrgFlag(a string) bool {
+	return a == "--org" || strings.HasPrefix(a, "--org=")
 }
 
 func findVerb(name string) (verb, bool) {
