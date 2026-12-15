@@ -292,6 +292,28 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 		}
 	})
 
+	t.Run("the answer gives the Organization's Dispatcher URL, and an empty one when it has none", func(t *testing.T) {
+		secret, _ := rows.apiToken(apiTokenRow{user: engineer, organization: acme, scopes: []string{"sessions:write"}, expiresAt: &later})
+		dispatcherURL := func() any {
+			answer := capturedRepositories(t, env, secret)
+			expectStatus(t, answer, 200)
+			organization, _ := answer.body["organization"].(map[string]any)
+			got, ok := organization["dispatcher_url"]
+			if !ok {
+				t.Fatalf("Expected organization.dispatcher_url in the answer: %s", answer.raw)
+			}
+			return got
+		}
+		if got := dispatcherURL(); got != "" {
+			t.Fatalf("Expected an empty Dispatcher URL, got %v", got)
+		}
+		rows.exec("UPDATE organizations SET dispatcher_url = ? WHERE id = ?", "https://dispatcher.example.com", acme)
+		defer rows.exec("UPDATE organizations SET dispatcher_url = NULL WHERE id = ?", acme)
+		if got := dispatcherURL(); got != "https://dispatcher.example.com" {
+			t.Fatalf("Expected Acme's Dispatcher URL, got %v", got)
+		}
+	})
+
 	t.Run("a token reaches only its own Organization's list", func(t *testing.T) {
 		secret, _ := rows.apiToken(apiTokenRow{user: engineer, organization: off, scopes: []string{"sessions:write"}})
 		answer := capturedRepositories(t, env, secret)

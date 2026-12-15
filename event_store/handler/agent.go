@@ -181,8 +181,9 @@ func (h *AgentHandler) CapturedRepositories(c *fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{
 		"organization": fiber.Map{
-			"name": token.Organization.Name,
-			"slug": token.Organization.Slug,
+			"name":           token.Organization.Name,
+			"slug":           token.Organization.Slug,
+			"dispatcher_url": token.Organization.DispatcherURL,
 		},
 		"captured_repositories":  entries,
 		"task_list_repositories": taskLists,
