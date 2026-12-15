@@ -42,12 +42,12 @@ The telemetry section of the Capture setup page gives a managed-settings block t
 
 **Settings → Agent sessions → Capture setup** in Console gives the setup with your instance's version and addresses filled in. Each member of the Organization can open it, and its **Copy link** button copies its address for an Admin to send. The page gives two methods:
 
-- **Run one command.** Copy it, and run it in a terminal on the machine. It is the setup script below, with `SOLIDTRACE_VERSION`, `SOLIDTRACE_CONSOLE_URL` and `SOLIDTRACE_INGEST_URL` set. It installs the CLI and the plugin, and then opens Console for you to approve the sign-in.
-- **If the command fails, ask Claude Code.** Copy the prompt, and paste it into Claude Code on the machine. The prompt gives the version and the two URLs, and tells Claude Code to do the steps of the install guide for agents, [`cli/plugin/INSTALL.md`](../cli/plugin/INSTALL.md), at your instance's release tag. Claude Code asks you to type the sign-in command, because the sign-in waits for your approval.
+- **Run one command.** Copy it, and run it in a terminal on the machine. It is the setup script below, with `SOLIDTRACE_VERSION` and `SOLIDTRACE_CONSOLE_URL` set. It installs the CLI and the plugin, and then opens Console for you to approve the sign-in.
+- **If the command fails, ask Claude Code.** Copy the prompt, and paste it into Claude Code on the machine. The prompt gives the version and the Console URL, and tells Claude Code to do the steps of the install guide for agents, [`cli/plugin/INSTALL.md`](../cli/plugin/INSTALL.md), at your instance's release tag. Claude Code asks you to type the sign-in command, because the sign-in waits for your approval.
 
 Then run `/reload-plugins` in Claude Code, or start a new session, and run `solidtrace capture status` (step 4). The page also has each step below, under **Install step by step**.
 
-The CLI sends tokens only over HTTPS, or to a loopback address. So when the Ingest URL is `http://` and Console is on `https://`, the page gives ingest's HTTPS address, `https://<ingest host>:4443`, where Caddy serves ingest.
+The sign-in needs only the Console URL: the CLI gets the Ingest URL from Console's OAuth metadata (`solidtrace_ingest_url`). The CLI sends tokens only over HTTPS, or to a loopback address. So when the Ingest URL is `http://` and Console is on `https://`, Console gives the CLI ingest's HTTPS address, `https://<ingest host>:4443`, where Caddy serves ingest. The telemetry section uses the same address.
 
 The setup script asks at most one question. It installs or upgrades the CLI and the `solidtrace` plugin, which has capture and [the review skills](#record-what-each-review-found-the-review-skills). It also installs the pstack plugin from `cursor/plugins` for this user, when it is not there. The review skills use pstack, and `autobuild` needs it. When the pstack install fails, the script goes on, and its summary says so. It adds the SolidTrace marketplace from GitHub at the release's tag. When the marketplace is at a different tag, or is the marketplace file of v0.24.3 and earlier, the script removes it first. That also removes the `solidtrace-skills` plugin of v0.24.3 and earlier, because `solidtrace` now has the same skills. Run it again to upgrade. At the same release, it changes nothing. It uses the newest release, or the release in `SOLIDTRACE_VERSION`:
 
@@ -55,7 +55,7 @@ The setup script asks at most one question. It installs or upgrades the CLI and 
 curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | sh
 ```
 
-When the machine has no sign-in, the script signs in if you give `SOLIDTRACE_CONSOLE_URL` and `SOLIDTRACE_INGEST_URL` (from the Capture setup page). If you do not give them, it tells you to do step 3.
+When the machine has no sign-in, the script signs in if you give `SOLIDTRACE_CONSOLE_URL` (from the Capture setup page). If you do not give it, it tells you to do step 3. The setup command of an older Console also gives `SOLIDTRACE_INGEST_URL`. The script then gives it to the sign-in as `--ingest-url`.
 
 On bitbucket.org, `open-pr` and `update-pr` need a Bitbucket API token. When no token is set and the script runs in a terminal, it asks "Do you open pull requests on bitbucket.org? [y/N]". On yes, it runs `solidtrace bitbucket login`. With no terminal, its summary names that command. GitHub needs no token. `solidtrace bitbucket login` tells you where to make the token: id.atlassian.com → Security → API tokens → **Create API token with scopes**. Set the expiry date to one year from today (the maximum), and select the app Bitbucket. Then type `read:user read:repository pullrequest` in the scope search (the words with spaces between them), and select the 4 scopes that it shows: `read:user:bitbucket`, `read:repository:bitbucket`, `read:pullrequest:bitbucket` and `write:pullrequest:bitbucket`. Do not select an admin scope or a delete scope: the token is in the environment of each Claude Code session on the machine. When the token expires, run `solidtrace bitbucket login` again. The email is the email of the Atlassian account that made the token. The command reads the email and the token (with no echo) from the terminal, checks them with Bitbucket, and sets `BITBUCKET_EMAIL` and `BITBUCKET_TOKEN` in `env` of `~/.claude/settings.json`. It keeps the other settings and the mode of the file, and it never prints the token. A `!` command in Claude Code has no terminal, so run it in a terminal.
 
@@ -82,11 +82,13 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
    claude plugin list
    ```
 
-3. Sign in. The command opens Console in your browser; on a machine with no browser it gives a code for Console's device page. Use the command from the Capture setup page, which has your instance's Ingest URL:
+3. Sign in. The command opens Console in your browser; on a machine with no browser it gives a code for Console's device page. Use the command from the Capture setup page. It gives only the Console URL, because the CLI gets the Ingest URL from Console:
 
    ```bash
-   solidtrace login --ingest-url https://solidtrace.example.com:4443 https://solidtrace.example.com
+   solidtrace login https://solidtrace.example.com
    ```
+
+   `--ingest-url <URL>` sets a different Ingest URL. A Console of an older release does not give the Ingest URL, so the first sign-in to it needs `--ingest-url`. After that, the CLI uses the Ingest URL that it kept for that Console.
 
    The approval page (or the device page) tells you which repositories upload, to which Organization, and that each member of it can read them. Approve only if you agree. The CLI prints the same text after the sign-in.
 
