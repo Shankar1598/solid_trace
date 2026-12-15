@@ -81,7 +81,7 @@ func TestLoginRefusesAConsoleURLThatIsNotHTTPS(t *testing.T) {
 	for _, bad := range []string{"http://solidtrace.example.com", "http://10.100.0.3:3000", "ftp://solidtrace.example.com",
 		"https://solidtrace.example.com/app", "https://user:pw@solidtrace.example.com"} {
 		before := len(w.stderr.String())
-		if code := w.run("login", "--ingest-url", w.agent.URL(), bad); code != 2 {
+		if code := w.run("login", bad); code != 2 {
 			t.Errorf("login %s: exit %d, want 2", bad, code)
 		}
 		if strings.HasPrefix(bad, "http://") && !strings.Contains(w.stderr.String()[before:], "not https://") {
@@ -114,7 +114,7 @@ func TestLoginRefusesMetadataThatNamesAnotherIssuer(t *testing.T) {
 	w := newWorld(t, acme)
 	other := strings.Replace(w.oauth.URL(), "127.0.0.1", "localhost", 1)
 
-	if code := w.run("login", "--ingest-url", w.agent.URL(), other); code == 0 {
+	if code := w.run("login", other); code == 0 {
 		t.Fatal("login passed with another issuer")
 	}
 	if !strings.Contains(w.stderr.String(), "another issuer") {
@@ -131,7 +131,7 @@ func TestLoginWorksWhenTheConsoleURLHasCapitalLetters(t *testing.T) {
 	issuer := strings.Replace(w.oauth.URL(), "127.0.0.1", "LocalHost", 1)
 	w.oauth.Issuer = issuer
 
-	if code := w.run("login", "--ingest-url", w.agent.URL(), issuer); code != 0 {
+	if code := w.run("login", issuer); code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
 	if got := w.oauth.Authorizations[0].Query.Get("resource"); got != issuer+"/factory" {

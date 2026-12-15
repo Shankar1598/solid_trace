@@ -18,7 +18,7 @@ func login(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("login", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	device := flags.Bool("device", false, "sign in with a code on another device (for a machine with no browser)")
-	ingestFlag := flags.String("ingest-url", "", "the Ingest URL that Console's capture setup page gives")
+	ingestFlag := flags.String("ingest-url", "", "the Ingest URL, in place of the one that Console gives")
 	var positional []string
 	for {
 		if err := flags.Parse(args); err != nil {
@@ -55,17 +55,17 @@ func login(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace login: %v\n", err)
 		return 2
 	}
-	ingest, err := ingestURL(*ingestFlag, instance, previous)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace login: %v\n", err)
-		return 2
-	}
 
 	client := env.signinClient()
 	server, err := client.Discover(ctx, instance)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace login: %v\n", err)
 		return 1
+	}
+	ingest, err := ingestURL(*ingestFlag, server, instance, previous)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace login: %v\n", err)
+		return 2
 	}
 
 	tokens, err := signIn(ctx, client, server, *device, env)
@@ -96,7 +96,7 @@ func login(ctx context.Context, args []string, env Env) int {
 	list, err := api.CapturedRepositories(ctx)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace login: you are signed in, but the CLI could not get the captured repositories "+
-			"from %s: %v\nCheck the Ingest URL on Console's capture setup page, and give it with --ingest-url.\n", ingest, err)
+			"from %s: %v\nGive the right Ingest URL with --ingest-url.\n", ingest, err)
 		return 1
 	}
 	if err := keepOrganization(ctx, store, list.Organization); err != nil {
@@ -118,28 +118,40 @@ func signIn(ctx context.Context, client *signin.Client, server signin.Server, de
 	return client.Device(ctx, server, env.Stdout)
 }
 
-func ingestURL(flagValue, instance string, previous credentials.Credentials) (string, error) {
-	if flagValue != "" {
-		u, err := url.Parse(strings.TrimRight(strings.TrimSpace(flagValue), "/"))
-		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return "", fmt.Errorf("%q is not an Ingest URL: give it as Console's capture setup page shows it", flagValue)
+func ingestURL(flagValue string, server signin.Server, instance string, previous credentials.Credentials) (string, error) {
+	switch {
+	case flagValue != "":
+		u, err := cleanIngestURL(flagValue)
+		if err != nil {
+			return "", fmt.Errorf("--ingest-url %w", err)
 		}
-		u.Scheme = strings.ToLower(u.Scheme)
-		switch {
-		case u.Scheme == "https":
-		case u.Scheme == "http" && signin.Loopback(u.Hostname()):
-		case u.Scheme == "http":
-			return "", fmt.Errorf("--ingest-url %s is not https://: the CLI sends tokens only over HTTPS, or to a loopback address",
-				flagValue)
-		default:
-			return "", fmt.Errorf("%q is not an Ingest URL: it must start with https://", flagValue)
+		return u, nil
+	case server.IngestURL != "":
+		u, err := cleanIngestURL(server.IngestURL)
+		if err != nil {
+			return "", fmt.Errorf("the Ingest URL that %s gives: %w. Give the Ingest URL with --ingest-url", instance, err)
 		}
-		return u.String(), nil
-	}
-	if previous.InstanceURL == instance && previous.IngestURL != "" {
+		return u, nil
+	case previous.InstanceURL == instance && previous.IngestURL != "":
 		return previous.IngestURL, nil
 	}
-	return "", errors.New("give the Ingest URL with --ingest-url: the login command on Console's capture setup page has it")
+	return "", fmt.Errorf("%s does not give its Ingest URL, because it runs an older release. "+
+		"Give the Ingest URL with --ingest-url: the login command on Console's capture setup page has it", instance)
+}
+
+func cleanIngestURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(raw), "/"))
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("%q is not an Ingest URL: give an https:// URL with no user, query or fragment", raw)
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	switch {
+	case u.Scheme == "https", u.Scheme == "http" && signin.Loopback(u.Hostname()):
+		return u.String(), nil
+	case u.Scheme == "http":
+		return "", fmt.Errorf("%s is not https://: the CLI sends tokens only over HTTPS, or to a loopback address", raw)
+	}
+	return "", fmt.Errorf("%q is not an Ingest URL: it must start with https://", raw)
 }
 
 func save(ctx context.Context, store credentials.Store, c credentials.Credentials) error {

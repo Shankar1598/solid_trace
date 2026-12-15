@@ -18,8 +18,10 @@ func init() {
 			run:      login,
 			help: `solidtrace login [--device] [--ingest-url URL] [Console URL]
     Sign in through SolidTrace in your browser, or with a code (--device)
-    on a machine with no browser. The first sign-in to an instance needs
-    --ingest-url: Console's capture setup page gives the login command.
+    on a machine with no browser. The CLI gets the Ingest URL from
+    Console. --ingest-url sets a different Ingest URL. An older Console
+    does not give the Ingest URL, so the first sign-in to it needs
+    --ingest-url.
 `,
 		},
 		{

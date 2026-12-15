@@ -44,6 +44,9 @@ type Server struct {
 	// IssInResponse is true when the server sends iss to the redirect
 	// (RFC 9207): the CLI then requires it.
 	IssInResponse bool
+	// IngestURL is the Ingest URL of the CLI, as Console gives it
+	// (solidtrace_ingest_url). It is empty from an older Console.
+	IngestURL string
 }
 
 func (s Server) Resource() string {
@@ -117,6 +120,7 @@ func (c *Client) Discover(ctx context.Context, instanceURL string) (Server, erro
 		DeviceAuthorizationEndpoint string   `json:"device_authorization_endpoint"`
 		IssInResponse               bool     `json:"authorization_response_iss_parameter_supported"`
 		Methods                     []string `json:"code_challenge_methods_supported"`
+		IngestURL                   string   `json:"solidtrace_ingest_url"`
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, instanceURL+"/.well-known/oauth-authorization-server", nil)
 	if err != nil {
@@ -155,6 +159,7 @@ func (c *Client) Discover(ctx context.Context, instanceURL string) (Server, erro
 		TokenEndpoint:               meta.TokenEndpoint,
 		DeviceAuthorizationEndpoint: meta.DeviceAuthorizationEndpoint,
 		IssInResponse:               meta.IssInResponse,
+		IngestURL:                   meta.IngestURL,
 	}, nil
 }
 

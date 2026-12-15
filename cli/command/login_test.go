@@ -90,6 +90,7 @@ func newWorld(t *testing.T, orgs ...fake.Organization) *world {
 	w.oauth.Now = w.clock.Now
 	w.agent = fake.NewAgentAPI(w.oauth)
 	w.agent.Version = "v0.19.0"
+	w.oauth.IngestURL = w.agent.URL()
 	t.Cleanup(w.oauth.Close)
 	t.Cleanup(w.agent.Close)
 	w.browser = func(url string) error {
@@ -146,7 +147,7 @@ func (w *world) run(args ...string) int {
 
 func (w *world) login(args ...string) int {
 	w.t.Helper()
-	return w.run(append([]string{"login", "--ingest-url", w.agent.URL()}, append(args, w.oauth.URL())...)...)
+	return w.run(append(append([]string{"login"}, args...), w.oauth.URL())...)
 }
 
 func (w *world) credentialsFile() string {

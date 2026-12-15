@@ -113,23 +113,6 @@ func TestLoginWithAWrongIngestURLSaysSo(t *testing.T) {
 	}
 }
 
-func TestLoginWithNoIngestURLAsksForIt(t *testing.T) {
-	w := newWorld(t, acme)
-
-	if code := w.run("login", w.oauth.URL()); code != 2 {
-		t.Fatalf("exit %d, want 2\nstderr: %s", code, w.stderr)
-	}
-	for _, want := range []string{"--ingest-url", "capture setup page"} {
-		if !strings.Contains(w.stderr.String(), want) {
-			t.Errorf("stderr has no %q: %s", want, w.stderr)
-		}
-	}
-	if len(w.oauth.Authorizations) != 0 || len(w.oauth.DeviceRequests) != 0 {
-		t.Errorf("the sign-in started")
-	}
-	w.assertNotSignedIn()
-}
-
 func TestLoginRefusesAnIngestURLThatIsNotHTTPS(t *testing.T) {
 	w := newWorld(t, acme)
 
