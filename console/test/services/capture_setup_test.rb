@@ -60,7 +60,6 @@ class CaptureSetupTest < ActiveSupport::TestCase
 
   test "a release's login command takes only the Console URL, and a development build's also the Ingest URL" do
     assert_equal "solidtrace login https://solidtrace.example.com", props("v0.33.0")[:login_command]
-    # A development build installs the newest release's CLI, which can be older than Console's Ingest URL metadata.
     dev = props("dev")
     assert_equal "solidtrace login --ingest-url https://solidtrace.example.com:4443 https://solidtrace.example.com",
                  dev[:login_command]

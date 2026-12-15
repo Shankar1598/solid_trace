@@ -99,7 +99,7 @@ func TestAnOldKeptDispatcherURLIsRemovedAndNotRead(t *testing.T) {
 	org.DispatcherURL = organization.URL
 	w := newWorld(t, org)
 	w.signIn()
-	kept := filepath.Join(w.dir, "dispatcher.json") // where an older CLI kept the URL
+	kept := filepath.Join(w.dir, "dispatcher.json")
 	if err := os.WriteFile(kept, []byte(`{"url":"`+old.URL+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

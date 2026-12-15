@@ -393,7 +393,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 			writeProblem(w, http.StatusConflict, problem)
 			return
 		}
-		missing, err := d.store.missingStartTokens(p)
+		missing, err := d.store.saveCommitterAndFindMissingTokens(p)
 		if err != nil {
 			d.serverError(w, "read your Personal tokens", err)
 			return

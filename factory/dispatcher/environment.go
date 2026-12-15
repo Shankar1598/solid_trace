@@ -270,7 +270,6 @@ func (run *storedRun) asEnvironment(k MachineKind, p person, fresh bool) {
 // or disk name.
 const maxVMName = 63
 
-// maxVMNamePart is the longest name part of a dev environment's VM name.
 const maxVMNamePart = 10
 
 // vmNamePart is the part of a dev environment's VM name that names its

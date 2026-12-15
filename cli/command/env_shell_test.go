@@ -150,7 +150,6 @@ esac
 	return fakeHerdr{dir}
 }
 
-// calls gives each call to hc, with its arguments joined by |.
 func (h fakeHerdr) calls() []string {
 	data, _ := os.ReadFile(filepath.Join(h.dir, "calls"))
 	if len(data) == 0 {
@@ -163,8 +162,6 @@ func (h fakeHerdr) calls() []string {
 	return calls
 }
 
-// fails makes hc exit with 1 at call ("machine add", "run"), with an error
-// of kind as JSON on stream (stdout or stderr).
 func (h fakeHerdr) fails(t *testing.T, call, kind, stream string) {
 	t.Helper()
 	h.failsWithText(t, call, stream, `{"error":{"hint":"a hint","kind":"`+kind+`","message":"the `+kind+` message"}}`)
@@ -218,8 +215,6 @@ func TestEnvHerdrRemovesTheMachinesThatNoDevEnvironmentNeedsAndAddsTheVMAsAMachi
 			t.Errorf("stdout has no %q:\n%s", line, got.stdout)
 		}
 	}
-	// The Dispatcher gives 404 for a Run of another Organization or another
-	// Dispatcher, and for a machine that a person named env-*.
 	for _, kept := range []string{"env-liverun", "env-unknown", "env-staging", "env-sickrun"} {
 		if strings.Contains(got.stdout, kept) {
 			t.Errorf("stdout names the machine %s, which stays:\n%s", kept, got.stdout)
@@ -242,8 +237,6 @@ func TestEnvHerdrWithNoHcPrintsTheAddCommand(t *testing.T) {
 	}
 }
 
-// fakeGcloud puts a fake gcloud on PATH, in a folder with a space in its
-// name, and gives that folder.
 func fakeGcloud(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "google cloud", "bin")
@@ -371,8 +364,6 @@ func TestEnvHerdrRemoveWithNoHcPrintsTheRemoveCommandOfTheVM(t *testing.T) {
 	}
 }
 
-// startEnvironment runs env start of a dev environment whose shell is ready
-// at the second read, with the attach (exit 0), or with --no-attach.
 func startEnvironment(t *testing.T, f fakeRun, noAttach bool) attachResult {
 	t.Helper()
 	f.posted = dispatcherapi.Run{State: dispatcherapi.StateQueued, Kind: dispatcherapi.RunEnvironment,
@@ -385,8 +376,6 @@ func startEnvironment(t *testing.T, f fakeRun, noAttach bool) attachResult {
 	return f.run(t, exitCode(0), args...)
 }
 
-// lastLine is the line of the attach, or of the ready lines with
-// --no-attach.
 func lastLine(noAttach bool) string {
 	if noAttach {
 		return "Dev environment r1 is ready on env-alice-r1.\n"

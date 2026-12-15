@@ -576,7 +576,6 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
   const memberPage = await signedInPage(browser, MEMBER)
   const errors = watchErrors(memberPage)
   const started: string[] = []
-  // A PATH with no hc, so that env start does not add a machine to the Herdr of this computer.
   const noHerdr = join(work, 'no-herdr')
   mkdirSync(noHerdr, { recursive: true })
   const start = (...args: string[]) => {

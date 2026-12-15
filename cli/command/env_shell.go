@@ -179,15 +179,10 @@ func (m herdrMachine) startClaude() []string {
 	return []string{"run", "--on", m.name, "--name", claudeTerminal, "--bg", "bash", "-lic", "claude"}
 }
 
-// claudeTerminal is the name of the Herdr terminal that runs claude in the
-// machine.
 const claudeTerminal = "claude"
 
-// claudeAddress is the address of the claude terminal of m in Herdr.
 func (m herdrMachine) claudeAddress() string { return m.name + "/" + claudeTerminal }
 
-// commands are the hc commands that add m and start claude in it, for the
-// person to run.
 func (m herdrMachine) commands() []string {
 	return []string{"hc machine add --name " + m.name + " --via " + shellQuote(m.via),
 		"hc " + strings.Join(m.startClaude(), " ")}
@@ -199,12 +194,6 @@ func printCommands(w io.Writer, commands []string) {
 	}
 }
 
-// addToHerdr adds m, the machine of dev environment runID, to Herdr on this
-// computer, and starts claude in it. First it removes the machines that no
-// dev environment needs (removable), and m itself when Herdr has it, because
-// a new VM of the dev environment needs a new via. It prints a line for each
-// step. When claude already runs in m, it says so: a second run gives the
-// same end.
 func addToHerdr(ctx context.Context, env Env, client *dispatcherapi.Client, hc, runID string, m herdrMachine) error {
 	machines, err := herdrMachineNames(ctx, hc)
 	if err != nil {
@@ -289,7 +278,6 @@ func runEnded(state string) bool {
 	return false
 }
 
-// removeHerdrMachines removes each Herdr machine of the dev environment run.
 func removeHerdrMachines(ctx context.Context, env Env, run dispatcherapi.Run) int {
 	hc, err := exec.LookPath("hc")
 	if err != nil {

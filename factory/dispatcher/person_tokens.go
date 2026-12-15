@@ -29,10 +29,11 @@ var (
 		copyAgain: "turn Sign in my Dev environments off and on again in Console"}
 )
 
-// missingStartTokens gives the Personal tokens that a dev environment needs
-// and that p has not set. When p has a Personal Bitbucket token, it also
-// saves p's name and email as the committer of p's dev environments.
-func (s *store) missingStartTokens(p person) ([]personTokenKind, error) {
+// saveCommitterAndFindMissingTokens gives the Personal tokens that a dev
+// environment needs and that p has not set. When p has a Personal Bitbucket
+// token, it also saves p's name and email as the committer of p's dev
+// environments.
+func (s *store) saveCommitterAndFindMissingTokens(p person) ([]personTokenKind, error) {
 	var missing []personTokenKind
 	hasForgeToken, err := s.setStarterCommitter(p.organization.id, p.id, p.committer())
 	if err != nil {
@@ -51,8 +52,6 @@ func (s *store) missingStartTokens(p person) ([]personTokenKind, error) {
 	return missing, nil
 }
 
-// noStartTokens refuses the start of a dev environment whose starter has
-// not set the Personal tokens missing, and gives their Account page.
 func noStartTokens(missing []personTokenKind, accountURL string) string {
 	names := make([]string, len(missing))
 	for i, k := range missing {
