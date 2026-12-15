@@ -122,6 +122,13 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
 
    The approval page (or the device page) tells you which repositories upload, to which Organization, and that each member of it can read them. Approve only if you agree. The CLI prints the same text after the sign-in.
 
+   **Many Organizations.** The CLI keeps one sign-in for each Organization, in one `credentials.json` in the solidtrace config directory. Run `solidtrace login` one time for each Organization, and select the Organization on the approval page. A sign-in to a new Organization adds a sign-in. A sign-in to a known Organization replaces only that one. The first sign-in is the default; `solidtrace login --default` makes the new one the default. A file of one sign-in from an older CLI stays valid: the next sign-in adds to it.
+
+   - Capture (the plugin's hooks, the uploads and `capture status`) uses the default sign-in only.
+   - Each other command uses the default sign-in, or the sign-in of `--org SLUG` (before or after the command name), or of `SOLIDTRACE_ORG` when there is no `--org`.
+   - A command with a RUN_ID (`attach`, `stop`, `message`, `hand-back`, `runs get`, `wait` and the others) and no `--org` asks the default Organization's Dispatcher first. When that Dispatcher has no such Run, the command asks the Dispatcher of each other signed-in Organization, in slug order, and uses the first one that has the Run. When none has it, the error names each Organization that the CLI asked. Another failure (a refusal, a server error, no answer) stops the command with that error.
+   - `solidtrace logout` removes the default sign-in from this machine, and `solidtrace logout --org SLUG` removes the sign-in of one Organization. When the default goes, the first other sign-in in slug order becomes the default.
+
 4. Check:
 
    ```bash
@@ -137,7 +144,9 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
 ```text
 bin: ~/.local/bin/solidtrace
 description: SolidTrace agent CLI. Captures Agent sessions and steers factory Runs.
-signed_in: "https://console.example.com (acme)"
+signed_in[2]{organization,console,default}:
+  acme,"https://console.example.com",yes
+  globex,"https://console.example.com",no
 repository: "github.com/acme/shop, captured, task list on"
 uploads: "41 uploaded, 0 failed, 120 not captured"
 tasks[2]{id,state,title}:
@@ -150,7 +159,7 @@ help[3]:
   Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one
 ```
 
-- **The lines** are the sign-in (`no` with no sign-in), the git repository of the folder (captured or not, from the captured repositories list kept on this machine), the counts of `capture status`, the open Agent tasks of the Agent session (in Claude Code's Bash tool), and the Organization's Dispatcher URL, from the same list, when the Organization has one.
+- **The lines** are the sign-ins, with the default first (`no` with no sign-in), the git repository of the folder (captured or not, from the captured repositories list kept on this machine), the counts of `capture status`, the open Agent tasks of the Agent session (in Claude Code's Bash tool), and the Organization's Dispatcher URL, from the same list, when the Organization has one.
 - **The Agent tasks**: the table lists only the open ones (`queued` and `in_progress`), at most 20. `tasks_not_listed` gives the number of the other open ones, and `tasks_closed` the number of the done and dropped ones. `solidtrace task list` lists all.
 - **The `help[]` lines** follow the state: how to sign in, where an Admin adds a repository that is not captured, how to add an Agent task, and `solidtrace runs list` when the list has a Dispatcher URL.
 - **In each Agent session**: at the start of an Agent session in a captured repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent the home view of that repository as context, with no `uploads` line. It gives nothing outside a captured repository, with no sign-in, or in a Run. Where the task list is on, the instruction of [Tell the agents to keep the list](#tell-the-agents-to-keep-the-list) comes first, then the home view.
