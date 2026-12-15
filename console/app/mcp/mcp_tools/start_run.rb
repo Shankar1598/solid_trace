@@ -21,8 +21,10 @@ module McpTools
       WIP ref with -kept at its end. With fresh, it starts on a new empty data disk, restores nothing, and the old data
       disk stays until its delete time. The tool refuses a Project that has no
       Factory settings, a task with no prompt or with machine_kind or fresh, a dev environment with a prompt, a
-      machine_kind that is not an environment machine kind, a full machine kind, a prompt over 64 KiB, and a branch
-      that is not a branch name.
+      machine_kind that is not an environment machine kind, a full machine kind, a dev environment of a person who has
+      no Personal Bitbucket token or no Personal Claude token (the refusal names each token that is missing and gives
+      the link of the person's Account page in Console, where only the person sets it), a prompt over 64 KiB, and a
+      branch that is not a branch name.
     TEXT
     writes!(open_world: true)
     needs_factory!
