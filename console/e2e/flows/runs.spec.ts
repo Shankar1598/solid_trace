@@ -444,15 +444,17 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     mkdirSync(herdrDir, { recursive: true })
     writeFileSync(join(herdrDir, 'hc'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n' +
       '[ "$1 $2" = "machine ls" ] && echo \'{"machines":[]}\'\nexit 0\n', { mode: 0o755 })
-    const herdrEnv = { ...member().env, HOME: herdrDir, PATH: `${herdrDir}:${process.env.PATH}` }
+    const herdrEnv = { ...member().env, HOME: herdrDir, PATH: herdrDir }
     const herdrRun = (args: string[]) => {
       const r = spawnSync(flow.cli, ['env', 'herdr', '--dispatcher', stack().dispatcher_url, ...args, runId], { env: herdrEnv, timeout: 60_000 })
       return { code: r.status, out: r.stdout.toString(), err: r.stderr.toString() }
     }
     const added = herdrRun([])
     expect(added.code, added.out + added.err).toBe(0)
-    expect(added.out).toContain(`Added the Herdr machine env-${runId} for dev environment ${runId}`)
-    expect(readFileSync(join(herdrDir, 'calls'), 'utf8')).toBe(`machine ls --json\nmachine add --name env-${runId} --via ${got.herdr_via}\n`)
+    expect(added.out).toContain(`Added the Herdr machine ${vm} for dev environment ${runId}.\n` +
+      `Started claude in the checkout, in the Herdr machine ${vm} (terminal ${vm}/claude).\n`)
+    expect(readFileSync(join(herdrDir, 'calls'), 'utf8'), 'with no gcloud on PATH, the via is the Dispatcher\'s').toBe(
+      `machine ls --json\nmachine add --name ${vm} --via ${got.herdr_via}\nrun --on ${vm} --name claude --bg bash -lic claude\n`)
     expect(got.start_steps.map((s: { name: string }) => s.name)).toEqual(['queued', 'VM ready', 'cloned', 'setup returned', 'shell ready'])
 
     const listed = await tool('list_runs', {})
@@ -574,8 +576,12 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
   const memberPage = await signedInPage(browser, MEMBER)
   const errors = watchErrors(memberPage)
   const started: string[] = []
+  // A PATH with no hc, so that env start does not add a machine to the Herdr of this computer.
+  const noHerdr = join(work, 'no-herdr')
+  mkdirSync(noHerdr, { recursive: true })
   const start = (...args: string[]) => {
-    const got = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local', ...args])
+    const got = solidtrace({ ...member(), env: { ...member().env, PATH: noHerdr } },
+      ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local', ...args])
     expect(got.code, got.out + got.err).toBe(0)
     const id = got.out.match(/^Dev environment (\S+) is ready on /m)![1]
     started.push(id)
