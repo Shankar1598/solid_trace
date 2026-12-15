@@ -828,7 +828,7 @@ The first message is the Run's prompt as it is. So a slash command at the start 
 
 The skills of the solidtrace plugin find pstack with `solidtrace-pstack`, in the plugin's `bin/` folder. A Run loads its plugins with `--plugin-dir`, and Claude Code does not copy them to its plugin cache. So the wrapper gives the agent the `--plugin-dir` folders in `SOLIDTRACE_PLUGIN_DIRS`, separated by `:`. `solidtrace-pstack` reads that list first. Then it reads the newest pstack in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache`.
 
-The model and the effort of the agent are the `model` and `effort` of the [factory file](factory.md#the-model-and-the-effort-of-runs). With none, the agent uses the `model` and `effortLevel` of the repository's `.claude/settings.json`, else the default of the Claude account. The `harness_loaded` run event of each headless Execution shows what Claude Code loaded:
+The model and the effort of the agent are the choice that the person gave when they started the Run (`solidtrace start --model` and `--effort`). For each one that the Run has no choice, they are the `model` and `effort` of the [factory file](factory.md#the-model-and-the-effort-of-runs). With none, the agent uses the `model` and `effortLevel` of the repository's `.claude/settings.json`, else the default of the Claude account. The `harness_loaded` run event of each headless Execution shows what Claude Code loaded:
 
 - the model,
 - the effort that the wrapper gave,
@@ -860,7 +860,7 @@ Each member opens **Runs** in the Organization's navigation. The page shows each
 
 The Run page shows one Run from its run events:
 
-- The state and its reason, the trigger and who started the Run, the Project, the repository, the folder, the base branch, and the PR with its outcome.
+- The state and its reason, the trigger and who started the Run, the Project, the repository, the folder, the base branch, for a task Run the model and the effort that the person selected (or "From the factory file"), and the PR with its outcome.
 - The **Executions**: for each, its start, its end, its duration, why it ended, the subscription account, the VM, and its form (headless, or take-over). An Execution that has not ended shows "Live".
 - While the Run is taken over: who took it over, the VM, and the command that attaches to its terminal there.
 - For a [dev environment](#work-in-a-dev-environment), in place of the take-over: the machine kind, the VM, the command that attaches to its shell, its data disk, and its start steps. It has no PR, report, Artifacts, Agent sessions or memory part.
