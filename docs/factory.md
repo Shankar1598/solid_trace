@@ -692,6 +692,14 @@ Squid gets a second port, and each port allows only the hosts of its own allowli
 
    Keep the `solidtrace_*` lines: the agent VMs of both Organizations upload to the same SolidTrace ingest. If the second Organization's agent VMs are in another subnet, add the line `acl agent_net src <their subnet>`.
 
+   Optional: put the second Organization's agent VMs in a subnet of their own, and give Squid a source acl for each subnet. Then Squid also refuses a request from the wrong subnet on a port, and the firewall is not the only guard. Use these lines in place of the two `http_access` lines above, and add a `solidtrace_*` ingest line for `second_net`:
+
+   ```
+   acl second_net src <the second subnet>
+   http_access allow agent_net in_first allowlist
+   http_access allow second_net in_second second_allowlist
+   ```
+
 3. Check the file, and then load it. Do not restart Squid: a restart drops the open connections of the first Organization's Runs, and a reconfigure keeps them.
 
    ```sh
@@ -800,6 +808,19 @@ FACTORY_BIN_DIR=/tmp/factory-bin ./agent-vm.sh
 
 Your image pipeline installs Docker and Nomad, as for the first image. It also installs the tools of the second Organization's repository, so that a Run does not download them through Squid. For example, the SolidTrace repository needs mise with the tools of its `mise.toml` (Ruby, Bun, Go and Rust), the Docker images that `bin/dev` starts (ClickHouse and MinIO), and Chromium for the Playwright flows.
 
+The wrapper deletes the run user's home after each Execution. So install the tools outside the home:
+
+- Install the mise tools with `mise install --system`. mise puts them in `/usr/local/share/mise/installs`, and a user with an empty home finds them there.
+- mise keeps the Rust toolchain in `~/.rustup` and `~/.cargo` also with `--system`. Set `rust.rustup_home = "/usr/local/share/rustup"` and `rust.cargo_home = "/usr/local/share/cargo"` in `/etc/mise/config.toml`, before the install. The run user must be able to write to the cargo home.
+- The run user must also be able to write to the Ruby install, because `bundle install` writes the gems of the Gemfile and their executables there: `chown -R <run user> /usr/local/share/mise/installs/ruby`. When it cannot write there, the setup command fails at the first gem that is not a default gem, with "An error occurred while installing <gem>, and Bundler cannot continue". This gives the run user no new power: an agent VM runs one Run at a time, and the run user is in the docker group.
+- Install the C toolchain and the headers of the repository's native gems, before `mise install --system`. Gems with a C extension (such as `bigdecimal`, `puma` and `zstd-ruby`) compile at `bundle install`, and cargo needs `cc` as its linker. For the SolidTrace repository, install the packages of `console/Dockerfile`: `build-essential libssl-dev libyaml-dev pkg-config libvips sqlite3`.
+- Do not add Google's hosts (`.googleapis.com`, `.pkg.dev`) to `NO_PROXY` unless the second subnet has Private Google Access. With no Private Google Access, a direct connection times out: for example, `go mod download` gets its modules from `storage.googleapis.com`. Keep them on the second Squid port, and add the hosts that the Runs need to the allowlist.
+- Put the versions in a `[tools]` table of `/etc/mise/config.toml`, so that each folder has them, also with no checkout. Add `trusted_config_paths = ["/workspace"]`, so that mise trusts the repository's `mise.toml` also when the setup command does not run (a kept checkout).
+- Put the tools on the PATH of each shell of the run user. The agent runs `ruby`, `go` and `cargo` directly, and the wrapper starts Claude Code with an empty home, so a shell can read no startup file of the run user. After the install, as root, make the shims with `MISE_DATA_DIR=/usr/local/share/mise mise reshim`, and link each shim into `/usr/local/bin` where no file of that name is. Also add `eval "$(mise activate bash)"` to `/etc/profile.d/mise.sh` and to `/etc/bash.bashrc`.
+- Check it before the bake, with no network, as the run user with an empty home: `env -i HOME=/home/agent PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash -c 'cd /workspace/repo && ruby -v && go version && bun -v && cargo --version && test -w "$(ruby -e "print Gem.dir")" && command -v cc make pkg-config'`, and the same in a login shell. Each works, and the home gets no installs.
+
+The bake goes through the second Squid port, so the second allowlist must have the hosts of the bake. The reference allowlist does not have these: `download.docker.com`, `apt.releases.hashicorp.com` and `packages.cloud.google.com` for the packages, and for mise `mise-versions.jdx.dev`, `dl.google.com` (Go), and `sh.rustup.rs` and `static.rust-lang.org` (Rust). Ruby and Bun come from `github.com`, which the reference allowlist has. Add the hosts of your other downloads too. If they stay in the allowlist after the bake, Runs can reach them too.
+
 ### 7. The instance template, the MIG and the Autoscaler
 
 1. Make a template and a MIG as in [The instance template](#the-instance-template), with the tag of step 4 and the image of step 6. This example makes Spot VMs of the type `e2-standard-8` (8 vCPU and 32 GB). Check the size with the first Runs.
@@ -814,8 +835,10 @@ Your image pipeline installs Docker and Nomad, as for the first image. It also i
      --template=factory-agent-<second-org>-large-spot --size=0 --zone=europe-west1-b
    ```
 
+   Google's documentation allows `--instance-termination-action=DELETE` and `STOP` in a MIG, and the MIG makes a preempted Spot VM again in both cases. One operator's regional MIG refused `DELETE`. If yours refuses it, use `STOP`.
+
    Each VM has [`nomad/client.hcl`](../factory/reference/nomad/client.hcl) at `/etc/nomad.d/client.hcl`, with `node_pool = "<second-org>-large"`, and an introduction token, as in step 9 of the install.
-2. Use [the Prometheus policy](#the-prometheus-policy), so that the pool has no VM when no Run works. Copy [`autoscaler/prometheus/standard.hcl`](../factory/reference/autoscaler/prometheus/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `machine_kind` in the query and `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `project` to your project, `zone` to the zone of the MIG, `min` to 0 and `max` to 2. Then do steps 1, 2, 4 and 5 of the Prometheus policy, with the targets `<server-ip>:7600` and `<server-ip>:7610` in `prometheus.yml`. The policies of the first Organization's kinds do not change.
+2. Use [the Prometheus policy](#the-prometheus-policy), so that the pool has no VM when no Run works. Copy [`autoscaler/prometheus/standard.hcl`](../factory/reference/autoscaler/prometheus/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `machine_kind` in the query and `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `project` to your project, `zone` to the zone of the MIG, `min` to 0 and `max` to 2. Then do steps 1, 2, 4 and 5 of the Prometheus policy, with the targets `<server-ip>:7600` and `<server-ip>:7610` in `prometheus.yml`. The one Prometheus reads the counts of both Dispatchers, so add the Dispatcher's address to the query of each policy: `sum(solidtrace_factory_executions{machine_kind="<second-org>-large",instance="<server-ip>:7610"})`, and `instance="<server-ip>:7600"` in the policies of the first Organization's kinds. Without it, a kind of the same name in the other Dispatcher adds to the count. Change nothing else in the first Organization's policies.
 3. Let the Autoscaler read the jobs of the new namespace. Do not apply the repository's [`nomad/autoscaler-policy.hcl`](../factory/reference/nomad/autoscaler-policy.hcl) over the deployed policy, because the deployed rules can have changes that the file does not have. Write the deployed rules (the lines after `Rules` in the output of `nomad acl policy info`) to a file, and look at it:
 
    ```sh
