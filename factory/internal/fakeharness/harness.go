@@ -86,6 +86,7 @@ type flags struct {
 	settings                          string
 	mcpConfig                         string
 	pluginDirs                        []string
+	model, effort, systemPrompt       string
 	replay                            bool
 	disallowed                        map[string]bool
 	print                             bool
@@ -137,7 +138,13 @@ func parseFlags(args []string) (flags, error) {
 			f.mcpConfig = get()
 		case "--plugin-dir":
 			f.pluginDirs = append(f.pluginDirs, get())
-		case "--model", "--setting-sources", "--append-system-prompt", "--allowedTools", "--allowed-tools", "--add-dir":
+		case "--model":
+			f.model = get()
+		case "--effort":
+			f.effort = get()
+		case "--append-system-prompt":
+			f.systemPrompt = get()
+		case "--setting-sources", "--allowedTools", "--allowed-tools", "--add-dir":
 			get()
 		default:
 			if !strings.HasPrefix(args[i], "-") && f.prompt == "" {
@@ -558,6 +565,9 @@ func (h *harness) event(line map[string]any) {
 	if e["type"] == "system" && e["subtype"] == "init" {
 		e["cwd"] = h.cwd
 		e["permissionMode"] = h.flags.permissionMode
+		if h.flags.model != "" {
+			e["model"] = h.flags.model
+		}
 		if len(h.flags.pluginDirs) > 0 {
 			e["plugins"], e["skills"] = inlinePlugins(h.flags.pluginDirs)
 		}

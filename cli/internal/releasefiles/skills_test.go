@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -277,6 +278,38 @@ func cutText(s string, n int) string {
 	return s
 }
 
+const pstackLookup = "`solidtrace-pstack`"
+
+func TestEachSkillFindsPstackWithThePluginsLookup(t *testing.T) {
+	var using []string
+	err := filepath.WalkDir(filepath.Join(pluginDir, "skills"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".md") {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		text := string(data)
+		if strings.Contains(text, "plugins/cache") {
+			t.Errorf("%s looks for a plugin in the plugin cache: use %s", path, pstackLookup)
+		}
+		if strings.Contains(text, pstackLookup) {
+			rel, _ := filepath.Rel(filepath.Join(pluginDir, "skills"), path)
+			using = append(using, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"autobuild/SKILL.md", "explain-pr/SKILL.md", "open-pr/SKILL.md", "same-page/video.md",
+		"tutorial/SKILL.md", "understand/SKILL.md"}
+	if !slices.Equal(using, want) {
+		t.Errorf("the skills that use the lookup are %v, want %v", using, want)
+	}
+}
+
 func TestTheSkillFilesHaveTheirNamesAndNoBrokenLinkReferenceOrBlock(t *testing.T) {
 	problems, err := skillProblems(filepath.Join(pluginDir, "skills"))
 	if err != nil {
@@ -377,5 +410,56 @@ func TestTheSkillCheckNamesASkillWhoseNameIsNotItsFolder(t *testing.T) {
 	want := filepath.Join(root, "deeper-review", "SKILL.md") + `: line 1: the frontmatter name is "deep-review", not the folder name "deeper-review"`
 	if !slices.Contains(problems, want) {
 		t.Fatalf("problems:\n%s\nwant %s", strings.Join(problems, "\n"), want)
+	}
+}
+
+func TestThePstackLookupIsAnExecutableOfThePluginsBinFolder(t *testing.T) {
+	info, err := os.Stat(filepath.Join(pluginDir, "bin", "solidtrace-pstack"))
+	if err != nil || info.Mode()&0o111 == 0 {
+		t.Errorf("bin/solidtrace-pstack is not an executable file (%v): the skills run it by its name", err)
+	}
+}
+
+func TestThePstackLookupTakesTheHarnessPluginDirsFirstThenTheNewestInTheCache(t *testing.T) {
+	dir := t.TempDir()
+	plugin := func(parts ...string) string {
+		p := filepath.Join(append([]string{dir}, parts...)...)
+		if err := os.MkdirAll(filepath.Join(p, "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	runPstack := plugin("run", "cache", "cursor-plugins", "pstack", "0.15.51")
+	marketplacePstack := plugin("mkt", "plugins", "pstack")
+	helloPlugin := plugin("mkt", "plugins", "hello")
+	noSkills := filepath.Join(dir, "partial", "pstack")
+	if err := os.MkdirAll(noSkills, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "config")
+	plugin("config", "plugins", "cache", "m", "pstack", "0.9.0")
+	newest := plugin("config", "plugins", "cache", "m", "pstack", "0.10.0")
+	home := filepath.Join(dir, "home")
+	homePstack := plugin("home", ".claude", "plugins", "cache", "m", "pstack", "1.0.0")
+	for _, c := range []struct{ name, dirs, config, want string }{
+		{"a Run's pstack in the list", helloPlugin + ":" + runPstack + "/", config, runPstack},
+		{"a directory marketplace's pstack in the list", helloPlugin + ":" + marketplacePstack, config, marketplacePstack},
+		{"a pstack folder with no skills: the newest in the cache", noSkills, config, newest},
+		{"no pstack in the list: the newest in the cache", helloPlugin, config, newest},
+		{"no list: the newest in the cache", "", config, newest},
+		{"no CLAUDE_CONFIG_DIR: the cache in the home folder", "", "", homePstack},
+		{"no pstack", helloPlugin, filepath.Join(dir, "none"), ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cmd := exec.Command(filepath.Join(pluginDir, "bin", "solidtrace-pstack"))
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "SOLIDTRACE_PLUGIN_DIRS=" + c.dirs}
+			if c.config != "" {
+				cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+c.config)
+			}
+			out, err := cmd.Output()
+			if err != nil || strings.TrimSpace(string(out)) != c.want {
+				t.Errorf("the lookup gives %q (%v), want %q", out, err, c.want)
+			}
+		})
 	}
 }

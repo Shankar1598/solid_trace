@@ -81,14 +81,14 @@ func TestTheTaskGivesTheRunsTaskListAfterTheSettingsChange(t *testing.T) {
 	}
 }
 
-func TestTheTakeOverHashIsOfTheNoteInTheFormOfTheRunsTaskList(t *testing.T) {
+func TestTheTakeOverHashIsOfThePromptAsItIsWithTheTaskListOnOrOff(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		taskList bool
 		want     string
 	}{
-		{"the task list on", true, dispatcherapi.CommandsNote(true) + "Fix the cart"},
-		{"the task list off", false, dispatcherapi.CommandsNote(false) + "Fix the cart"},
+		{"the task list on", true, "Fix the cart"},
+		{"the task list off", false, "Fix the cart"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newAdminWorld(t)

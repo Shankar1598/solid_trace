@@ -17,24 +17,22 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-func TestCommandsNoteHasTheStartAndTheEndThatEventStoreReads(t *testing.T) {
+func TestCommandsNoteSaysThatTheFirstMessageIsTheTask(t *testing.T) {
 	for _, taskList := range []bool{false, true} {
 		note := dispatcherapi.CommandsNote(taskList)
-		if !strings.HasPrefix(note, "You work in a SolidTrace factory Run.") || !strings.HasSuffix(note, "\nThe task:\n\n") {
-			t.Fatalf("the note with the task list %v: %q", taskList, note)
-		}
-		if _, task, _ := strings.Cut(note+"Fix the cart", "\nThe task:\n\n"); task != "Fix the cart" {
-			t.Errorf("with the task list %v, runTask would give %q, want the task", taskList, task)
+		if !strings.HasPrefix(note, "You work in a SolidTrace factory Run.") ||
+			!strings.HasSuffix(note, "\n\nThe first user message is the Run's task.\n") {
+			t.Errorf("the note with the task list %v: %q", taskList, note)
 		}
 	}
 }
 
 func TestCommandsNoteTellsTheAgentToKeepItsAgentTasksOnlyWithTheTaskList(t *testing.T) {
-	if note := dispatcherapi.CommandsNote(true); !strings.Contains(note, "\n\n"+agenttask.Instruction+"\nThe task:") {
+	if note := dispatcherapi.CommandsNote(true); !strings.Contains(note, "\n\n"+agenttask.Instruction+"\nThe first user message") {
 		t.Errorf("the note with the task list: %q", note)
 	}
 	if note := dispatcherapi.CommandsNote(false); strings.Contains(note, "Keep a task list") ||
-		!strings.Contains(note, "--question TEXT.\n\nThe task:") {
+		!strings.Contains(note, "--question TEXT.\n\nThe first user message") {
 		t.Errorf("the note with no task list: %q", note)
 	}
 }

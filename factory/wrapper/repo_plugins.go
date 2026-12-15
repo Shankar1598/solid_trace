@@ -470,3 +470,12 @@ func (e *execution) pluginArgs() []string {
 	}
 	return args
 }
+
+// EnvPluginDirs names the harness's --plugin-dir folders, separated by
+// ':'. Claude Code does not copy a --plugin-dir to its plugin cache, so a
+// skill finds another plugin, such as pstack, in this list first.
+const EnvPluginDirs = "SOLIDTRACE_PLUGIN_DIRS"
+
+func (e *execution) pluginEnv() []string {
+	return []string{EnvPluginDirs + "=" + strings.Join(e.pluginDirs, ":")}
+}

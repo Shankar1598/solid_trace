@@ -26,6 +26,9 @@ func TestTheExampleFactoryFileIsValid(t *testing.T) {
 		f.Environment.Limits.TotalSeconds != 12*3600 || len(f.MCPServers) != 1 {
 		t.Errorf("the example gives %+v", f)
 	}
+	if f.Model != "opus" || f.Effort != "xhigh" {
+		t.Errorf("the example's model and effort are %q and %q, want opus and xhigh", f.Model, f.Effort)
+	}
 	want := dispatcherapi.TaskLogs{Project: "run-logs", Key: "${RUN_LOGS_KEY}", Files: []string{"log/test.log"}}
 	if f.Logs == nil || !reflect.DeepEqual(*f.Logs, want) {
 		t.Errorf("the example's Logs are %+v, want %+v", f.Logs, want)
@@ -94,6 +97,34 @@ func TestAFactoryFileThatNamesAnEnvironmentKindIsNotValid(t *testing.T) {
 	}
 	if _, problem := d.parseFactoryFile([]byte(`machine_kind = "standard"`)); problem != "" {
 		t.Errorf("an agent kind: %q", problem)
+	}
+}
+
+func TestTheModelAndTheEffortOfAFactoryFileAreAModelNameAndAnEffortOfClaude(t *testing.T) {
+	d := &Dispatcher{}
+	for _, c := range []struct{ body, model, effort, problem string }{
+		{"", "", "", ""},
+		{`model = " opus "`, "opus", "", ""},
+		{`model = "claude-opus-5-5[1m]"` + "\neffort = \"max\"", "claude-opus-5-5[1m]", "max", ""},
+		{`effort = "low"`, "", "low", ""},
+		{`model = "claude-opus-4-1@20250805"`, "claude-opus-4-1@20250805", "", ""},
+		{`model = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc"`,
+			"arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc", "", ""},
+		{`model = ""`, "", "", `model must be a model alias, such as opus, or a model id, such as claude-opus-5-5, not ""`},
+		{`model = "--dangerously-skip-permissions"`, "", "", "model must be"},
+		{`model = "opus high"`, "", "", "model must be"},
+		{`effort = "huge"`, "", "", `effort must be one of low, medium, high, xhigh, max, not "huge"`},
+		{`effort = "High"`, "", "", "effort must be one of"},
+	} {
+		f, problem := d.parseFactoryFile([]byte(c.body))
+		switch {
+		case c.problem == "" && problem != "":
+			t.Errorf("%q: %s", c.body, problem)
+		case c.problem != "" && !strings.HasPrefix(problem, c.problem):
+			t.Errorf("%q: the problem is %q, want %q", c.body, problem, c.problem)
+		case c.problem == "" && (f.Model != c.model || f.Effort != c.effort):
+			t.Errorf("%q gives the model %q and the effort %q, want %q and %q", c.body, f.Model, f.Effort, c.model, c.effort)
+		}
 	}
 }
 

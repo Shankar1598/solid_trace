@@ -223,7 +223,7 @@ With these permissions, a Run cannot push a change to `.github/workflows`: GitHu
 
 The kind of the connection must be the forge of the repository: the Dispatcher refuses a GitHub repository with a Bitbucket connection, and the reverse. A comment on a GitHub PR does not continue a Run, because the factory has no GitHub webhooks yet: start Runs from the CLI, MCP or Console. Dev environments work only on Bitbucket Cloud repositories, because they clone with the person's Personal Bitbucket token. The Dispatcher refuses the start of a dev environment of a GitHub repository.
 
-Each Dispatcher verb uses the Dispatcher URL that step 7 sets for the Organization of the sign-in. The CLI gets it from SolidTrace at each command. To use another Dispatcher for one command, give `--dispatcher URL`. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks, more hosts or [MCP servers](#mcp-servers-in-runs) ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
+Each Dispatcher verb uses the Dispatcher URL that step 7 sets for the Organization of the sign-in. The CLI gets it from SolidTrace at each command. To use another Dispatcher for one command, give `--dispatcher URL`. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks, more hosts, [MCP servers](#mcp-servers-in-runs) or [a model and an effort](#the-model-and-the-effort-of-runs) ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
 
 ### 11. Start the first Run
 
@@ -308,11 +308,27 @@ The wrapper adds a marketplace of the source `github` (with its `ref`), `git` (w
 - **The solidtrace plugin comes from the image.** A task Run does not need it: the wrapper uploads the Agent session and opens the PR. When a repository enables `solidtrace@solidtrace`, the wrapper loads the copy of the image, of the same release as the wrapper, with no install.
 - **Take-overs get them too. Dev environments do not:** the person installs plugins in Claude Code there, as on their own computer. In a take-over, Claude Code also reads the checkout's `enabledPlugins`, but a plugin that `--plugin-dir` gives loads one time, as `<name>@inline`, also after the person installs it from its marketplace (measured with Claude Code 2.1.325).
 
+- **The skills find the other plugins.** Claude Code does not copy a `--plugin-dir` to its plugin cache. So the wrapper gives the agent the folders in `SOLIDTRACE_PLUGIN_DIRS`, separated by `:`, and the solidtrace plugin's skills find pstack there with `solidtrace-pstack`, in the plugin's `bin/` folder ([Agent sessions](agent-sessions.md#the-system-prompt-and-the-first-message-of-a-run)).
+- **The Run shows what Claude Code loaded.** The `harness_loaded` Run event of each headless Execution comes from the first `system/init` event of Claude Code. It has `harness.model`, `harness.effort`, `harness.plugins` (each name with its version), `harness.skills` and `harness.agents`. `harness.effort` is the effort that the wrapper gave. It is empty when the factory file has no `effort`: then the repository's settings or the default of the account apply. The Run page and `get_run` show the event.
+
 **The allowlist.** Squid must let the agent VMs reach the hosts of the plugins:
 
 - To install: `github.com` (the marketplaces on GitHub, and the plugins of the Anthropic Directory, which come from `github.com/anthropics/claude-plugins-official`) and `api.anthropic.com` (the Directory's catalog). The default allowlist has both (`.github.com`).
 - Another marketplace or plugin can name another git host in its `source`. Add that host.
 - When the agent works: the hosts of the plugins' MCP servers, for example `api.githubcopilot.com` for the `github` plugin, and `registry.npmjs.org` for a server that `npx` starts (such as `playwright`). Add a host with `allowed_hosts` in the repository's Factory file, or in your default allowlist. A server whose host Squid refuses does not connect, and the agent works without it.
+
+## The model and the effort of Runs
+
+A task Run's agent uses the model and the effort of the repository's `.claude/settings.json` (`model` and `effortLevel`), else the default of the Run's Claude account. The repository's `.solidtrace/factory.toml` can name them, and then they apply over the settings:
+
+```toml
+model = "opus"   # an alias (opus, sonnet, haiku, fable) or a model id
+effort = "xhigh" # low, medium, high, xhigh or max
+```
+
+The Dispatcher gives them to the wrapper in the Task. The wrapper starts the harness with `--model` and `--effort`: headless, in a take-over and on a resume. A key that is not there gives no flag. The Dispatcher refuses a `model` with a space, a `model` that starts with `-`, and an `effort` that is not one of the five. The `harness_loaded` Run event shows the model that Claude Code used.
+
+**Upgrade first.** A Dispatcher from before v0.33.0 refuses a factory file with these keys, so each Run of the repository fails. A wrapper from before v0.33.0 ignores them, so its Runs use the default model with no warning. Add the keys only after you upgrade the Dispatcher and bake the agent image of v0.33.0. After a repository has the keys, do not roll the Dispatcher back to a version before v0.33.0.
 
 ## Run Logs
 

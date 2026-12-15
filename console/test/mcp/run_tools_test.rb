@@ -354,6 +354,20 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal "execution_started", got["events"].first["kind"], "an event keeps its own kind"
   end
 
+  test "get_run gives what Claude Code loaded in a harness_loaded event's details" do
+    stub_run("r1", summary("r1", state: "running"),
+      [ event(1, "2026-11-15T10:00:00Z", "harness_loaded", "execution.id" => "x1", "harness.model" => "claude-opus-5-5",
+          "harness.effort" => "xhigh", "harness.plugins" => "pstack 0.15.51, solidtrace 0.33.0",
+          "harness.skills" => "solidtrace:autobuild", "harness.agents" => "pstack:poteto-agent") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json["events"].first
+
+    assert_equal "harness_loaded", got["kind"]
+    assert_equal({ "harness.model" => "claude-opus-5-5", "harness.effort" => "xhigh", "harness.plugins" => "pstack 0.15.51, solidtrace 0.33.0",
+                   "harness.skills" => "solidtrace:autobuild", "harness.agents" => "pstack:poteto-agent" },
+      got["details"].slice("harness.model", "harness.effort", "harness.plugins", "harness.skills", "harness.agents"))
+  end
+
   test "get_run gives the query_logs arguments of the Run Logs of the newest Execution that sent them" do
     stub_run("r1", summary("r1", state: "done", executions: 2),
       [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1", "logs.project" => "old-logs"),

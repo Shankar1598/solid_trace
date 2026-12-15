@@ -91,7 +91,7 @@ func (e *execution) interactiveArgs() []string {
 	if e.hasMCP() {
 		args = append(args, "--mcp-config", e.cfg.mcpConfig())
 	}
-	args = append(args, e.pluginArgs()...)
+	args = append(append(args, e.pluginArgs()...), e.runArgs()...)
 	if _, err := e.uploads.root().Stat(e.task.SessionID + ".jsonl"); err == nil {
 		return append(args, "--resume", e.task.SessionID)
 	}
@@ -99,7 +99,7 @@ func (e *execution) interactiveArgs() []string {
 	if e.task.Prompt != "" {
 		// One argument: with a prompt of 64 KiB, it is below Linux's limit
 		// of 128 KiB for an argument.
-		args = append(args, "--", dispatcherapi.CommandsNote(e.task.TaskList)+e.task.Prompt)
+		args = append(args, "--", e.task.Prompt)
 	}
 	return args
 }
@@ -116,7 +116,7 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 		return failed(err)
 	}
 	harnessEnv := append(append(append(coreEnv(e.gitEnv(environ, e.cfg.socket())), e.uploads.claudeEnv(e.cfg)...),
-		e.mcpEnv()...), EnvAccountToken+"="+e.task.AccountToken, EnvSubprocessScrub+"=0")
+		e.mcpEnv()...), append(e.pluginEnv(), EnvAccountToken+"="+e.task.AccountToken, EnvSubprocessScrub+"=0")...)
 	envFile := filepath.Join(e.cfg.secrets(), "harness-env")
 	if err := writeSecret(envFile, []byte(strings.Join(harnessEnv, "\x00")), 0o440, e.runUser.share); err != nil {
 		return failed(err)

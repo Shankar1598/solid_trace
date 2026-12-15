@@ -8,6 +8,13 @@
 # operator's default kind.
 machine_kind = "standard"
 
+# The model and the effort of the agent of each task Run: claude --model
+# (an alias, such as opus, or a model id) and claude --effort (low, medium,
+# high, xhigh or max). With none, the default of the Claude account. A
+# Dispatcher from before v0.33.0 refuses these keys.
+model = "opus"
+effort = "xhigh"
+
 # The setup command. The wrapper runs it with sh -c in the Project's
 # folder, after the checkout and before the agent starts. A failure fails
 # the Run with its exit status and the end of its output.

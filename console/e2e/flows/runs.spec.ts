@@ -103,7 +103,7 @@ test('a member starts a Run with the CLI, sees its events, and stops it; the Exe
         message: { id: 'msg_01Flow', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
           content: [{ type: 'text', text: `The test server key is ${secret}. I am on the cart code.` }] },
       }),
-      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
+      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cat /proc/$PPID/cmdline > ${kept}.args && cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
       JSON.stringify({ fake: 'busy', ms: 1000, eof_code: 0 }),
     ],
   })
@@ -142,7 +142,8 @@ test('a member starts a Run with the CLI, sees its events, and stops it; the Exe
   const stars = '*'.repeat(secret.length)
   const redacted = Object.fromEntries(Object.entries(uploaded).map(([path, bytes]) => [path, bytes.toString('utf8').replaceAll(secret, stars)]))
   expect(redacted[`${session}.jsonl`]).toContain(`key is ${stars}.`)
-  expect(redacted[`${session}.jsonl`]).toContain('Keep a task list')
+  const args = readFileSync(`${kept}.args`, 'utf8').split('\0')
+  expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('Keep a task list')
   const downloads = join(work, 'download')
   await expect(async () => {
     const resp = await agent(`${session}/download`)
@@ -647,7 +648,7 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
   expect(errors).toEqual([])
 })
 
-test('an Admin turns the task list off; the first message of a Run that starts after the save has no instruction', async ({ page }) => {
+test('an Admin turns the task list off; the system prompt of a Run that starts after the save has no instruction', async ({ page }) => {
   test.setTimeout(180_000)
   const errors = watchErrors(page)
   const kept = join(work, 'kept-off')
@@ -665,7 +666,7 @@ test('an Admin turns the task list off; the first message of a Run that starts a
     lines: [
       JSON.stringify({ fake: 'await_message' }),
       JSON.stringify({ type: 'system', subtype: 'init', session_id: '', uuid: '', cwd: '', permissionMode: '', model: 'claude-haiku-5-5', tools: ['Bash', 'Read'] }),
-      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
+      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cat /proc/$PPID/cmdline > ${kept}.args && cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
       JSON.stringify({ fake: 'run', args: ['solidtrace', 'report', '--outcome', 'done', '--summary', 'No list'] }),
       JSON.stringify({ fake: 'await_message' }),
     ],
@@ -683,9 +684,12 @@ test('an Admin turns the task list off; the first message of a Run that starts a
       return ids[0]
     })()
     const transcript = readFileSync(join(kept, `${session}.jsonl`), 'utf8')
-    expect(transcript).toContain('You work in a SolidTrace factory Run.')
     expect(transcript).toContain(`Fix the labels ${RUN}`)
-    expect(transcript).not.toContain('Keep a task list')
+    expect(transcript).not.toContain('You work in a SolidTrace factory Run.')
+    const args = readFileSync(`${kept}.args`, 'utf8').split('\0')
+    const note = args[args.indexOf('--append-system-prompt') + 1]
+    expect(note).toContain('You work in a SolidTrace factory Run.')
+    expect(note).not.toContain('Keep a task list')
   } finally {
     solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
   }

@@ -61,12 +61,12 @@ func TestARunIsDoneWhileEventStoreIsDownAndItsEventsArriveInOrderWhenItIsBack(t 
 		t.Errorf("the events arrived with run.seq %v, want %v in order", got, seqs)
 	}
 	execution := onlyExecution(t, run).ID
-	if len(all) == 7 {
+	if len(all) == 8 {
 		checkFields(t, all[3], map[string]any{"event.kind": "queued", "actor.kind": "dispatcher",
 			"execution.id": execution, "run.reason": placedReason})
 	}
 	events := withoutPlaced(all)
-	want := []string{"created", "queued", "queued", "execution_started", "report", "execution_ended"}
+	want := []string{"created", "queued", "queued", "execution_started", "harness_loaded", "report", "execution_ended"}
 	if got := kinds(events); !slices.Equal(got, want) {
 		t.Fatalf("event kinds %v, want %v and at most one placement event", kinds(all), want)
 	}
@@ -75,18 +75,19 @@ func TestARunIsDoneWhileEventStoreIsDownAndItsEventsArriveInOrderWhenItIsBack(t 
 	person := map[string]any{"actor.kind": "person", "actor.name": ana.Answer.Username}
 	for i, ev := range events {
 		checkFields(t, ev, common)
-		if i != 2 {
+		if i != 2 && i != 4 {
 			checkFields(t, ev, person)
 		}
 	}
 	checkFields(t, events[2], map[string]any{"actor.kind": "dispatcher", "run.state": "queued", "execution.id": execution,
 		"run.reason": "waiting for a VM: the Runner has not placed the Execution on a machine yet"})
 	checkFields(t, events[3], map[string]any{"run.state": "running", "run.executions": float64(1), "execution.id": execution})
-	checkFields(t, events[4], map[string]any{"run.state": "running", "execution.id": execution,
+	checkFields(t, events[4], map[string]any{"run.state": "running", "execution.id": execution})
+	checkFields(t, events[5], map[string]any{"run.state": "running", "execution.id": execution,
 		"report.outcome": "done", "report.summary": "Fixed the cart"})
-	checkFields(t, events[5], map[string]any{"run.state": "done", "run.reason": "", "run.executions": float64(1),
+	checkFields(t, events[6], map[string]any{"run.state": "done", "run.reason": "", "run.executions": float64(1),
 		"execution.id": execution, "execution.reason": dispatcherapi.EndReported, "execution.exit_code": float64(0)})
-	for _, ev := range events[3:] {
+	for _, ev := range slices.Delete(slices.Clone(events[3:]), 1, 2) {
 		if s, _ := ev["agent.session_id"].(string); s == "" {
 			t.Errorf("%s event has no agent.session_id", ev["event.kind"])
 		}
