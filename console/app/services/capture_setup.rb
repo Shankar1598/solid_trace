@@ -28,31 +28,40 @@ module CaptureSetup
       captured_repositories: project&.captured_repositories || [],
       version: version,
       version_note: (format(NOT_A_RELEASE, version: version) unless release?(version)),
-      setup_command: setup_command(source, console_url),
-      install_prompt: install_prompt(source, console_url),
+      setup_command: setup_command(source, console_url, ingest_url),
+      install_prompt: install_prompt(source, console_url, ingest_url),
       install_command: "curl -fsSL #{files}/install.sh | sh",
       plugin_commands: plugin_commands(source),
       plugin_check_command: PLUGIN_CHECK_COMMAND,
       managed_settings: JSON.pretty_generate(managed_settings(source)),
-      login_command: "solidtrace login #{console_url}",
+      login_command: ["solidtrace login", sign_in_ingest_url(source, ingest_url)&.then { "--ingest-url #{it}" }, console_url].compact.join(" "),
       status_command: STATUS_COMMAND,
       telemetry: project && telemetry(project, source, ingest_url),
     }
   end
 
-  def setup_command(source, console_url)
+  # The CLI of a release before this one cannot get the Ingest URL from
+  # Console. A Console that runs no release installs the newest release's
+  # CLI, which can be such a CLI, so its sign-in commands keep the Ingest URL.
+  def sign_in_ingest_url(source, ingest_url)
+    ingest_url unless source[:ref]
+  end
+
+  def setup_command(source, console_url, ingest_url)
     env = {
       SOLIDTRACE_AUTO_UPDATE: "1",
       SOLIDTRACE_VERSION: source[:ref],
       SOLIDTRACE_CONSOLE_URL: console_url,
+      SOLIDTRACE_INGEST_URL: sign_in_ingest_url(source, ingest_url),
     }.compact.map { |name, value| "#{name}=#{Shellwords.escape(value)}" }
     "curl -fsSL #{repository_files(source)}/cli/setup-claude-code.sh | #{env.join(" ")} sh"
   end
 
-  def install_prompt(source, console_url)
+  def install_prompt(source, console_url, ingest_url)
+    ingest = sign_in_ingest_url(source, ingest_url)&.then { ", Ingest URL #{it} (give it to solidtrace login with --ingest-url)" }
     "Set up SolidTrace capture for Claude Code on this machine. " \
       "Read #{repository_files(source)}/cli/plugin/INSTALL.md and do its steps with these values: " \
-      "version #{source[:ref] || "the newest release"}, Console URL #{console_url}. " \
+      "version #{source[:ref] || "the newest release"}, Console URL #{console_url}#{ingest}. " \
       "Turn on auto-update. " \
       "Tell me when I must do a step myself."
   end

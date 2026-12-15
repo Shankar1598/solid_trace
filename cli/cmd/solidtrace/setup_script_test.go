@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -440,12 +441,21 @@ func TestSetupNamesTheVideoToolsThatItCannotInstall(t *testing.T) {
 
 func TestSetupSignsInWithTheConsoleURLAndGivesAnIngestURLOnlyWhenSet(t *testing.T) {
 	const console, ingest = "https://solidtrace.example.com", "https://solidtrace.example.com:4443"
+	// With no display on Linux, the script signs in with a code (--device).
+	device := "--device "
+	if runtime.GOOS == "darwin" {
+		device = ""
+	}
 	for name, tc := range map[string]struct {
 		env  []string
 		want string
 	}{
-		"Console URL only":           {[]string{"SOLIDTRACE_CONSOLE_URL=" + console}, console},
-		"an older Console's command": {[]string{"SOLIDTRACE_CONSOLE_URL=" + console, "SOLIDTRACE_INGEST_URL=" + ingest}, "--ingest-url " + ingest + " " + console},
+		"Console URL only, no display": {[]string{"SOLIDTRACE_CONSOLE_URL=" + console}, device + console},
+		"Console URL only, a display":  {[]string{"SOLIDTRACE_CONSOLE_URL=" + console, "DISPLAY=:0"}, console},
+		"an older Console's command, no display": {[]string{"SOLIDTRACE_CONSOLE_URL=" + console,
+			"SOLIDTRACE_INGEST_URL=" + ingest}, device + "--ingest-url " + ingest + " " + console},
+		"an older Console's command, a display": {[]string{"SOLIDTRACE_CONSOLE_URL=" + console,
+			"SOLIDTRACE_INGEST_URL=" + ingest, "DISPLAY=:0"}, "--ingest-url " + ingest + " " + console},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newSetupWorld(t, "v0.28.0", true)
@@ -462,11 +472,11 @@ func TestSetupSignsInWithTheConsoleURLAndGivesAnIngestURLOnlyWhenSet(t *testing.
 			var logins []string
 			for _, line := range strings.Split(calls, "\n") {
 				if args, ok := strings.CutPrefix(line, "solidtrace login "); ok {
-					logins = append(logins, strings.TrimPrefix(args, "--device "))
+					logins = append(logins, args)
 				}
 			}
 			if !slices.Equal(logins, []string{tc.want}) {
-				t.Errorf("logins = %q, want [solidtrace login [--device] %s]", logins, tc.want)
+				t.Errorf("logins = %q, want [solidtrace login %s]", logins, tc.want)
 			}
 		})
 	}

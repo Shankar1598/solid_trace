@@ -50,11 +50,21 @@ class CaptureSetupTest < ActiveSupport::TestCase
     page = props("dev")
 
     assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | " \
-                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com sh",
+                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
+                 "SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
                  page[:setup_command]
     assert_includes page[:install_prompt], "https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/plugin/INSTALL.md"
     assert_includes page[:install_prompt], "version the newest release,"
     assert_not_includes page[:install_prompt], "dev"
+  end
+
+  test "a release's login command takes only the Console URL, and a development build's also the Ingest URL" do
+    assert_equal "solidtrace login https://solidtrace.example.com", props("v0.33.0")[:login_command]
+    # A development build installs the newest release's CLI, which can be older than Console's Ingest URL metadata.
+    dev = props("dev")
+    assert_equal "solidtrace login --ingest-url https://solidtrace.example.com:4443 https://solidtrace.example.com",
+                 dev[:login_command]
+    assert_includes dev[:install_prompt], "Ingest URL https://solidtrace.example.com:4443 (give it to solidtrace login with --ingest-url)"
   end
 
   test "the setup command and the install prompt turn on auto-update" do

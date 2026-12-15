@@ -84,7 +84,8 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
     assert_not source.key?("ref")
     assert page["version_note"].present?
     assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | " \
-                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com sh",
+                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
+                 "SOLIDTRACE_INGEST_URL=#{page["ingest_url"] || "https://solidtrace.example.com:4443"} sh",
                  page["setup_command"]
     assert_includes page["install_prompt"], "https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/plugin/INSTALL.md"
   end
