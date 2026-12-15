@@ -3,8 +3,6 @@
 class AgentSessionSettingsController < ApplicationController
   layout "dashboard"
 
-  CONFIRMATIONS_SHOWN = 20
-
   before_action :set_current_org
   before_action :require_admin, only: [ :create, :update, :task_lists, :artifact_retention, :forge_token, :remove_forge_token ]
   before_action :require_agent_project, only: [ :update, :task_lists, :artifact_retention, :forge_token, :remove_forge_token ]
@@ -85,26 +83,11 @@ class AgentSessionSettingsController < ApplicationController
         captured_repositories: project&.captured_repositories || [],
         task_list_repositories: project&.task_list_repositories || [],
         artifact_retention_days: project&.artifact_retention_days,
-        confirmations: project ? confirmations(project) : [],
-        pr_states: project && pr_states(project),
+        confirmations: project ? AgentSessionsSettings.confirmations(project) : [],
+        pr_states: project && AgentSessionsSettings.pr_states(project),
       },
       notice_text: AgentSessionsSettings::NOTICE,
       can_manage: admin?,
     }
-  end
-
-  def pr_states(project)
-    states = project.pull_request_states
-    {
-      bitbucket_token: project.forge_token_status(:bitbucket_token), bitbucket_email: project.bitbucket_email,
-      github_token: project.forge_token_status(:github_token),
-      checked_at: states.maximum(:checked_at)&.utc&.iso8601, errors: states.where.not(error: nil).count,
-    }
-  end
-
-  def confirmations(project)
-    project.capture_confirmations.newest_first.includes(:user).limit(CONFIRMATIONS_SHOWN).map do |confirmation|
-      { user: confirmation.user&.name, at: confirmation.created_at.utc.iso8601, entries: confirmation.entries }
-    end
   end
 end

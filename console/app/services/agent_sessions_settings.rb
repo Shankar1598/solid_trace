@@ -5,6 +5,7 @@ class AgentSessionsSettings
            "and that each member of the Organization can read them"
 
   RETENTION_DAYS = 180
+  CONFIRMATIONS_SHOWN = 20
 
   NAME = "Agent sessions"
   DESCRIPTION = "The Agent sessions of the Organization's Runs, and of its engineers in its captured repositories: " \
@@ -51,6 +52,25 @@ class AgentSessionsSettings
     attributes = { attribute => nil }
     attributes[:bitbucket_email] = nil if forge == "bitbucket"
     save_attributes(project, attributes)
+  end
+
+  def self.save_bitbucket_email(project:, email:)
+    save_attributes(project, bitbucket_email: email)
+  end
+
+  def self.pr_states(project)
+    states = project.pull_request_states
+    {
+      bitbucket_token: project.forge_token_status(:bitbucket_token), bitbucket_email: project.bitbucket_email,
+      github_token: project.forge_token_status(:github_token),
+      checked_at: states.maximum(:checked_at)&.utc&.iso8601, errors: states.where.not(error: nil).count,
+    }
+  end
+
+  def self.confirmations(project, limit: CONFIRMATIONS_SHOWN)
+    project.capture_confirmations.newest_first.includes(:user).limit(limit).map do |confirmation|
+      { user: confirmation.user&.name, at: confirmation.created_at.utc.iso8601, entries: confirmation.entries }
+    end
   end
 
   def self.save_attributes(project, attributes)
