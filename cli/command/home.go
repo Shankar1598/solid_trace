@@ -84,6 +84,13 @@ func readHome(ctx context.Context, env Env, dir string) home {
 	return h
 }
 
+// keepDefaultSignIn removes each sign-in but the default. The capture
+// uploads the SessionStart context to the default Organization, so the
+// context names no other sign-in.
+func (h *home) keepDefaultSignIn() {
+	h.signIns = slices.DeleteFunc(h.signIns, func(s signInRow) bool { return !s.isDefault })
+}
+
 func (h *home) readTasks(env Env, sessionID string) {
 	h.session = sessionID
 	if sessionID == "" {

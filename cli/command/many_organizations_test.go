@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -28,9 +30,20 @@ var (
 // Run that it does not have.
 type orgDispatcher struct {
 	*httptest.Server
-	requests atomic.Int32
-	down     atomic.Bool
-	lastBody atomic.Value
+	requests  atomic.Int32
+	down      atomic.Bool
+	badGates  atomic.Int32
+	forbidden atomic.Bool
+	lastBody  atomic.Value
+	mu        sync.Mutex
+	seen      []string
+}
+
+// got gives each request as "METHOD path body".
+func (d *orgDispatcher) got() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.seen)
 }
 
 func newOrgDispatcher(t *testing.T, w *world, slug string, runs ...dispatcherapi.Run) *orgDispatcher {
@@ -40,6 +53,9 @@ func newOrgDispatcher(t *testing.T, w *world, slug string, runs ...dispatcherapi
 		d.requests.Add(1)
 		body, _ := io.ReadAll(r.Body)
 		d.lastBody.Store(string(body))
+		d.mu.Lock()
+		d.seen = append(d.seen, r.Method+" "+r.URL.Path+" "+string(body))
+		d.mu.Unlock()
 		answer := func(status int, v any) {
 			rw.Header().Set("Content-Type", "application/json")
 			rw.WriteHeader(status)
@@ -49,6 +65,13 @@ func newOrgDispatcher(t *testing.T, w *world, slug string, runs ...dispatcherapi
 		switch {
 		case d.down.Load():
 			answer(http.StatusServiceUnavailable, dispatcherapi.Problem{Error: "the Dispatcher is down"})
+			return
+		case d.badGates.Load() > 0:
+			d.badGates.Add(-1)
+			answer(http.StatusBadGateway, dispatcherapi.Problem{Error: "bad gateway"})
+			return
+		case d.forbidden.Load():
+			answer(http.StatusForbidden, dispatcherapi.Problem{Error: "the person is not a member"})
 			return
 		case !ok || org == nil:
 			answer(http.StatusUnauthorized, dispatcherapi.Problem{Error: "wrong token"})
@@ -316,8 +339,9 @@ func TestTheSearchAsksTheOtherOrganizationsInSlugOrder(t *testing.T) {
 	if code, out, stderr := w.cli("runs", "get", "rboth"); code != 0 || !strings.Contains(out, "rboth") {
 		t.Fatalf("runs get: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
 	}
-	if g, i := globexDispatcher.requests.Load(), initechDispatcher.requests.Load(); g != 1 || i != 0 {
-		t.Errorf("requests: globex %d, initech %d; want globex only: globex comes before initech in slug order", g, i)
+	if g, i := globexDispatcher.requests.Load(), initechDispatcher.requests.Load(); g != 2 || i != 0 {
+		t.Errorf("requests: globex %d, initech %d; want 2 to globex only (the read that finds the Run, and the "+
+			"runs get): globex comes before initech in slug order", g, i)
 	}
 }
 
@@ -468,8 +492,8 @@ func TestTheSearchGoesOnPastAnOrganizationThatItCannotAsk(t *testing.T) {
 				"https://console.example.com/runs/rinit\n" {
 				t.Errorf("stop rinit: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
 			}
-			if n := initechDispatcher.requests.Load(); n != 1 {
-				t.Errorf("the initech Dispatcher got %d requests, want 1", n)
+			if n := initechDispatcher.requests.Load(); n != 2 {
+				t.Errorf("the initech Dispatcher got %d requests, want 2: the read that finds the Run, and the stop", n)
 			}
 
 			code, _, stderr := w.cli("runs", "get", "rnone")
@@ -633,5 +657,142 @@ func TestLogoutOfASignInWithNoOrganizationNamesItsConsole(t *testing.T) {
 		"This machine has no sign-in now, so no Agent session uploads from it.\n"
 	if code != 0 || out != want {
 		t.Errorf("exit %d\nstdout: %s\nstderr: %s\nwant: %s", code, out, stderr, want)
+	}
+}
+
+func TestWaitReadsAgainWhenAnotherOrganizationsDispatcherDoesNotAnswer(t *testing.T) {
+	w, _, globexDispatcher := twoSignIns(t)
+	globexDispatcher.badGates.Store(1)
+	if code, out, stderr := w.cli("wait", "rdone"); code != 0 || !strings.Contains(out, "Run:      rdone\nState:    done\n") {
+		t.Errorf("wait rdone after one 502 of globex: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+}
+
+func TestWaitStopsWhenAnotherOrganizationRefusesThePerson(t *testing.T) {
+	w, _, globexDispatcher := twoSignIns(t)
+	globexDispatcher.forbidden.Store(true)
+	code, _, stderr := w.cli("wait", "rdone")
+	if code != 1 || !strings.Contains(stderr, "It could not ask globex: the Dispatcher answered 403") {
+		t.Errorf("wait rdone with a 403 of globex: exit %d\nstderr: %s", code, stderr)
+	}
+	if n := globexDispatcher.requests.Load(); n != 1 {
+		t.Errorf("the globex Dispatcher got %d requests, want 1: a 403 is not read again", n)
+	}
+}
+
+func TestTheSearchSendsTheMessageOnlyToTheOrganizationThatHasTheRun(t *testing.T) {
+	w := newWorld(t, acme, globex, initech)
+	for _, slug := range []string{"acme", "globex", "initech"} {
+		w.oauth.Pick = slug
+		w.signIn()
+	}
+	newOrgDispatcher(t, w, "acme")
+	globexDispatcher := newOrgDispatcher(t, w, "globex")
+	initechDispatcher := newOrgDispatcher(t, w, "initech", takenOverRun("rinit"))
+
+	if code, out, stderr := w.cli("message", "rinit", "private", "detail"); code != 0 ||
+		out != "Message m1 is accepted for Run rinit.\n" {
+		t.Fatalf("message rinit: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+	if got := initechDispatcher.got(); len(got) != 2 || !strings.HasPrefix(got[1], "POST ") ||
+		!strings.Contains(got[1], "private detail") {
+		t.Errorf("the initech Dispatcher got %q, want a GET, then the POST of the message", got)
+	}
+
+	code, _, stderr := w.cli("message", "rnone", "private", "detail")
+	want := "solidtrace message: Run rnone is not in an Organization that this machine is signed in to. The CLI " +
+		"asked these Organizations: acme, globex, initech. Run 'solidtrace login <Console URL>' to sign in to one " +
+		"more Organization\n"
+	if code != 1 || stderr != want {
+		t.Errorf("message rnone: exit %d\nstderr: %s\nwant: %s", code, stderr, want)
+	}
+	for _, request := range append(globexDispatcher.got(), initechDispatcher.got()[2:]...) {
+		if !strings.HasPrefix(request, "GET ") || strings.Contains(request, "private detail") {
+			t.Errorf("a Dispatcher with no such Run got %q, want only GET requests with no text", request)
+		}
+	}
+}
+
+func TestTheLastDispatcherURLOfAnotherOrganizationIsGivenWithItsOrg(t *testing.T) {
+	w := newWorld(t, acme, globex)
+	w.signIn()
+	newOrgDispatcher(t, w, "acme")
+	globexDispatcher := newOrgDispatcher(t, w, "globex")
+	w.oauth.Pick = "globex"
+	if code := w.login("--default"); code != 0 {
+		t.Fatalf("login --default to globex: exit %d\nstderr: %s", code, w.stderr)
+	}
+	w.session(w.gitRepo("origin=https://bitbucket.org/globex/app.git")).keepList()
+	w.oauth.Pick = "acme"
+	if code := w.login("--default"); code != 0 {
+		t.Fatalf("login --default to acme: exit %d\nstderr: %s", code, w.stderr)
+	}
+	w.agent.Set(func(a *fake.AgentAPI) { a.Down = true })
+
+	code, _, stderr := w.cli("stop", "rnone")
+	want := "It could not ask globex: get the Organization's Dispatcher URL: "
+	hint := "give --org globex --dispatcher " + globexDispatcher.URL + " to use it for one command"
+	if code != 1 || !strings.Contains(stderr, want) || !strings.Contains(stderr, hint) {
+		t.Errorf("exit %d\nstderr: %s\nwant stderr with: %s\nand: %s", code, stderr, want, hint)
+	}
+}
+
+func TestLoginReplacesACredentialsFileThatIsNotValidAndNamesTheSignInsItRemoves(t *testing.T) {
+	for _, c := range []struct {
+		name, want string
+		spoil      func(w *world)
+	}{
+		{"not JSON", " was not valid and the CLI could not read its sign-ins, so it replaced the file. Run " +
+			"'solidtrace login' again for each other Organization.\n", func(w *world) {
+			if err := os.WriteFile(w.credentialsFile(), []byte("{not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"readable by other users", " was not valid, so the CLI replaced it and removed these sign-ins: acme, " +
+			"globex. Run 'solidtrace login' again for each.\n", func(w *world) {
+			if err := os.Chmod(w.credentialsFile(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, acme, globex, initech)
+			w.signIn()
+			w.oauth.Pick = "globex"
+			w.signIn()
+			c.spoil(w)
+			w.oauth.Pick = "initech"
+			code, _, stderr := w.cli("login", w.oauth.URL())
+			if code != 0 || !strings.Contains(stderr, c.want) {
+				t.Errorf("login: exit %d\nstderr: %s\nwant stderr with: %s", code, stderr, c.want)
+			}
+			f := w.storedFile()
+			if signIns, _ := f["sign_ins"].(map[string]any); f["default"] != "initech" || len(signIns) != 1 {
+				t.Errorf("the file after login: %v; want initech only", f)
+			}
+		})
+	}
+}
+
+func TestLoginKeepsACredentialsFileThatItCannotRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads a file of mode 000")
+	}
+	w := newWorld(t, acme, globex)
+	w.signIn()
+	before, _ := os.ReadFile(w.credentialsFile())
+	if err := os.Chmod(w.credentialsFile(), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	w.oauth.Pick = "globex"
+	code, _, stderr := w.cli("login", w.oauth.URL())
+	if code != 1 || !strings.Contains(stderr, "permission denied") {
+		t.Errorf("login: exit %d\nstderr: %s\nwant the read error", code, stderr)
+	}
+	if err := os.Chmod(w.credentialsFile(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(w.credentialsFile()); string(after) != string(before) {
+		t.Errorf("the credentials file changed:\n%s\nwant:\n%s", after, before)
 	}
 }

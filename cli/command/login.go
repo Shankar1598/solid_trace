@@ -96,7 +96,7 @@ func login(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	c.Organization = &credentials.Organization{Name: list.Organization.Name, Slug: list.Organization.Slug}
-	isDefault, err := save(ctx, store, c, *makeDefault)
+	isDefault, err := save(ctx, store, c, *makeDefault, env.Stderr)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace login: keep the sign-in in %s: %v\n", store.Path(), err)
 		return 1
@@ -104,7 +104,8 @@ func login(ctx context.Context, args []string, env Env) int {
 	fmt.Fprintf(env.Stdout, "Signed in to %s.\n", instance)
 	printNotice(env.Stdout, list)
 	if !isDefault {
-		fmt.Fprintf(env.Stdout, "\nThe default sign-in did not change. Commands with a RUN_ID also find the Runs of %s. "+
+		fmt.Fprintf(env.Stdout, "\nThe default sign-in did not change. A command with a RUN_ID also asks %s, "+
+			"when the default Organization says that it has no such Run, or the CLI cannot ask it. "+
 			"For other commands, give --org %s, or run 'solidtrace login --default' to make it the default.\n",
 			list.Organization.Slug, list.Organization.Slug)
 	}
@@ -207,19 +208,43 @@ func (t newToken) Refreshed(context.Context, string) (string, error) {
 }
 
 // save keeps c in place of its Organization's sign-in, and tells if c is
-// the default sign-in. It replaces a file that the CLI cannot read.
-func save(ctx context.Context, store credentials.Store, c credentials.Credentials, makeDefault bool) (bool, error) {
+// the default sign-in. It replaces a file that is not valid, and writes to
+// warn which sign-ins the replacement removes.
+func save(ctx context.Context, store credentials.Store, c credentials.Credentials, makeDefault bool,
+	warn io.Writer) (bool, error) {
 	unlock, err := store.Lock(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer unlock()
 	f, err := store.Read()
+	if invalid, ok := errors.AsType[*credentials.InvalidFileError](err); ok {
+		f, err = credentials.File{}, nil
+		warnReplaced(warn, store, invalid, c.Organization.Slug)
+	}
 	if err != nil {
-		f = credentials.File{}
+		return false, err
 	}
 	f.Put(c, makeDefault)
 	return f.Default == c.Organization.Slug, store.Write(f)
+}
+
+func warnReplaced(warn io.Writer, store credentials.Store, invalid *credentials.InvalidFileError, kept string) {
+	if !invalid.Readable {
+		fmt.Fprintf(warn, "solidtrace login: %s was not valid and the CLI could not read its sign-ins, so it "+
+			"replaced the file. Run 'solidtrace login' again for each other Organization.\n", store.Path())
+		return
+	}
+	var removed []string
+	for _, slug := range invalid.Slugs {
+		if slug != kept {
+			removed = append(removed, cmp.Or(slug, "the sign-in with no Organization"))
+		}
+	}
+	if len(removed) > 0 {
+		fmt.Fprintf(warn, "solidtrace login: %s was not valid, so the CLI replaced it and removed these sign-ins: %s. "+
+			"Run 'solidtrace login' again for each.\n", store.Path(), strings.Join(removed, ", "))
+	}
 }
 
 func printNotice(out io.Writer, list agentapi.CapturedRepositories) {

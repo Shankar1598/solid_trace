@@ -28,10 +28,16 @@ func init() {
     one the default. Capture uploads with the default sign-in only.
     Other commands use the default sign-in, or the sign-in of
     --org SLUG (or SOLIDTRACE_ORG). A command with a RUN_ID and no
-    --org asks the default Organization's Dispatcher first. When it
-    does not have the Run, or the CLI cannot ask it, the command asks
-    the Dispatcher of each other signed-in Organization, in slug order.
-    It goes on past an Organization that it cannot ask.
+    --org asks the default Organization's Dispatcher first. The command
+    asks the other sign-ins, in slug order, when the default
+    Organization says that it has no such Run, or when the CLI cannot
+    ask the default Organization. For example, the default Organization
+    has no Dispatcher URL, or its sign-in ended. The command goes on
+    past an Organization that it cannot ask. It reads the Run from each
+    other Dispatcher, and sends the action or the message only to the
+    Organization that has the Run. When the default Organization's
+    Dispatcher fails (for example, with a 5xx answer), the command
+    stops: give --org SLUG to ask another Organization.
     In check, start, message, interrupt and hand-back, give --org
     before the command, the prompt or the message. An --org in them
     stays in their text.

@@ -10,11 +10,13 @@
 package credentials
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -182,23 +184,44 @@ func (s Store) Read() (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return File{}, fmt.Errorf("%s can be read or written by other users (mode %o): remove it and run 'solidtrace login' again",
-			s.Path(), info.Mode().Perm())
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return File{}, fmt.Errorf("read %s: %w", s.Path(), err)
 	}
 	var read struct {
 		File
 		Credentials
 	}
-	if err := json.NewDecoder(f).Decode(&read); err != nil {
-		return File{}, fmt.Errorf("read %s: %w: run 'solidtrace login' again", s.Path(), err)
-	}
-	if read.SignIns == nil {
+	decodeErr := json.NewDecoder(bytes.NewReader(data)).Decode(&read)
+	file := read.File
+	if decodeErr == nil && read.SignIns == nil {
 		c := read.Credentials
-		return File{Default: c.slug(), SignIns: map[string]Credentials{c.slug(): c}}, nil
+		file = File{Default: c.slug(), SignIns: map[string]Credentials{c.slug(): c}}
 	}
-	return read.File, nil
+	if info.Mode().Perm()&0o077 != 0 {
+		invalid := &InvalidFileError{text: fmt.Sprintf("%s can be read or written by other users (mode %o): remove it "+
+			"and run 'solidtrace login' again", s.Path(), info.Mode().Perm())}
+		if decodeErr == nil {
+			invalid.Slugs, invalid.Readable = file.Slugs(), true
+		}
+		return File{}, invalid
+	}
+	if decodeErr != nil {
+		return File{}, &InvalidFileError{text: fmt.Sprintf("read %s: %v: run 'solidtrace login' again", s.Path(), decodeErr)}
+	}
+	return file, nil
 }
+
+// InvalidFileError is the error of Read when the file is not valid: it is
+// not a JSON file of sign-ins, or other users can read or write it. A login
+// replaces such a file. Slugs are the slugs of its sign-ins, when Readable.
+type InvalidFileError struct {
+	Slugs    []string
+	Readable bool
+	text     string
+}
+
+func (e *InvalidFileError) Error() string { return e.text }
 
 // Save keeps c as the sign-in of its Organization, in place of the file.
 // The caller holds the Lock.

@@ -127,6 +127,9 @@ func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duratio
 }
 
 func noAnswer(err error) bool {
+	if search, ok := errors.AsType[*searchError](err); ok {
+		return !slices.ContainsFunc(search.failures, func(f error) bool { return !noAnswer(f) })
+	}
 	if answer, ok := errors.AsType[*dispatcherapi.Error](err); ok {
 		return answer.Status/100 == 5
 	}
@@ -712,7 +715,9 @@ func (env Env) dispatcher(ctx context.Context, given string) (*dispatcherapi.Cli
 // onRun does do on the Run id with client, the Dispatcher client of the
 // default sign-in, or else setupErr is why the CLI could not make client.
 // With no --org and no --dispatcher, onRun then looks for the Run in each
-// other signed-in Organization, in slug order. It goes on past an
+// other signed-in Organization, in slug order. It reads the Run (a GET)
+// from each other Dispatcher, and does do only on the first that has it, so
+// that a message goes to no other Organization. It goes on past an
 // Organization that it cannot ask, and gives the client of the Dispatcher
 // that has the Run.
 func onRun[T any](ctx context.Context, env Env, client *dispatcherapi.Client, setupErr error, given, id string,
@@ -732,11 +737,12 @@ func onRun[T any](ctx context.Context, env Env, client *dispatcherapi.Client, se
 		return v, nil, readErr
 	}
 	first := defaultName(env, file)
-	var asked, failed []string
+	var asked []string
+	var failed []error
 	if setupErr == nil {
 		asked = append(asked, first)
 	} else {
-		failed = append(failed, fmt.Sprintf("It could not ask %s: %v", first, setupErr))
+		failed = append(failed, fmt.Errorf("It could not ask %s: %w", first, setupErr))
 	}
 	for _, slug := range file.Others() {
 		if slug == first {
@@ -746,18 +752,18 @@ func onRun[T any](ctx context.Context, env Env, client *dispatcherapi.Client, se
 		other.Org = slug
 		c, err := other.dispatcher(ctx, "")
 		if err == nil {
-			v, err = do(c)
-			switch {
-			case err == nil:
-				return v, c, nil
-			case noRun(err):
+			if _, err = c.Get(ctx, id); err == nil {
+				if v, err = do(c); err != nil {
+					err = fmt.Errorf("the Organization %s has Run %s: %w", slug, id, err)
+				}
+				return v, c, err
+			}
+			if noRun(err) {
 				asked = append(asked, slug)
 				continue
-			case hasRun(err):
-				return v, c, fmt.Errorf("the Organization %s has Run %s: %w", slug, id, err)
 			}
 		}
-		failed = append(failed, fmt.Sprintf("It could not ask %s: %v", slug, err))
+		failed = append(failed, fmt.Errorf("It could not ask %s: %w", slug, err))
 	}
 	if len(failed) == 0 {
 		return v, nil, fmt.Errorf("Run %s is not in an Organization that this machine is signed in to. The CLI asked "+
@@ -768,10 +774,23 @@ func onRun[T any](ctx context.Context, env Env, client *dispatcherapi.Client, se
 	if len(asked) > 0 {
 		text = append(text, "It asked these Organizations: "+strings.Join(asked, ", "))
 	}
-	text = append(append(text, failed...), "Give --org SLUG to ask the Dispatcher of one Organization only, or "+
+	for _, f := range failed {
+		text = append(text, f.Error())
+	}
+	text = append(text, "Give --org SLUG to ask the Dispatcher of one Organization only, or "+
 		"run 'solidtrace login <Console URL>' to sign in to one more Organization")
-	return v, nil, errors.New(strings.Join(text, ". "))
+	return v, nil, &searchError{text: strings.Join(text, ". "), failures: failed}
 }
+
+// searchError is the error of onRun when it did not find the Run and could
+// not ask one or more Organizations. wait reads it again when each failure
+// is one of no answer.
+type searchError struct {
+	text     string
+	failures []error
+}
+
+func (e *searchError) Error() string { return e.text }
 
 // searches tells if a verb on one Run looks for the Run in each signed-in
 // Organization: it does with no --org and no --dispatcher.
@@ -809,16 +828,10 @@ func noRun(err error) bool {
 	return ok && answer.Status == http.StatusNotFound && strings.HasPrefix(answer.Message, "no Run ")
 }
 
-// hasRun tells if err is a Dispatcher's answer that refuses the request on
-// a Run that its Organization has.
-func hasRun(err error) bool {
-	answer, ok := errors.AsType[*dispatcherapi.Error](err)
-	return ok && slices.Contains([]int{http.StatusBadRequest, http.StatusConflict, http.StatusRequestEntityTooLarge,
-		http.StatusUnprocessableEntity}, answer.Status)
-}
-
 // lastDispatcherURL names the Dispatcher URL that the capture kept, so that
 // the person can give it with --dispatcher while EventStore does not answer.
+// For a sign-in other than the default, it also gives --org, so that the
+// token of the default sign-in does not go to that Dispatcher.
 func lastDispatcherURL(env Env, creds credentials.Credentials) string {
 	if creds.Organization == nil {
 		return ""
@@ -827,8 +840,12 @@ func lastDispatcherURL(env Env, creds credentials.Credentials) string {
 	if !ok || list.DispatcherURL == "" {
 		return ""
 	}
-	return ". The last Dispatcher URL of the Organization was " + list.DispatcherURL + ": give --dispatcher " +
-		list.DispatcherURL + " to use it for one command"
+	flags := "--dispatcher " + list.DispatcherURL
+	if env.Org != "" {
+		flags = "--org " + env.Org + " " + flags
+	}
+	return ". The last Dispatcher URL of the Organization was " + list.DispatcherURL + ": give " + flags +
+		" to use it for one command"
 }
 
 func httpURL(raw string) bool {

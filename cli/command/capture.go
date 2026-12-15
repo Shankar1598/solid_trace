@@ -80,9 +80,7 @@ func sessionStartContext(ctx context.Context, env Env, in capture.Input) {
 		return
 	}
 	h.readTasks(env, in.SessionID)
-	// The capture uploads this context to the default Organization, so it
-	// names no other sign-in.
-	h.signIns = h.signIns[:1]
+	h.keepDefaultSignIn()
 	var text strings.Builder
 	if h.repository.taskList {
 		text.WriteString(agenttask.Instruction + "\n")
