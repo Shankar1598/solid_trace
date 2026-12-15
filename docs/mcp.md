@@ -266,6 +266,8 @@ These tools call the Dispatcher, so they exist only while the Factory is on (an 
 - `list_settings_history`: who confirmed the capture notice, when, and for which captured repositories, newest first (the Confirms table of Settings → Agent sessions). Each member can read it.
 - `get_capture_snippets`: the JSON of Capture setup for Claude Code: the `telemetry` block for `~/.claude/settings.json`, or the `managed_settings` block, with the telemetry when `with_telemetry` is true.
 
+The CLI's `solidtrace settings` and `solidtrace admin snippets` run these four tools, and `send_test_email`, through `POST /api/settings/<operation>` on Console, with the `factory` scope of `solidtrace login`: the CLI's token is for the factory resource, so it cannot call `/mcp`. The operations are `list`, `update`, `history`, `snippets` and `test_email`, and the body is the JSON arguments of the tool. The answer is `{ error, text }` with the text of the tool. See [Agent sessions](agent-sessions.md#change-the-settings-with-the-cli-or-your-agent).
+
 Reads are marked read-only, and deletes, key rotation, Log transform saves and `stop_run` destructive, so a client can ask you before it runs them.
 
 ## What Log text can do
