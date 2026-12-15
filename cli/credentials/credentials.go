@@ -1,6 +1,7 @@
-// Package credentials keeps the CLI's sign-in: the instance, the ingest URL
-// and the OAuth tokens, in one file that only the person's own user can
-// read and write (mode 0600, in a directory with mode 0700).
+// Package credentials keeps the CLI's sign-ins, one for each Organization:
+// the instance, the ingest URL and the OAuth tokens, in one file that only
+// the person's own user can read and write (mode 0600, in a directory with
+// mode 0700).
 //
 // A refresh token works once, so two processes must not refresh with the
 // same one: Lock gives one process at a time the right to refresh, and a
@@ -9,12 +10,16 @@
 package credentials
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -56,9 +61,69 @@ func (c Credentials) SignedIn() bool {
 	return c.RefreshToken != "" || c.Fixed
 }
 
+func (c Credentials) slug() string {
+	if c.Organization == nil {
+		return ""
+	}
+	return c.Organization.Slug
+}
+
+// File is the content of the credentials file: a sign-in for each
+// Organization slug, and the slug of the default sign-in.
+type File struct {
+	Default string                 `json:"default"`
+	SignIns map[string]Credentials `json:"sign_ins"`
+}
+
+// Slugs gives the slugs of the sign-ins in order.
+func (f File) Slugs() []string {
+	return slices.Sorted(maps.Keys(f.SignIns))
+}
+
+// SignIn gives the sign-in of the Organization org, or the default sign-in
+// when org is "".
+func (f File) SignIn(org string) (Credentials, error) {
+	c, ok := f.SignIns[cmp.Or(org, f.Default)]
+	switch {
+	case ok:
+		return c, nil
+	case org == "":
+		return c, ErrNotSignedIn
+	case len(f.SignIns) == 0:
+		return c, fmt.Errorf("this machine has no sign-in to the Organization %s: run 'solidtrace login <Console URL>' "+
+			"to sign in to it", org)
+	}
+	return c, fmt.Errorf("this machine has no sign-in to the Organization %s. Its sign-ins are for %s. Run "+
+		"'solidtrace login <Console URL>' to sign in to %s", org, strings.Join(f.Slugs(), ", "), org)
+}
+
+// Put keeps c as the sign-in of its Organization. c becomes the default
+// when makeDefault is true, or when no default sign-in is kept.
+func (f *File) Put(c Credentials, makeDefault bool) {
+	if _, ok := f.SignIns[f.Default]; makeDefault || !ok {
+		f.Default = c.slug()
+	}
+	f.SignIns[c.slug()] = c
+}
+
+// Remove removes the sign-in of the Organization slug. When it is the
+// default, the first other sign-in in slug order becomes the default.
+func (f *File) Remove(slug string) {
+	delete(f.SignIns, slug)
+	if f.Default == slug {
+		f.Default = ""
+		if slugs := f.Slugs(); len(slugs) > 0 {
+			f.Default = slugs[0]
+		}
+	}
+}
+
 // Store is the credentials file in a directory.
 type Store struct {
 	Dir string
+	// Org is the slug of the sign-in that Load gives. "" is the default
+	// sign-in.
+	Org string
 }
 
 // Path is the credentials file.
@@ -66,38 +131,66 @@ func (s Store) Path() string {
 	return filepath.Join(s.Dir, FileName)
 }
 
-// Load reads the credentials. It refuses a file that another user can
-// read or write: the tokens act as the person.
+// Load reads the sign-in of s.Org.
 func (s Store) Load() (Credentials, error) {
-	var c Credentials
+	f, err := s.Read()
+	if err != nil {
+		return Credentials{}, err
+	}
+	return f.SignIn(s.Org)
+}
+
+// Read reads the file. It refuses a file that another user can read or
+// write: the tokens act as the person. It reads a file of one sign-in, as
+// an older CLI wrote it, as a File with that sign-in as the default.
+func (s Store) Read() (File, error) {
 	f, err := os.Open(s.Path())
 	if errors.Is(err, os.ErrNotExist) {
-		return c, ErrNotSignedIn
+		return File{SignIns: map[string]Credentials{}}, nil
 	}
 	if err != nil {
-		return c, err
+		return File{}, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return c, err
+		return File{}, err
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return c, fmt.Errorf("%s can be read or written by other users (mode %o): remove it and run 'solidtrace login' again",
+		return File{}, fmt.Errorf("%s can be read or written by other users (mode %o): remove it and run 'solidtrace login' again",
 			s.Path(), info.Mode().Perm())
 	}
-	if err := json.NewDecoder(f).Decode(&c); err != nil {
-		return c, fmt.Errorf("read %s: %w: run 'solidtrace login' again", s.Path(), err)
+	var read struct {
+		File
+		Credentials
 	}
-	return c, nil
+	if err := json.NewDecoder(f).Decode(&read); err != nil {
+		return File{}, fmt.Errorf("read %s: %w: run 'solidtrace login' again", s.Path(), err)
+	}
+	if read.SignIns == nil {
+		c := read.Credentials
+		return File{Default: c.slug(), SignIns: map[string]Credentials{c.slug(): c}}, nil
+	}
+	return read.File, nil
 }
 
-// Save writes the credentials in place of the file, in one step.
+// Save keeps c as the sign-in of its Organization, in place of the file.
+// The caller holds the Lock.
 func (s Store) Save(c Credentials) error {
+	f, err := s.Read()
+	if err != nil {
+		return err
+	}
+	f.Put(c, false)
+	return s.Write(f)
+}
+
+// Write writes f in place of the file, in one step.
+func (s Store) Write(f File) error {
 	if err := s.makeDir(); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(c, "", "  ")
+	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
 	}

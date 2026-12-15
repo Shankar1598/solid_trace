@@ -1,6 +1,7 @@
 package command
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -153,7 +155,9 @@ func stop(ctx context.Context, args []string, env Env) int {
 	if !picked {
 		return code
 	}
-	run, err := client.Stop(ctx, id)
+	run, _, err := onRun(ctx, env, client, *dispatcherURL, id, func(c *dispatcherapi.Client) (dispatcherapi.Run, error) {
+		return c.Stop(ctx, id)
+	})
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace stop: %v\n", err)
 		return 1
@@ -183,7 +187,8 @@ func switchAccount(ctx context.Context, args []string, env Env) int {
 	if !picked {
 		return code
 	}
-	switched, err := client.SwitchAccount(ctx, id)
+	switched, _, err := onRun(ctx, env, client, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.AccountSwitched, error) { return c.SwitchAccount(ctx, id) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace switch-account: %v\n", err)
 		return 1
@@ -215,7 +220,8 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 	if !picked {
 		return code
 	}
-	run, err := client.TakeOver(ctx, id)
+	run, client, err := onRun(ctx, env, client, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.TakeOver(ctx, id) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace take-over: %v\n", err)
 		return 1
@@ -257,7 +263,8 @@ func handBack(ctx context.Context, args []string, env Env) int {
 	if len(positional) > 1 {
 		text = strings.TrimSpace(strings.Join(positional[1:], " "))
 	}
-	run, err := client.HandBack(ctx, id, text)
+	run, _, err := onRun(ctx, env, client, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.HandBack(ctx, id, text) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", err)
 		return 1
@@ -303,7 +310,10 @@ func message(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace message: %v\n", err)
 		return 1
 	}
-	accepted, err := client.Message(ctx, positional[0], text)
+	accepted, _, err := onRun(ctx, env, client, *dispatcherURL, positional[0],
+		func(c *dispatcherapi.Client) (dispatcherapi.MessageAccepted, error) {
+			return c.Message(ctx, positional[0], text)
+		})
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace message: %v\n", err)
 		return 1
@@ -336,7 +346,10 @@ func interrupt(ctx context.Context, args []string, env Env) int {
 	if len(positional) > 1 {
 		text = strings.TrimSpace(strings.Join(positional[1:], " "))
 	}
-	accepted, err := client.Interrupt(ctx, id, text)
+	accepted, _, err := onRun(ctx, env, client, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.InterruptAccepted, error) {
+			return c.Interrupt(ctx, id, text)
+		})
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace interrupt: %v\n", err)
 		return 1
@@ -389,14 +402,17 @@ func wait(ctx context.Context, args []string, env Env) int {
 		}
 		return 1
 	}
+	clients := map[string]*dispatcherapi.Client{}
 	for {
 		read, readErr := readThroughNoAnswer(ctx, env, waitPoll, nil, func() ([]dispatcherapi.Run, error) {
 			got := make([]dispatcherapi.Run, 0, len(unique))
 			for _, id := range unique {
-				run, err := client.Get(ctx, id)
+				run, found, err := onRun(ctx, env, cmp.Or(clients[id], client), *dispatcherURL, id,
+					func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.Get(ctx, id) })
 				if err != nil {
 					return nil, err
 				}
+				clients[id] = found
 				got = append(got, run)
 			}
 			return got, nil
@@ -485,7 +501,8 @@ func runs(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	if verb == "get" {
-		run, err := client.Get(ctx, positional[0])
+		run, _, err := onRun(ctx, env, client, *dispatcherURL, positional[0],
+			func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.Get(ctx, positional[0]) })
 		if err != nil {
 			fmt.Fprintf(env.Stderr, "solidtrace runs get: %v\n", err)
 			return 1
@@ -679,6 +696,50 @@ func (env Env) dispatcher(ctx context.Context, given string) (*dispatcherapi.Cli
 	}
 	return &dispatcherapi.Client{URL: strings.TrimRight(dispatcherURL, "/"), HTTP: env.HTTP, Tokens: source,
 		Version: env.Version}, nil
+}
+
+// onRun does do on the Run id with client. When client's Dispatcher has no
+// Run id, and the person gave no --org and no --dispatcher, onRun does do
+// with the Dispatcher of each other signed-in Organization, in slug order,
+// until one has the Run. It gives the client of that Dispatcher.
+func onRun[T any](ctx context.Context, env Env, client *dispatcherapi.Client, given, id string,
+	do func(*dispatcherapi.Client) (T, error)) (T, *dispatcherapi.Client, error) {
+	v, err := do(client)
+	if !noRun(err) || given != "" || env.Org != "" {
+		return v, client, err
+	}
+	var asked []string
+	if c, err := env.Source().Credentials(); err == nil && c.Organization != nil {
+		asked = append(asked, c.Organization.Slug)
+	}
+	file, err := env.store().Read()
+	if err != nil {
+		return v, nil, err
+	}
+	for _, slug := range file.Slugs() {
+		if slices.Contains(asked, slug) || !file.SignIns[slug].SignedIn() {
+			continue
+		}
+		other := env
+		other.Org = slug
+		c, err := other.dispatcher(ctx, "")
+		if err != nil {
+			return v, nil, fmt.Errorf("find Run %s in the Organization %s: %w", id, slug, err)
+		}
+		asked = append(asked, slug)
+		if v, err = do(c); !noRun(err) {
+			return v, c, err
+		}
+	}
+	return v, nil, fmt.Errorf("Run %s is not in an Organization that this machine is signed in to. The CLI asked these "+
+		"Organizations: %s. Run 'solidtrace login <Console URL>' to sign in to one more Organization", id, strings.Join(asked, ", "))
+}
+
+// noRun tells if err is a Dispatcher's answer that its Organization has no
+// such Run.
+func noRun(err error) bool {
+	answer, ok := errors.AsType[*dispatcherapi.Error](err)
+	return ok && answer.Status == http.StatusNotFound && strings.HasPrefix(answer.Message, "no Run ")
 }
 
 // lastDispatcherURL names the Dispatcher URL that the capture kept, so that

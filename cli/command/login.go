@@ -1,6 +1,7 @@
 package command
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -19,6 +20,7 @@ func login(ctx context.Context, args []string, env Env) int {
 	flags.SetOutput(env.Stderr)
 	device := flags.Bool("device", false, "sign in with a code on another device (for a machine with no browser)")
 	ingestFlag := flags.String("ingest-url", "", "the Ingest URL, in place of the one that Console gives")
+	makeDefault := flags.Bool("default", false, "make this sign-in the default sign-in")
 	var positional []string
 	for {
 		if err := flags.Parse(args); err != nil {
@@ -85,25 +87,62 @@ func login(ctx context.Context, args []string, env Env) int {
 		AccessTokenExpiresAt: tokens.ExpiresAt,
 		RefreshToken:         tokens.RefreshToken,
 	}
-	if err := save(ctx, store, c); err != nil {
+	api := &agentapi.Client{IngestURL: ingest, HTTP: env.HTTP, Tokens: newToken(tokens.AccessToken),
+		Version: env.Version, Warnings: env.Stderr}
+	list, err := api.CapturedRepositories(ctx)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace login: the CLI could not get the captured repositories from %s: %v\n"+
+			"The CLI did not keep the sign-in. Give the right Ingest URL with --ingest-url.\n", ingest, err)
+		return 1
+	}
+	c.Organization = &credentials.Organization{Name: list.Organization.Name, Slug: list.Organization.Slug}
+	isDefault, err := save(ctx, store, c, *makeDefault)
+	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace login: keep the sign-in in %s: %v\n", store.Path(), err)
 		return 1
 	}
 	fmt.Fprintf(env.Stdout, "Signed in to %s.\n", instance)
-
-	api := &agentapi.Client{IngestURL: ingest, HTTP: env.HTTP, Tokens: &signin.Source{Store: store, Client: client},
-		Version: env.Version, Warnings: env.Stderr}
-	list, err := api.CapturedRepositories(ctx)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace login: you are signed in, but the CLI could not get the captured repositories "+
-			"from %s: %v\nGive the right Ingest URL with --ingest-url.\n", ingest, err)
-		return 1
-	}
-	if err := keepOrganization(ctx, store, list.Organization); err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace login: keep the Organization in %s: %v\n", store.Path(), err)
-		return 1
-	}
 	printNotice(env.Stdout, list)
+	if !isDefault {
+		fmt.Fprintf(env.Stdout, "\nThe default sign-in did not change. Commands with a RUN_ID also find the Runs of %s. "+
+			"For other commands, give --org %s, or run 'solidtrace login --default' to make it the default.\n",
+			list.Organization.Slug, list.Organization.Slug)
+	}
+	return 0
+}
+
+func logout(ctx context.Context, args []string, env Env) int {
+	if len(args) > 0 {
+		return wrongCall(env, "logout")
+	}
+	store := credentials.Store{Dir: env.ConfigDir}
+	unlock, err := store.Lock(ctx)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace logout: %v\n", err)
+		return 1
+	}
+	defer unlock()
+	f, err := store.Read()
+	if err == nil {
+		_, err = f.SignIn(env.Org)
+	}
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace logout: %v\n", err)
+		return 1
+	}
+	slug := cmp.Or(env.Org, f.Default)
+	f.Remove(slug)
+	if err := store.Write(f); err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace logout: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(env.Stdout, "Signed out of the Organization %s on this machine.\n", slug)
+	switch {
+	case f.Default == "":
+		fmt.Fprintln(env.Stdout, "This machine has no sign-in now, so no Agent session uploads from it.")
+	case f.Default != slug:
+		fmt.Fprintf(env.Stdout, "The default sign-in is for %s.\n", f.Default)
+	}
 	return 0
 }
 
@@ -154,27 +193,29 @@ func cleanIngestURL(raw string) (string, error) {
 	return "", fmt.Errorf("%q is not an Ingest URL: it must start with https://", raw)
 }
 
-func save(ctx context.Context, store credentials.Store, c credentials.Credentials) error {
-	unlock, err := store.Lock(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return store.Save(c)
+// newToken is the access token of a sign-in that the CLI does not keep yet.
+type newToken string
+
+func (t newToken) Token(context.Context) (string, error) { return string(t), nil }
+
+func (t newToken) Refreshed(context.Context, string) (string, error) {
+	return "", errors.New("SolidTrace refused the new access token")
 }
 
-func keepOrganization(ctx context.Context, store credentials.Store, org agentapi.Organization) error {
+// save keeps c in place of its Organization's sign-in, and tells if c is
+// the default sign-in. It replaces a file that the CLI cannot read.
+func save(ctx context.Context, store credentials.Store, c credentials.Credentials, makeDefault bool) (bool, error) {
 	unlock, err := store.Lock(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer unlock()
-	c, err := store.Load()
+	f, err := store.Read()
 	if err != nil {
-		return err
+		f = credentials.File{SignIns: map[string]credentials.Credentials{}}
 	}
-	c.Organization = &credentials.Organization{Name: org.Name, Slug: org.Slug}
-	return store.Save(c)
+	f.Put(c, makeDefault)
+	return f.Default == c.Organization.Slug, store.Write(f)
 }
 
 func printNotice(out io.Writer, list agentapi.CapturedRepositories) {

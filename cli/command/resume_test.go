@@ -534,12 +534,9 @@ func TestResumePrintsNothingAboutABranchThatIsNotAValidBranchName(t *testing.T) 
 
 func (w *world) signedInWithScope(scope string) {
 	w.t.Helper()
-	var c map[string]any
-	if err := json.Unmarshal([]byte(readFile(w.t, w.credentialsFile())), &c); err != nil {
-		w.t.Fatal(err)
-	}
-	c["scope"] = scope
-	data, _ := json.Marshal(c)
+	f := w.storedFile()
+	f["sign_ins"].(map[string]any)[f["default"].(string)].(map[string]any)["scope"] = scope
+	data, _ := json.Marshal(f)
 	if err := os.WriteFile(w.credentialsFile(), data, 0o600); err != nil {
 		w.t.Fatal(err)
 	}

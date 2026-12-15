@@ -92,7 +92,7 @@ func TestTheHomeViewOfAnAgentSessionInACapturedRepositoryGivesItsAgentTasks(t *t
 		}
 	}
 	want := description +
-		"signed_in: \"" + w.oauth.URL() + " (acme)\"\n" +
+		"signed_in[1]{organization,console,default}:\n  acme,\"" + w.oauth.URL() + "\",yes\n" +
 		"repository: \"bitbucket.org/acme/shop, captured, task list on\"\n" +
 		"uploads: \"1 uploaded, 0 failed, 0 not captured\"\n" +
 		"tasks[2]{id,state,title}:\n" +

@@ -40,6 +40,7 @@ type world struct {
 	updateErr     error
 	tokenFile     string
 	agentSocket   string
+	org           string
 }
 
 type syncBuffer struct {
@@ -112,6 +113,7 @@ func (w *world) env() command.Env {
 		Stdout:      w.stdout,
 		Stderr:      w.stderr,
 		ConfigDir:   w.dir,
+		Org:         w.org,
 		HTTP:        &http.Client{Timeout: cmp.Or(w.httpTimeout, 10*time.Second)},
 		OpenBrowser: w.browser,
 		Now:         w.clock.Now,

@@ -25,6 +25,7 @@ const openTaskLimit = 20
 type home struct {
 	bin        string
 	signedIn   *signedIn
+	others     []signedIn
 	repository *repository
 	uploads    *uploadCounts
 	session    string
@@ -54,6 +55,12 @@ func readHome(ctx context.Context, env Env, dir string) home {
 		h.signedIn = &signedIn{instance: creds.InstanceURL, organization: creds.Organization.Slug}
 		list, listKept = capture.ReadCachedList(env.ConfigDir,
 			signinName(creds.InstanceURL, creds.IngestURL, creds.Organization.Slug))
+		file, _ := env.store().Read()
+		for _, slug := range file.Slugs() {
+			if c := file.SignIns[slug]; slug != creds.Organization.Slug && c.SignedIn() {
+				h.others = append(h.others, signedIn{instance: c.InstanceURL, organization: slug})
+			}
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitWait)
 	defer cancel()
@@ -127,7 +134,11 @@ func (h home) write(w io.Writer) {
 		axi.Field(w, "signed_in", "no")
 		help = append(help, "Run the `solidtrace login` command that Console gives in Settings → Agent sessions → Capture setup")
 	} else {
-		axi.Field(w, "signed_in", fmt.Sprintf("%s (%s)", h.signedIn.instance, h.signedIn.organization))
+		rows := [][]string{{h.signedIn.organization, h.signedIn.instance, "yes"}}
+		for _, s := range h.others {
+			rows = append(rows, []string{s.organization, s.instance, "no"})
+		}
+		axi.Table(w, "signed_in", []string{"organization", "console", "default"}, rows)
 	}
 
 	r := h.repository
@@ -203,6 +214,7 @@ func writeOpenTasks(w io.Writer, tasks []agenttask.Task) (notListed bool) {
 }
 
 func writeHomeView(ctx context.Context, env Env) {
+	env.Org = ""
 	dir := env.Dir
 	if dir == "" {
 		dir, _ = os.Getwd()

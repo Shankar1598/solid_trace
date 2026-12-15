@@ -414,7 +414,8 @@ func readEnvironment(ctx context.Context, env Env, verb, dispatcherURL string,
 	if !picked {
 		return nil, dispatcherapi.Run{}, code
 	}
-	run, err := client.Get(ctx, id)
+	run, client, err := onRun(ctx, env, client, dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.Get(ctx, id) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
 		return nil, dispatcherapi.Run{}, 1

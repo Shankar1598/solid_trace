@@ -25,17 +25,25 @@ func (w *world) api() *agentapi.Client {
 		Warnings: w.stderr}
 }
 
+// stored is the default sign-in in the credentials file.
 func (w *world) stored() map[string]any {
+	w.t.Helper()
+	f := w.storedFile()
+	c, _ := f["sign_ins"].(map[string]any)[f["default"].(string)].(map[string]any)
+	return c
+}
+
+func (w *world) storedFile() map[string]any {
 	w.t.Helper()
 	data, err := os.ReadFile(w.credentialsFile())
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	var c map[string]any
-	if err := json.Unmarshal(data, &c); err != nil {
+	var f map[string]any
+	if err := json.Unmarshal(data, &f); err != nil {
 		w.t.Fatal(err)
 	}
-	return c
+	return f
 }
 
 func (w *world) signIn() {

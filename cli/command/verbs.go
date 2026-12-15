@@ -14,14 +14,33 @@ func init() {
 	verbs = []verb{
 		{
 			name:     "login",
-			synopsis: "login [--device] [Console URL]  Sign in to SolidTrace",
+			synopsis: "login [--device] [--default] [Console URL]  Sign in to SolidTrace",
 			run:      login,
-			help: `solidtrace login [--device] [--ingest-url URL] [Console URL]
+			help: `solidtrace login [--device] [--default] [--ingest-url URL] [Console URL]
     Sign in through SolidTrace in your browser, or with a code (--device)
     on a machine with no browser. The CLI gets the Ingest URL from
     Console. --ingest-url sets a different Ingest URL. An older Console
     does not give the Ingest URL, so the first sign-in to it needs
     --ingest-url.
+    The CLI keeps one sign-in for each Organization. A sign-in to a new
+    Organization adds one, and a sign-in to a known Organization
+    replaces it. The first sign-in is the default; --default makes this
+    one the default. Capture uploads with the default sign-in only.
+    Other commands use the default sign-in, or the sign-in of
+    --org SLUG (or SOLIDTRACE_ORG). A command with a RUN_ID and no
+    --org asks the default Organization's Dispatcher first. When it
+    does not have the Run, the command asks the Dispatcher of each other
+    signed-in Organization, in slug order.
+`,
+		},
+		{
+			name:     "logout",
+			synopsis: "logout  Remove a sign-in from this machine",
+			run:      logout,
+			help: `solidtrace logout [--org SLUG]
+    Remove the default sign-in, or the sign-in of --org SLUG, from this
+    machine. When it was the default, the first other sign-in in slug
+    order becomes the default.
 `,
 		},
 		{
