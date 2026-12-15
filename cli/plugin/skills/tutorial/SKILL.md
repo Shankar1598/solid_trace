@@ -65,7 +65,7 @@ When it is done, you see the PR link, the review result of each ticket, and the 
 Autobuild expands your command into a pstack prompt. It runs as if you typed:
 
 ```
-/pstack:poteto-mode <your design or plan> using autopilot full and verify your work
+/pstack:poteto-mode <your design or plan> as an autonomous run, with the feature playbook for each ticket, and verify your work
 ```
 
 Then it adds these rules:
