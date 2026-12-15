@@ -26,6 +26,8 @@ Rails.application.routes.draw do
   post "browser_errors", to: "browser_errors#create", as: :browser_errors
   post "api/child_tokens", to: "child_tokens#create", as: :child_tokens, format: false
   delete "api/child_tokens/:id", to: "child_tokens#destroy", as: :child_token, format: false
+  post "api/settings/:operation", to: "settings_api#create", as: :settings_api, format: false,
+    constraints: { operation: /[a-z_]+/ }
   post "api/issue_comments", to: "issue_comments#create", as: :issue_comments_api, format: false
   resources :signed_in_clients, only: [ :destroy ]
   post "mcp", to: "mcp#create", as: :mcp, format: false
