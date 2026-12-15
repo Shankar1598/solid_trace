@@ -720,6 +720,58 @@ solidtrace artifact delete ID|LINK...
 `,
 		},
 		{
+			name:     "settings",
+			synopsis: "settings list|get|set|history|test-email  List or change the settings that an admin changes in Console",
+			run:      settings,
+			help: `solidtrace settings list [--scope organization|agent_sessions|instance]
+    List the settings of Console's Settings pages with their type and
+    value: the Organization, the Agent sessions and, for an instance
+    admin, the install. A secret shows only <set>, <unset> or
+    <unreadable>, never its value. can_change says whether your role
+    can change it.
+solidtrace settings get KEY
+    Show one setting: its type, value, range, role and description. The
+    description says what a change does.
+solidtrace settings set KEY VALUE [--confirm]
+solidtrace settings set KEY VALUE... [--confirm]
+solidtrace settings set KEY --unset
+solidtrace settings set KEY [--stdin]
+    Change one setting, with the checks and the effects of its page. A
+    list (a string_list setting) takes each entry as a VALUE, and one
+    empty VALUE ("") empties it. --unset removes a secret, clears a
+    setting, or empties a list. A secret takes no VALUE: run the command
+    with no VALUE and type it at the hidden prompt, or send it on stdin
+    with --stdin. It is never in the arguments. A new captured
+    repository needs --confirm after the person said yes to the capture
+    notice, which the refused command prints. --confirm also accepts the
+    loss of Passkeys when the Console URL moves to another host. The
+    answer is for the Organization that you signed in to, which an
+    admin changes. An instance admin changes the install's settings too.
+solidtrace settings history
+    List who confirmed the capture notice, when, and for which
+    repositories, newest first.
+solidtrace settings test-email [--to ADDRESS]
+    Send a test email at once with the saved email settings, to you or
+    to ADDRESS, and print the error of the SMTP server when it fails (an
+    instance admin only).
+`,
+		},
+		{
+			name:     "admin",
+			synopsis: "admin snippets  Print the JSON of Capture setup for Claude Code",
+			run:      admin,
+			help: `solidtrace admin snippets telemetry
+solidtrace admin snippets managed-settings [--with-telemetry]
+    Print the JSON that Console's Capture setup shows. telemetry is for
+    ~/.claude/settings.json on each machine: Claude Code then sends its
+    OpenTelemetry events to the Agent Project (Agent sessions must be
+    on). managed-settings is for Claude Code's managed settings: it
+    pushes the SolidTrace plugin to each machine, and with
+    --with-telemetry it also sends the telemetry. It prints only the
+    JSON on stdout, so you can write it to a file.
+`,
+		},
+		{
 			name:     "version",
 			synopsis: "version  Print the version of this solidtrace",
 			run:      printVersion,

@@ -131,6 +131,44 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
     assert_equal "mcp", response.parsed_body["scope"]
   end
 
+  test "the CLI's sign-in changes a setting through the settings endpoint, as its Admin, and the MCP server refuses it" do
+    @acme.organization_users.find_by!(user: @user).update!(role: :admin)
+    token = cli_tokens(scope: "sessions:write sessions:download factory", resource: FACTORY)["access_token"]
+    headers = { "Content-Type" => "application/json", "Authorization" => "Bearer #{token}" }
+
+    post "/api/settings/update", params: { key: "organization.name", value: "Acme Inc" }.to_json, headers: headers
+
+    assert_response :ok
+    assert_equal false, response.parsed_body["error"], response.parsed_body["text"]
+    assert_equal "Acme Inc", @acme.reload.name
+
+    mcp "tools/list", token: token
+    assert_response :unauthorized
+  end
+
+  test "the CLI's sign-in of an instance admin reaches the install's settings, and a limited token does not" do
+    @user.update!(instance_admin: true)
+    @acme.organization_users.find_by!(user: @user).update!(role: :admin)
+    token = cli_tokens(scope: "sessions:write sessions:download factory", resource: FACTORY)["access_token"]
+
+    post "/api/settings/update", params: { key: "instance.logs_read_threads", value: 6 }.to_json,
+      headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{token}" }
+
+    assert_equal false, response.parsed_body["error"], response.parsed_body["text"]
+    assert_equal 6, InstanceSetting.current.logs_read_threads
+  end
+
+  test "the CLI's sign-in of a member can read the settings but not change them" do
+    token = cli_tokens(scope: "sessions:write sessions:download factory", resource: FACTORY)["access_token"]
+    headers = { "Content-Type" => "application/json", "Authorization" => "Bearer #{token}" }
+
+    post "/api/settings/update", params: { key: "organization.name", value: "Evil" }.to_json, headers: headers
+
+    assert_equal [ true, "Only an Organization admin can change organization.name." ],
+      response.parsed_body.values_at("error", "text")
+    assert_equal "Acme", @acme.reload.name
+  end
+
   test "solidtrace-cli cannot use the code or the refresh token of another client, nor another client its own" do
     other = registered_client(redirect_uris: [ CLI_REDIRECT ])
     props = approval_page(other, redirect_uri: CLI_REDIRECT, scope: LOGIN_SCOPE, resource: nil)

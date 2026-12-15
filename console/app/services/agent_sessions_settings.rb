@@ -5,6 +5,7 @@ class AgentSessionsSettings
            "and that each member of the Organization can read them"
 
   RETENTION_DAYS = 180
+  CONFIRMATIONS_SHOWN = 20
 
   NAME = "Agent sessions"
   DESCRIPTION = "The Agent sessions of the Organization's Runs, and of its engineers in its captured repositories: " \
@@ -39,6 +40,7 @@ class AgentSessionsSettings
     return Result.new(project: project, errors: { forge: [ "must be bitbucket or github" ] }) unless attribute
     return Result.new(project: project, errors: { attribute => [ "can't be blank" ] }) if token.to_s.strip.empty?
 
+    clear_unreadable_token(project, attribute)
     attributes = { attribute => token }
     attributes[:bitbucket_email] = email if forge == "bitbucket"
     save_attributes(project, attributes)
@@ -48,10 +50,38 @@ class AgentSessionsSettings
     attribute = FORGE_TOKENS[forge]
     return Result.new(project: project, errors: { forge: [ "must be bitbucket or github" ] }) unless attribute
 
+    clear_unreadable_token(project, attribute)
     attributes = { attribute => nil }
     attributes[:bitbucket_email] = nil if forge == "bitbucket"
     save_attributes(project, attributes)
   end
+
+  def self.save_bitbucket_email(project:, email:)
+    save_attributes(project, bitbucket_email: email)
+  end
+
+  def self.pr_states(project)
+    states = project.pull_request_states
+    {
+      bitbucket_token: project.forge_token_status(:bitbucket_token), bitbucket_email: project.bitbucket_email,
+      github_token: project.forge_token_status(:github_token),
+      checked_at: states.maximum(:checked_at)&.utc&.iso8601, errors: states.where.not(error: nil).count,
+    }
+  end
+
+  def self.confirmations(project, limit: CONFIRMATIONS_SHOWN)
+    project.capture_confirmations.newest_first.includes(:user).limit(limit).map do |confirmation|
+      { user: confirmation.user&.name, at: confirmation.created_at.utc.iso8601, entries: confirmation.entries }
+    end
+  end
+
+  # A token that no longer decrypts (SECRET_KEY_BASE changed) makes Active
+  # Record raise when it compares the old value with the new one. An Admin
+  # saves such a token again, so it goes first.
+  def self.clear_unreadable_token(project, attribute)
+    project.update_column(attribute, nil) if project.forge_token_status(attribute) == :unreadable
+  end
+  private_class_method :clear_unreadable_token
 
   def self.save_attributes(project, attributes)
     return Result.new(project: project, errors: {}) if project.update(attributes)

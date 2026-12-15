@@ -10,6 +10,36 @@ SolidTrace can record the Claude Code Agent sessions of an Organization's engine
 
 Each repository that you add later is new capture, so it needs the confirm too. Removing a repository needs no confirm: its uploads stop, and what is stored stays until Retention. Console records who confirmed, when, and for which repositories. A later change to the list sends no new notice to engineers, so tell them yourself.
 
+### Change the settings with the CLI or your agent
+
+An Admin can change each option of **Settings → Agent sessions** without the page. Ask your agent (the `solidtrace:admin` skill of the plugin does it), or run the CLI yourself. Over MCP, `list_settings` lists the options and `update_setting` changes one ([MCP](mcp.md#tools)). Both call the same code as the page, so they give the same errors and have the same effects.
+
+```
+solidtrace settings list --scope agent_sessions
+solidtrace settings get agent_sessions.artifact_retention_days
+solidtrace settings set agent_sessions.artifact_retention_days 30
+solidtrace settings set agent_sessions.captured_repositories github.com/acme/shop 'github.com/acme/*' --confirm
+solidtrace settings set agent_sessions.github_token
+solidtrace settings history
+solidtrace admin snippets telemetry
+```
+
+| Key | What it is |
+| --- | --- |
+| `agent_sessions.captured_repositories` | The captured repositories, as the whole list. A new entry needs the confirm. The first entries turn Agent sessions on. |
+| `agent_sessions.task_list_repositories` | The captured repositories whose agents keep a task list. |
+| `agent_sessions.artifact_retention_days` | [Artifact Retention](#artifact-retention), from 1 to 3650. |
+| `agent_sessions.bitbucket_token`, `agent_sessions.bitbucket_email`, `agent_sessions.github_token` | The tokens that read the [PR states](#pr-states), and the email of a person's Bitbucket API token. A token is a secret. |
+| `agent_sessions.pr_states_last_good_read`, `agent_sessions.pr_states_errors` | Facts about the PR states. They can not change. |
+
+The other keys are `organization.name`, `organization.slug`, `organization.require_two_factor` and `organization.monitor_status_integration_id`, and, for an instance admin, the keys of **Settings → Instance** and **Settings → Email** (`instance.*`, and one `instance.dispatchers.<slug>.dispatcher_url` and `.dispatcher_webhook_url` for each Organization). `solidtrace settings list` shows them all, and `solidtrace settings get KEY` gives the description of one.
+
+- **The confirm.** `--confirm` (over MCP, `confirmed: true`) says that the person told the engineers, as the tick on the page does. A change that adds a captured repository with no confirm is refused, and the refusal prints the notice. The agent shows the notice to the person and uses `--confirm` only after their yes. `solidtrace settings history` (the MCP tool `list_settings_history`) lists the confirms: who, when, and which repositories.
+- **Secrets.** A token or a password is write-only. A read gives `<set>`, `<unset>` or `<unreadable>` (Console's secret changed: give it again). The CLI never takes a secret as an argument: `solidtrace settings set KEY` asks for it at a hidden prompt in a terminal, or reads it from stdin with `--stdin`. `--unset` removes it. A secret that an agent sends over MCP passes through the agent's context, so prefer the CLI.
+- **Lists and nothing.** A list is the whole list, given as one value for each entry. One empty value empties it. `--unset` clears a setting that can be empty.
+- **Which sign-in.** The CLI calls Console at `POST /api/settings/<operation>` with the token of `solidtrace login` (the `factory` scope). It acts in the Organization of the sign-in, as the person's role allows: only an Admin changes the settings of the Organization, and only an instance admin sees or changes the `instance.*` keys, and only with their own `solidtrace login` sign-in (not with an API token or the short token that Console gives the Dispatcher). On the MCP server, the `instance.*` keys show only for an API token that no Organization limits, as the other instance tools do.
+- **Capture setup.** `solidtrace admin snippets telemetry` prints the JSON for `~/.claude/settings.json` that [sends the telemetry](#send-claude-codes-telemetry-to-solidtrace), and `solidtrace admin snippets managed-settings [--with-telemetry]` prints the JSON for the [managed settings](#push-the-plugin-with-managed-settings). The MCP tool `get_capture_snippets` gives the same.
+
 ### Push the plugin with managed settings
 
 If your team uses Claude Code's [managed settings](https://docs.claude.com/en/docs/claude-code/settings), add the snippet from **Settings → Agent sessions → Capture setup** to them. It registers the SolidTrace marketplace, `.claude-plugin/marketplace.json` of the repository at the instance's release tag, and force-enables the `solidtrace@solidtrace` plugin, so an engineer cannot turn it off. Each machine clones only the `.claude-plugin` and `cli/plugin` folders (`sparsePaths`):
