@@ -71,7 +71,8 @@ Autobuild expands your command into a pstack prompt. It runs as if you typed:
 Then it adds these rules:
 
 - It builds on one feature branch from your current branch, with each ticket in its own worktree. It pushes nothing before the PR, and it merges nothing. You merge.
-- After each ticket, it proves the ticket in the real app and runs `/solidtrace:code-review` on the ticket's commits.
+- For each ticket, it writes the tests that say what done is, then a Sonnet subagent builds the ticket. A script checks that the builder did not change or skip those tests, and a second Sonnet subagent runs the check in the real app. A ticket that fails twice on Sonnet goes to Opus.
+- After each ticket, it runs `/solidtrace:code-review` on the ticket's commits.
 - At the end, it runs `/solidtrace:open-pr unattended`, or `/solidtrace:open-pr local unattended` for a local PR.
 
 ### 4. What autobuild records, and the PR
