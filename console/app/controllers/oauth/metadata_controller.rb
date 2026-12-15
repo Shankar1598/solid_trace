@@ -32,7 +32,8 @@ module Oauth
         scopes_supported: Scopes.for_oauth.map(&:name),
         client_id_metadata_document_supported: true,
         authorization_response_iss_parameter_supported: true,
-      }
+        solidtrace_ingest_url: PublicUrls.cli_ingest_url(request.base_url),
+      }.compact
     end
 
     private
