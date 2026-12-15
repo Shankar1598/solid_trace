@@ -82,3 +82,25 @@ func firstUserText(t *testing.T, transcript []byte) string {
 	t.Fatalf("the transcript has no user message:\n%.2000s", transcript)
 	return ""
 }
+
+func TestTheRunRecordsWhatTheHarnessLoadedOnceForEachExecution(t *testing.T) {
+	env, ana := newEnv(t)
+	mkt := teamMarketplace(t, env)
+	env.Forge.Push("example/shop", "main", map[string]string{
+		factoryFile(""):         "model = \"opus\"\neffort = \"high\"\n",
+		".claude/settings.json": pluginSettings(t, mkt, map[string]bool{"hello@team-mkt": true}),
+	}, "Name the model and a plugin")
+	env.Runner.Agent(takeTask, initLine(t), initLine(t), reportStep("--outcome", "done", "--summary", "Done"), reply,
+		result, waitForEnd)
+	id := start(t, env, ana, "Fix the cart")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	loaded := eventsOf(env, id, "harness_loaded")
+	if len(loaded) != 1 {
+		t.Fatalf("want one harness_loaded event for two init events, got %v", loaded)
+	}
+	checkFields(t, loaded[0], map[string]any{"harness.model": "opus", "harness.effort": "high",
+		"harness.plugins": "hello", "harness.skills": "hello:greet"})
+	if agents, _ := loaded[0]["harness.agents"].(string); agents == "" {
+		t.Errorf("the event has no agents: %v", loaded[0])
+	}
+}

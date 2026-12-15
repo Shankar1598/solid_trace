@@ -30,6 +30,7 @@ const (
 	eventLogsNotSent      = "logs_not_sent"
 	eventLogsStopped      = "logs_stopped"
 	eventPlugins          = "plugins"
+	eventHarnessLoaded    = "harness_loaded"
 )
 
 const (

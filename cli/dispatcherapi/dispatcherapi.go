@@ -797,6 +797,28 @@ type PluginFailure struct {
 	Reason string `json:"reason"`
 }
 
+// HarnessLoaded is the body of the wrapper's harness call: what Claude Code
+// loaded, from the first system/init event of a headless Execution. The
+// Dispatcher records a run event for it.
+type HarnessLoaded struct {
+	// Model is the model of the init event, such as claude-opus-5-5.
+	Model string `json:"model"`
+	// Effort is the --effort that the wrapper gave the harness ("": none,
+	// and the account's default applies). The init event has no effort.
+	Effort  string         `json:"effort,omitempty"`
+	Plugins []LoadedPlugin `json:"plugins"`
+	Skills  []string       `json:"skills"`
+	Agents  []string       `json:"agents"`
+	At      time.Time      `json:"at"`
+}
+
+// LoadedPlugin is a plugin of the init event. A builtin plugin has no
+// version.
+type LoadedPlugin struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+}
+
 // AllPlugins is the Plugin of a PluginFailure when the wrapper could not
 // find which plugins the settings enable: no plugin of the settings loads.
 const AllPlugins = ""

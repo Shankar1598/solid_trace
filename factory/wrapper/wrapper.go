@@ -833,6 +833,7 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	compareDone := make(chan compared, 1)
 	var interruptBy time.Time
 	var limit usageLimit
+	var loadedSent bool
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	tryEnd := func() {
@@ -945,6 +946,10 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 			case ev["type"] == "system" && ev["subtype"] == "init" && offers(ev, "AskUserQuestion"):
 				e.startEnd(dispatcherapi.EndSetupFailed, "the harness offers AskUserQuestion, which no person answers in a Run")
 			case ev["type"] == "system" && ev["subtype"] == "init":
+				if !loadedSent {
+					loadedSent = true
+					go e.sendHarnessLoaded(e.harnessLoaded(ev))
+				}
 				newTurn(false)
 			case ev["type"] == "rate_limit_event" || (ev["type"] == "assistant" && ev["error"] != nil):
 				limit.event(ev)

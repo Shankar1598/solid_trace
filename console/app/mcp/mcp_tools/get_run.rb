@@ -33,6 +33,9 @@ module McpTools
       report, null when there is none: outcome, summary, question, the checks that the factory's tool ran (command,
       result pass or fail, exit_status, time, output_tail) and the paths of its Run artifacts. events lists each run event in
       order, with its kind, state, actor, message and details, its other Attributes, which show the interventions.
+      A harness_loaded event says what Claude Code loaded in a headless Execution: harness.model, harness.effort (the
+      effort that the factory gave, empty for the Claude account's default), harness.plugins (each name with its
+      version), harness.skills and harness.agents.
       logs reads the Run Logs (the output of the containers and the listed files of the Run's VM): project, query,
       from and to, the arguments of query_logs. It is there when an Execution had [logs] in its Factory file, also
       when nothing was sent (then the events say logs_not_sent). project is the newest such Execution's Project.

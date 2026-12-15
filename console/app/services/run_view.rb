@@ -211,6 +211,7 @@ class RunView
     return "#{attributes['account.old']} to #{attributes['account.new']}" if kind == "account_switched" && attributes["account.new"].present?
     return logs_stopped(attributes) if kind == "logs_stopped"
     return plugins(attributes) if kind == "plugins"
+    return harness_loaded(attributes) if kind == "harness_loaded"
 
     DETAILS[kind] && attributes[DETAILS[kind]].presence
   end
@@ -218,6 +219,15 @@ class RunView
   def plugins(attributes)
     loaded, failed = attributes.values_at("plugins.loaded", "plugins.failed").map(&:presence)
     [ loaded && "loaded #{loaded}", failed && "failed #{failed}" ].compact.join("; ").presence
+  end
+
+  # What Claude Code loaded in a headless Execution. The effort is the one
+  # that the wrapper gave: with none, the Claude account's default applies.
+  def harness_loaded(attributes)
+    model, effort, plugins, skills, agents =
+      attributes.values_at("harness.model", "harness.effort", "harness.plugins", "harness.skills", "harness.agents").map(&:presence)
+    [ "model #{model || 'unknown'}, effort #{effort || 'the account default'}", plugins && "plugins #{plugins}",
+      skills && "skills #{skills}", agents && "agents #{agents}" ].compact.join("; ")
   end
 
   def logs_stopped(attributes)
