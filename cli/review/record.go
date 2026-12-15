@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 type Record struct {
@@ -74,9 +76,9 @@ type NotesBy struct {
 
 func ParseNotesBy(value string) (NotesBy, error) {
 	f := strings.Fields(value)
-	if len(f) != 2 || !slices.Contains(blockModels, f[0]) || !slices.Contains(blockEfforts, f[1]) {
+	if len(f) != 2 || !slices.Contains(blockModels, f[0]) || !slices.Contains(dispatcherapi.Efforts, f[1]) {
 		return NotesBy{}, fmt.Errorf("%q is not \"<model> <effort>\": the model is one of %s, and the effort one of %s",
-			value, strings.Join(blockModels, ", "), strings.Join(blockEfforts, ", "))
+			value, strings.Join(blockModels, ", "), strings.Join(dispatcherapi.Efforts, ", "))
 	}
 	return NotesBy{Model: f[0], Effort: f[1]}, nil
 }

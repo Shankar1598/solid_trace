@@ -354,6 +354,21 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal "execution_started", got["events"].first["kind"], "an event keeps its own kind"
   end
 
+  test "get_run gives the model and the effort that the person selected, and empty ones with no choice" do
+    stub_run("r1", summary("r1", state: "running"),
+      [ event(1, "2026-11-15T10:00:00Z", "created", "run.model" => "sonnet", "run.effort" => "low"),
+        event(2, "2026-11-15T10:00:05Z", "execution_started", "execution.id" => "x1", "run.model" => "sonnet", "run.effort" => "low") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal [ "sonnet", "low" ], got["run"].values_at("model", "effort")
+    assert_equal({}, got["events"].last["details"], "the choice is a field of the Run, not a detail of each event")
+
+    WebMock.reset!
+    stub_run("r1", summary("r1", state: "running"), [ event(1, "2026-11-15T10:00:00Z", "created") ])
+    assert_equal [ "", "" ], call_tool(:get_run, user: @user, run: "r1").json["run"].values_at("model", "effort")
+  end
+
   test "get_run gives what Claude Code loaded in a harness_loaded event's details" do
     stub_run("r1", summary("r1", state: "running"),
       [ event(1, "2026-11-15T10:00:00Z", "harness_loaded", "execution.id" => "x1", "harness.model" => "claude-opus-5-5",
@@ -613,6 +628,61 @@ class McpRunToolsTest < ActiveSupport::TestCase
       token = Oauth::ConsoleToken.find_live(request.headers["Authorization"].to_s.delete_prefix("Bearer "))
       token && token.user == @user && token.organization == @acme
     end
+  end
+
+  test "start_run sends the model and the effort only when they are given" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    queued = { "id" => "r9", "state" => "queued", "reason" => "", "kind" => "task", "project" => "checkout", "prompt" => "Fix the cart" }
+    chosen = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false,
+                                    "model" => "sonnet", "effort" => "high" }, queued)
+    none = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false }, queued)
+
+    got = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", model: " sonnet ", effort: "high")
+    call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", model: " ", effort: "")
+
+    assert_not got.error?, got.text
+    assert_requested chosen
+    assert_requested none
+  end
+
+  test "start_run sends only the model, or only the effort, when only one is given" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    queued = { "id" => "r9", "state" => "queued", "reason" => "", "kind" => "task", "project" => "checkout", "prompt" => "Fix the cart" }
+    task = { "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false }
+    model = stub_dispatcher_start(task.merge("model" => "sonnet"), queued)
+    effort = stub_dispatcher_start(task.merge("effort" => "low"), queued)
+
+    call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", model: "sonnet")
+    call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", effort: "low")
+
+    assert_requested model
+    assert_requested effort
+  end
+
+  test "start_run sends the model of a dev environment, and gives the Dispatcher's refusal as a tool error" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    refused = stub_request(:post, "#{DISPATCHER}/api/v1/runs")
+      .with { |sent| JSON.parse(sent.body).values_at("kind", "model") == [ "environment", "sonnet" ] }
+      .to_return(status: 400, headers: { "Content-Type" => "application/json" },
+        body: { error: "a dev environment takes no model and no effort: it has no agent" }.to_json)
+
+    got = call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "us-east1", model: "sonnet")
+
+    assert_requested refused
+    assert got.error?
+    assert_equal "A dev environment takes no model and no effort: it has no agent", got.text
+  end
+
+  test "start_run gives the Dispatcher's refusal of an effort as a tool error" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    stub_request(:post, "#{DISPATCHER}/api/v1/runs").with { |sent| JSON.parse(sent.body)["effort"] == "huge" }
+      .to_return(status: 400, headers: { "Content-Type" => "application/json" },
+        body: { error: "effort must be one of low, medium, high, xhigh, max, not \"huge\"" }.to_json)
+
+    got = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", effort: "huge")
+
+    assert got.error?
+    assert_equal "Effort must be one of low, medium, high, xhigh, max, not \"huge\"", got.text
   end
 
   test "start_run starts a dev environment on its machine kind with no prompt" do

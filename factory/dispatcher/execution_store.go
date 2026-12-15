@@ -178,6 +178,7 @@ func (s *store) execution(id string) (storedExecution, error) {
 type startedRun struct {
 	prompt, sessionID                       string
 	project, repository, folder, baseBranch string
+	model, effort                           string
 	taskList                                bool
 	resume                                  bool
 	startedAt                               time.Time
@@ -251,12 +252,13 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	}
 	var started, totalStart int64
 	var startedBy, attributes string
-	err = tx.QueryRow(`SELECT prompt, session_id, project, repository, folder, base_branch, task_list, EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
+	err = tx.QueryRow(`SELECT prompt, session_id, project, repository, folder, base_branch, model, effort, task_list, EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
 		AND e.id != ? AND e.started_at IS NOT NULL), (SELECT started_at FROM executions WHERE id = ?),
 		(SELECT `+totalStartSQL+` FROM executions e WHERE e.id = ?),
 		(SELECT total_limit FROM executions WHERE id = ?), started_by_kind, attributes FROM runs r WHERE id = ?`, id, id, id, id,
 		runID).
-		Scan(&run.prompt, &run.sessionID, &run.project, &run.repository, &run.folder, &run.baseBranch, &run.taskList, &run.resume,
+		Scan(&run.prompt, &run.sessionID, &run.project, &run.repository, &run.folder, &run.baseBranch, &run.model, &run.effort,
+			&run.taskList, &run.resume,
 			&started,
 			&totalStart, &run.limits.TotalSeconds, &startedBy, &attributes)
 	if err != nil {

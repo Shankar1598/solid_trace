@@ -124,6 +124,16 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_requested report
   end
 
+  test "a Run shows the model and the effort that the person selected, and empty ones with no choice" do
+    stub_run([ event(1, "2026-10-03T10:00:00Z", "created", "queued", "run.model" => "sonnet", "run.effort" => "low") ])
+    sign_in_as(@member)
+
+    assert_equal [ "sonnet", "low" ], page["run"].values_at("model", "effort")
+
+    stub_run([ event(1, "2026-10-03T10:00:00Z", "created", "queued") ])
+    assert_equal [ "", "" ], page["run"].values_at("model", "effort")
+  end
+
   test "each Execution shows its start, end, reason, account, VM and duration" do
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
@@ -499,6 +509,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal "run_1", run["id"]
     assert_equal({ "kind" => "", "id" => "", "name" => "" }, run["actor"])
     assert_equal({ "url" => "", "outcome" => "" }, run["pr"])
+    assert_equal [ "", "" ], run.values_at("model", "effort")
     assert_equal false, view.dig("stop", "can")
   end
 

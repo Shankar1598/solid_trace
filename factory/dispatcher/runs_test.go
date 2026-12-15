@@ -198,6 +198,87 @@ func TestStartRefusesABaseBranchThatIsNotABranchName(t *testing.T) {
 	}
 }
 
+func TestStartKeepsTheModelAndTheEffortThatThePersonSelectedInTheRunAndItsEvents(t *testing.T) {
+	expectRunChoices(t, []runChoice{
+		{"a model and an effort", " sonnet ", "high", "sonnet", "high"},
+		{"only an effort", "", "high", "", "high"},
+		{"only a model", "sonnet", "", "sonnet", ""},
+		{"no choice", "", "", "", ""},
+	})
+}
+
+func TestStartTakesAModelOrAnEffortOfOnlySpacesAsNoChoice(t *testing.T) {
+	expectRunChoices(t, []runChoice{
+		{"spaces for the model and the effort", "   ", " \t ", "", ""},
+		{"spaces for the model and a valid effort", "  ", "high", "", "high"},
+	})
+}
+
+type runChoice struct {
+	name, model, effort, wantModel, wantEffort string
+}
+
+func expectRunChoices(t *testing.T, choices []runChoice) {
+	t.Helper()
+	env := newEnv(t)
+	ana := env.Member("Ana")
+	ids := make([]string, len(choices))
+	for i, c := range choices {
+		var run dispatcherapi.Run
+		a := ana.API("POST", "/api/v1/runs", dispatcherapi.StartRun{Project: "checkout", Prompt: "Fix it", Model: c.model,
+			Effort: c.effort})
+		a.JSON(t, &run)
+		if a.Status != http.StatusCreated || run.Model != c.wantModel || run.Effort != c.wantEffort {
+			t.Fatalf("%s: the start gives %d %s, want 201 with the model %q and the effort %q", c.name, a.Status, a.Body,
+				c.wantModel, c.wantEffort)
+		}
+		ids[i] = run.ID
+	}
+	for i, c := range choices {
+		var got dispatcherapi.Run
+		ana.API("GET", "/api/v1/runs/"+ids[i], nil).JSON(t, &got)
+		if got.Model != c.wantModel || got.Effort != c.wantEffort {
+			t.Errorf("%s: the read of the Run gives %q and %q, want %q and %q", c.name, got.Model, got.Effort,
+				c.wantModel, c.wantEffort)
+		}
+		for j, ev := range env.WaitForRunEvents(ids[i], 2) {
+			for key, want := range map[string]string{"run.model": c.wantModel, "run.effort": c.wantEffort} {
+				value, ok := ev[key]
+				if (want == "" && ok) || (want != "" && value != want) {
+					t.Errorf("%s: run event %d (%v) has %s %v, want %q (an empty value means no %s)", c.name, j+1,
+						ev["event.kind"], key, value, want, key)
+				}
+			}
+		}
+	}
+}
+
+func TestStartRefusesAModelOrAnEffortThatClaudeCodeDoesNotHave(t *testing.T) {
+	env := newEnv(t)
+	ana := env.Member("Ana")
+	for _, c := range []struct {
+		start dispatcherapi.StartRun
+		want  string
+	}{
+		{dispatcherapi.StartRun{Model: "--dangerously-skip-permissions"}, `model must be a model alias, such as opus, ` +
+			`or a model id, such as claude-opus-5-5, not "--dangerously-skip-permissions"`},
+		{dispatcherapi.StartRun{Model: "sonnet", Effort: "huge"}, `effort must be one of low, medium, high, xhigh, max, not "huge"`},
+	} {
+		c.start.Project, c.start.Prompt = "checkout", "Fix it"
+		a := ana.API("POST", "/api/v1/runs", c.start)
+		var problem dispatcherapi.Problem
+		a.JSON(t, &problem)
+		if a.Status != http.StatusBadRequest || problem.Error != c.want {
+			t.Errorf("%+v: %d %s, want 400 with %q", c.start, a.Status, a.Body, c.want)
+		}
+	}
+	var runs dispatcherapi.Runs
+	ana.API("GET", "/api/v1/runs", nil).JSON(t, &runs)
+	if len(runs.Runs) != 0 {
+		t.Errorf("the refused starts made %d Runs", len(runs.Runs))
+	}
+}
+
 func TestARunVerbUsesTheOrganizationsDispatcherURL(t *testing.T) {
 	env := newEnv(t)
 	if r := env.Member("Ana").CLI("runs", "list"); r.Code != 0 {

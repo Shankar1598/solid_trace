@@ -243,6 +243,63 @@ test('a message to a done Run resumes its Agent session in a second Execution on
   expect(errors).toEqual([])
 })
 
+test('a member selects the model and the effort of a Run with the CLI; the harness gets them, and a Run with no choice uses the factory file', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const memberPage = await signedInPage(browser, MEMBER)
+  const errors = watchErrors(memberPage)
+  const script = (argsFile: string) => ({
+    lines: [
+      JSON.stringify({ fake: 'await_message' }),
+      JSON.stringify({ type: 'system', subtype: 'init', session_id: '', uuid: '', cwd: '', permissionMode: '', model: 'claude-haiku-5-5', tools: ['Bash', 'Read'] }),
+      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cat /proc/$PPID/cmdline > ${argsFile}`] }),
+      JSON.stringify({ fake: 'run', args: ['solidtrace', 'report', '--outcome', 'done', '--summary', 'Done'] }),
+      JSON.stringify({ fake: 'await_message' }),
+    ],
+  })
+  const start = (flags: string[], prompt: string) => {
+    const started = solidtrace(member(), ['start', '--project', PROJECT, '--dispatcher', stack().dispatcher_url, ...flags, prompt])
+    expect(started.code, started.out + started.err + flowstackLog()).toBe(0)
+    return started.out.match(/^Run (\S+) is queued\.$/m)![1]
+  }
+  const harnessLoaded = async (runId: string, text: string) => {
+    await expect(async () => {
+      await memberPage.goto(`/${ORG}/runs/${runId}`)
+      await expect(memberPage.locator('[data-section="events"] [data-event="harness_loaded"]')).toContainText(text, { timeout: 1_000 })
+    }).toPass({ timeout: 90_000, intervals: [1_000, 2_000] })
+  }
+  const fact = (label: string) => memberPage.locator('[data-section="run"] dt', { hasText: new RegExp(`^${label}$`) })
+    .locator('xpath=following-sibling::dd[1]')
+  const flagValue = (args: string[], flag: string) => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
+  const runIds: string[] = []
+  try {
+    const chosenArgs = join(work, 'chosen-harness-args')
+    await control('POST', '/agent', script(chosenArgs))
+    runIds.push(start(['--model', 'sonnet', '--effort', 'low'], `Fix the coupon ${RUN}`))
+    await harnessLoaded(runIds[0], 'model sonnet, effort low')
+    await expect(fact('Model')).toHaveText('sonnet')
+    await expect(fact('Effort')).toHaveText('low')
+    await expect.poll(() => existsSync(chosenArgs), { message: 'the harness records its arguments', timeout: 30_000 }).toBe(true)
+    const chosen = readFileSync(chosenArgs, 'utf8').split('\0')
+    expect(chosen).toContain('--append-system-prompt')
+    expect([flagValue(chosen, '--model'), flagValue(chosen, '--effort')]).toEqual(['sonnet', 'low'])
+
+    const defaultArgs = join(work, 'default-harness-args')
+    await control('POST', '/agent', script(defaultArgs))
+    runIds.push(start([], `Fix the coupon again ${RUN}`))
+    await harnessLoaded(runIds[1], 'model claude-haiku-5-5, effort not given by the factory')
+    await expect(fact('Model')).toHaveText('From the factory file')
+    await expect(fact('Effort')).toHaveText('From the factory file')
+    await expect.poll(() => existsSync(defaultArgs), { message: 'the harness records its arguments', timeout: 30_000 }).toBe(true)
+    const none = readFileSync(defaultArgs, 'utf8').split('\0')
+    expect(none).toContain('--append-system-prompt')
+    expect([flagValue(none, '--model'), flagValue(none, '--effort')]).toEqual([null, null])
+  } finally {
+    for (const id of runIds) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
+  }
+  await memberPage.context().close()
+  expect(errors).toEqual([])
+})
+
 test('a member starts a Run in a terminal with the CLI and over MCP; get_run and the Run page give the attach command', async ({ browser, baseURL }) => {
   test.setTimeout(240_000)
   const origin = new URL(baseURL!).origin

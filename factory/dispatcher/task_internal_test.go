@@ -154,3 +154,99 @@ func TestATaskEndsTheExecutionWhenItsConnectionIsNoLongerOfTheRepositorysForgeKi
 		t.Errorf("the Run is %s with %q, want failed with %q", run.State, run.Reason, want)
 	}
 }
+
+func choiceRun(t *testing.T, w *adminWorld, model, effort string, file factoryFile) {
+	t.Helper()
+	s, now := w.d.store, w.clock()
+	if err := s.insertRun(storedRun{Run: dispatcherapi.Run{ID: "r1", Organization: "example", Project: "shop",
+		Prompt: "Fix the cart", State: dispatcherapi.StateQueued, CreatedAt: now, Model: model, Effort: effort},
+		organizationID: "7", projectID: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.addExecution("r1", "e-1", now); !ok || err != nil {
+		t.Fatalf("add the Execution: %v %v", ok, err)
+	}
+	setFile(t, s, "e-1", file)
+}
+
+func setFile(t *testing.T, s *store, execution string, file factoryFile) {
+	t.Helper()
+	encoded, err := encodeFactoryFile(file)
+	if err == nil {
+		err = s.setFactoryFile(execution, encoded)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func modelAndEffort(t *testing.T, d *Dispatcher, execution string) (string, string) {
+	t.Helper()
+	rec := callTaskAs(t, d, execution, "{}")
+	var task dispatcherapi.Task
+	if err := json.Unmarshal(rec.Body.Bytes(), &task); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("the task call of %s: %d %s", execution, rec.Code, rec.Body)
+	}
+	return task.Model, task.Effort
+}
+
+func TestEachChoiceOfTheRunHasPriorityOverTheFactoryFileSeparately(t *testing.T) {
+	for _, c := range []struct {
+		name                  string
+		model, effort         string
+		file                  factoryFile
+		wantModel, wantEffort string
+	}{
+		{"both chosen", "sonnet", "high", factoryFile{Model: "opus", Effort: "xhigh"}, "sonnet", "high"},
+		{"only the model chosen", "sonnet", "", factoryFile{Model: "opus", Effort: "xhigh"}, "sonnet", "xhigh"},
+		{"only the effort chosen", "", "low", factoryFile{Model: "opus"}, "opus", "low"},
+		{"no choice and none in the file", "", "", factoryFile{}, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newAdminWorld(t)
+			saveShopSettings(t, w)
+			choiceRun(t, w, c.model, c.effort, c.file)
+			if model, effort := modelAndEffort(t, w.d, "e-1"); model != c.wantModel || effort != c.wantEffort {
+				t.Errorf("the task gives the model %q and the effort %q, want %q and %q", model, effort,
+					c.wantModel, c.wantEffort)
+			}
+		})
+	}
+}
+
+func TestATakeOverAndTheExecutionAfterAHandBackGetTheRunsChoice(t *testing.T) {
+	w := newAdminWorld(t)
+	handBackPeople(w)
+	saveShopSettings(t, w)
+	s := w.d.store
+	choiceRun(t, w, "sonnet", "", factoryFile{Model: "opus", Effort: "xhigh"})
+	if model, effort := modelAndEffort(t, w.d, "e-1"); model != "sonnet" || effort != "xhigh" {
+		t.Fatalf("the first Execution gets %q and %q, want sonnet and xhigh", model, effort)
+	}
+	if _, err := s.db.Exec(`UPDATE executions SET workload = 'w-1' WHERE id = 'e-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.takeOver("7", "r1", ana, "t-1", w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.endExecution("e-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndTakenOver}, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	if model, effort := modelAndEffort(t, w.d, "t-1"); model != "sonnet" || effort != "xhigh" {
+		t.Errorf("the take-over gets %q and %q, want sonnet and xhigh", model, effort)
+	}
+
+	if rec := handBackCall(w, "stk_ana", "r1", ""); rec.Code != http.StatusOK {
+		t.Fatalf("the hand-back: %d %s", rec.Code, rec.Body)
+	}
+	if err := s.endExecution("t-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndHandedBack}, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.addExecution("r1", "e-2", w.clock()); !ok || err != nil {
+		t.Fatalf("add the Execution after the hand-back: %v %v", ok, err)
+	}
+	setFile(t, s, "e-2", factoryFile{Model: "haiku", Effort: "low"})
+	if model, effort := modelAndEffort(t, w.d, "e-2"); model != "sonnet" || effort != "low" {
+		t.Errorf("the Execution after the hand-back gets %q and %q, want sonnet and the new file's low", model, effort)
+	}
+}

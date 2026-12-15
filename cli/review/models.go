@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 var defaultModels = []struct {
@@ -40,7 +42,7 @@ type Inherit struct {
 }
 
 func ReviewModels(config string, s Inherit) ([]RoleModel, []string) {
-	if !slices.Contains(blockEfforts, s.Effort) {
+	if !slices.Contains(dispatcherapi.Efforts, s.Effort) {
 		s.Effort = "high"
 	}
 	set, problems := modelsTable(config)
@@ -96,7 +98,7 @@ func parseSettings(v any) (settings []setting, ok bool) {
 			return nil, false
 		}
 		if s.model != "inherit" && !slices.Contains(blockModels, s.model) ||
-			(s.effort != "" || s.atLeast) && !slices.Contains(blockEfforts, s.effort) {
+			(s.effort != "" || s.atLeast) && !slices.Contains(dispatcherapi.Efforts, s.effort) {
 			return nil, false
 		}
 		settings = append(settings, s)
@@ -111,7 +113,7 @@ func (v setting) resolve(role string, effortOnlyFromValue bool, s Inherit) RoleM
 	}
 	switch {
 	case v.atLeast:
-		if slices.Index(blockEfforts, s.Effort) > slices.Index(blockEfforts, v.effort) {
+		if slices.Index(dispatcherapi.Efforts, s.Effort) > slices.Index(dispatcherapi.Efforts, v.effort) {
 			r.Effort = s.Effort
 		}
 	case v.effort != "" || effortOnlyFromValue:

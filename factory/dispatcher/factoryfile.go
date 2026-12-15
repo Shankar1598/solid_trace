@@ -166,14 +166,6 @@ type factoryFileTOML struct {
 
 var checkName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
-// modelName is an alias, such as opus, or a model id, such as
-// claude-opus-5-5[1m], a Vertex id with '@' or a Bedrock ARN with '/'. It
-// has no space, and it does not start with '-', so the harness does not
-// read it as a flag.
-var modelName = regexp.MustCompile(`^[A-Za-z0-9][!-~]{0,199}$`)
-
-var efforts = []string{"low", "medium", "high", "xhigh", "max"}
-
 func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 	if len(body) > maxFactoryFile {
 		return factoryFile{}, fmt.Sprintf("it is larger than %d KiB", maxFactoryFile>>10)
@@ -205,14 +197,15 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 		}
 	}
 	if in.Model != nil {
-		if f.Model = strings.TrimSpace(*in.Model); !modelName.MatchString(f.Model) {
-			return factoryFile{}, fmt.Sprintf("model must be a model alias, such as opus, or a model id, such as "+
-				"claude-opus-5-5, not %q", *in.Model)
+		f.Model = strings.TrimSpace(*in.Model)
+		if problem := dispatcherapi.ModelProblem(f.Model); problem != "" {
+			return factoryFile{}, problem
 		}
 	}
 	if in.Effort != nil {
-		if f.Effort = strings.TrimSpace(*in.Effort); !slices.Contains(efforts, f.Effort) {
-			return factoryFile{}, fmt.Sprintf("effort must be one of %s, not %q", strings.Join(efforts, ", "), *in.Effort)
+		f.Effort = strings.TrimSpace(*in.Effort)
+		if problem := dispatcherapi.EffortProblem(f.Effort); problem != "" {
+			return factoryFile{}, problem
 		}
 	}
 	for _, s := range []struct {

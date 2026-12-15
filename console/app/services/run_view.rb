@@ -27,6 +27,14 @@ class RunView
     { form: attributes["execution.form"].presence, **VM_COMMANDS.transform_values { |name| attributes[name].presence } }.compact
   end
 
+  def self.choice(events)
+    { "model" => latest(events, "run.model").to_s, "effort" => latest(events, "run.effort").to_s }
+  end
+
+  def self.latest(events, name)
+    events.reverse_each.map { |log| log["attributes"].is_a?(Hash) ? log["attributes"][name] : nil }.find(&:present?)
+  end
+
   def self.agent_session_ids(events)
     events.filter_map { |log| log.dig("attributes", "agent.session_id").presence }.uniq
   end
@@ -155,7 +163,7 @@ class RunView
   end
 
   def run
-    answer&.dig("run") || empty_run
+    @run ||= (answer&.dig("run") || empty_run).merge(RunView.choice(raw_events))
   end
 
   def stoppable?

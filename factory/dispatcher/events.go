@@ -67,16 +67,17 @@ func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[strin
 	}
 	var state, reason, project, repository, folder, baseBranch, trigger, prompt, actorKind, actorID, actorName,
 		sessionID, runTitle, link, attributes, scheduleID, scheduledByID, scheduledByName, prURL, flags, prOutcome,
-		runKind, machineKind, vm string
+		runKind, machineKind, vm, model, effort string
 	var executions int64
 	var firedAt sql.NullInt64
 	err := tx.QueryRow(`SELECT state, reason, project, repository, folder, base_branch, trigger_kind, prompt,
 		started_by_kind, started_by_id, started_by_name, session_id, title, link, attributes, schedule_id, fired_at,
-		scheduled_by_id, scheduled_by_name, pr_url, flags, pr_outcome, kind, machine_kind, vm,
+		scheduled_by_id, scheduled_by_name, pr_url, flags, pr_outcome, kind, machine_kind, vm, model, effort,
 		(SELECT COUNT(*) FROM executions e WHERE e.run_id = r.id)
 		FROM runs r WHERE id = ?`, runID).Scan(&state, &reason, &project, &repository, &folder, &baseBranch, &trigger,
 		&prompt, &actorKind, &actorID, &actorName, &sessionID, &runTitle, &link, &attributes, &scheduleID, &firedAt,
-		&scheduledByID, &scheduledByName, &prURL, &flags, &prOutcome, &runKind, &machineKind, &vm, &executions)
+		&scheduledByID, &scheduledByName, &prURL, &flags, &prOutcome, &runKind, &machineKind, &vm, &model, &effort,
+		&executions)
 	if err != nil {
 		return fmt.Errorf("read the Run for its event: %w", err)
 	}
@@ -122,6 +123,12 @@ func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[strin
 	}
 	if vm != "" {
 		event["run.vm"] = vm
+	}
+	if model != "" {
+		event["run.model"] = model
+	}
+	if effort != "" {
+		event["run.effort"] = effort
 	}
 	if attributes != "" {
 		var values map[string]string
