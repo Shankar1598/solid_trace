@@ -103,7 +103,7 @@ test('a member starts a Run with the CLI, sees its events, and stops it; the Exe
         message: { id: 'msg_01Flow', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
           content: [{ type: 'text', text: `The test server key is ${secret}. I am on the cart code.` }] },
       }),
-      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
+      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cat /proc/$PPID/cmdline > ${kept}.args && cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
       JSON.stringify({ fake: 'busy', ms: 1000, eof_code: 0 }),
     ],
   })
@@ -142,7 +142,8 @@ test('a member starts a Run with the CLI, sees its events, and stops it; the Exe
   const stars = '*'.repeat(secret.length)
   const redacted = Object.fromEntries(Object.entries(uploaded).map(([path, bytes]) => [path, bytes.toString('utf8').replaceAll(secret, stars)]))
   expect(redacted[`${session}.jsonl`]).toContain(`key is ${stars}.`)
-  expect(redacted[`${session}.jsonl`]).toContain('Keep a task list')
+  const args = readFileSync(`${kept}.args`, 'utf8').split('\0')
+  expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('Keep a task list')
   const downloads = join(work, 'download')
   await expect(async () => {
     const resp = await agent(`${session}/download`)
@@ -653,7 +654,7 @@ test('an Admin turns the task list off; the system prompt of a Run that starts a
     lines: [
       JSON.stringify({ fake: 'await_message' }),
       JSON.stringify({ type: 'system', subtype: 'init', session_id: '', uuid: '', cwd: '', permissionMode: '', model: 'claude-haiku-5-5', tools: ['Bash', 'Read'] }),
-      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept} && cat /proc/$PPID/cmdline > ${kept}.args`] }),
+      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cat /proc/$PPID/cmdline > ${kept}.args && cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
       JSON.stringify({ fake: 'run', args: ['solidtrace', 'report', '--outcome', 'done', '--summary', 'No list'] }),
       JSON.stringify({ fake: 'await_message' }),
     ],

@@ -309,7 +309,7 @@ The wrapper adds a marketplace of the source `github` (with its `ref`), `git` (w
 - **Take-overs get them too. Dev environments do not:** the person installs plugins in Claude Code there, as on their own computer. In a take-over, Claude Code also reads the checkout's `enabledPlugins`, but a plugin that `--plugin-dir` gives loads one time, as `<name>@inline`, also after the person installs it from its marketplace (measured with Claude Code 2.1.325).
 
 - **The skills find the other plugins.** Claude Code does not copy a `--plugin-dir` to its plugin cache. So the wrapper gives the agent the folders in `SOLIDTRACE_PLUGIN_DIRS`, separated by `:`, and the solidtrace plugin's skills find pstack there with `solidtrace-pstack`, in the plugin's `bin/` folder ([Agent sessions](agent-sessions.md#the-system-prompt-and-the-first-message-of-a-run)).
-- **The Run shows what Claude Code loaded.** The `harness_loaded` Run event of each headless Execution comes from the first `system/init` event of Claude Code. It has `harness.model`, `harness.effort`, `harness.plugins` (each name with its version), `harness.skills` and `harness.agents`. `harness.effort` is the effort that the wrapper gave, and it is empty for the default of the account. The Run page and `get_run` show the event.
+- **The Run shows what Claude Code loaded.** The `harness_loaded` Run event of each headless Execution comes from the first `system/init` event of Claude Code. It has `harness.model`, `harness.effort`, `harness.plugins` (each name with its version), `harness.skills` and `harness.agents`. `harness.effort` is the effort that the wrapper gave. It is empty when the factory file has no `effort`: then the repository's settings or the default of the account apply. The Run page and `get_run` show the event.
 
 **The allowlist.** Squid must let the agent VMs reach the hosts of the plugins:
 
@@ -319,16 +319,16 @@ The wrapper adds a marketplace of the source `github` (with its `ref`), `git` (w
 
 ## The model and the effort of Runs
 
-A task Run's agent uses the default model and effort of the Run's Claude account, unless the repository's `.solidtrace/factory.toml` names them:
+A task Run's agent uses the model and the effort of the repository's `.claude/settings.json` (`model` and `effortLevel`), else the default of the Run's Claude account. The repository's `.solidtrace/factory.toml` can name them, and then they apply over the settings:
 
 ```toml
 model = "opus"   # an alias (opus, sonnet, haiku, fable) or a model id
 effort = "xhigh" # low, medium, high, xhigh or max
 ```
 
-The Dispatcher gives them to the wrapper in the Task. The wrapper starts the harness with `--model` and `--effort`: headless, in a take-over and on a resume. A key that is not there gives no flag. A `model` in the repository's `.claude/settings.json` also works, but it sets no effort. The Dispatcher refuses a `model` with a space, a `model` that starts with `-`, and an `effort` that is not one of the five. The `harness_loaded` Run event shows the model that Claude Code used.
+The Dispatcher gives them to the wrapper in the Task. The wrapper starts the harness with `--model` and `--effort`: headless, in a take-over and on a resume. A key that is not there gives no flag. The Dispatcher refuses a `model` with a space, a `model` that starts with `-`, and an `effort` that is not one of the five. The `harness_loaded` Run event shows the model that Claude Code used.
 
-**Upgrade first.** A Dispatcher from before v0.33.0 refuses a factory file with these keys, so each Run of the repository fails. Add the keys only after you upgrade the Dispatcher. A wrapper from before v0.33.0 ignores them.
+**Upgrade first.** A Dispatcher from before v0.33.0 refuses a factory file with these keys, so each Run of the repository fails. A wrapper from before v0.33.0 ignores them, so its Runs use the default model with no warning. Add the keys only after you upgrade the Dispatcher and bake the agent image of v0.33.0. After a repository has the keys, do not roll the Dispatcher back to a version before v0.33.0.
 
 ## Run Logs
 

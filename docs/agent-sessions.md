@@ -826,7 +826,7 @@ The first message is the Run's prompt as it is. So a slash command at the start 
 
 The skills of the solidtrace plugin find pstack with `solidtrace-pstack`, in the plugin's `bin/` folder. A Run loads its plugins with `--plugin-dir`, and Claude Code does not copy them to its plugin cache. So the wrapper gives the agent the `--plugin-dir` folders in `SOLIDTRACE_PLUGIN_DIRS`, separated by `:`. `solidtrace-pstack` reads that list first. Then it reads the newest pstack in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache`.
 
-The model and the effort of the agent are the `model` and `effort` of the [factory file](factory.md#the-model-and-the-effort-of-runs). With none, the agent uses the default of the Claude account. The `harness_loaded` run event of each headless Execution shows what Claude Code loaded:
+The model and the effort of the agent are the `model` and `effort` of the [factory file](factory.md#the-model-and-the-effort-of-runs). With none, the agent uses the `model` and `effortLevel` of the repository's `.claude/settings.json`, else the default of the Claude account. The `harness_loaded` run event of each headless Execution shows what Claude Code loaded:
 
 - the model,
 - the effort that the wrapper gave,

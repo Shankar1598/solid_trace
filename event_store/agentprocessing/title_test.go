@@ -304,6 +304,10 @@ func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 			person("<command-message>solidtrace:autobuild</command-message>\n<command-name>/solidtrace:autobuild</command-name>\n" +
 				"<command-args>Fix the cart\n\n" + lostNote + "</command-args>"),
 		}, storage.CurrentStep{PersonMessage: "/solidtrace:autobuild Fix the cart", LastLineKind: "user"}},
+		{"a slash command with no arguments after a lost machine gives the command, with no note", []string{
+			person("<command-message>solidtrace:good-night</command-message>\n<command-name>/solidtrace:good-night</command-name>\n" +
+				"<command-args>" + lostNote + "</command-args>"),
+		}, storage.CurrentStep{PersonMessage: "/solidtrace:good-night", LastLineKind: "user"}},
 		{"the note of a lost machine is not a person message", []string{person("Fix the cart"), person(lostNote)},
 			storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
 		{"the note of a take-over is not a person message", []string{person("Fix the cart"), person("A message from the factory: the take-over of this Run by Ada ended at 2026-11-20T10:00:00Z. This is a new Execution.")},

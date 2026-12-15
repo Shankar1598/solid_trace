@@ -363,7 +363,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
     assert_equal [ "model claude-opus-5-5, effort xhigh; plugins pstack 0.15.51, solidtrace 0.33.0; " \
                    "skills solidtrace:autobuild, pstack:setup-pstack; agents general-purpose, pstack:poteto-agent",
-                   "model claude-sonnet-5-5, effort the account default" ],
+                   "model claude-sonnet-5-5, effort not given by the factory" ],
       page["events"][1..2].map { |e| e["detail"] }
   end
 

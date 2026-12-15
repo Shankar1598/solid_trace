@@ -224,7 +224,7 @@ class RunView
   def harness_loaded(attributes)
     model, effort, plugins, skills, agents =
       attributes.values_at("harness.model", "harness.effort", "harness.plugins", "harness.skills", "harness.agents").map(&:presence)
-    [ "model #{model || 'unknown'}, effort #{effort || 'the account default'}", plugins && "plugins #{plugins}",
+    [ "model #{model || 'unknown'}, effort #{effort || 'not given by the factory'}", plugins && "plugins #{plugins}",
       skills && "skills #{skills}", agents && "agents #{agents}" ].compact.join("; ")
   end
 

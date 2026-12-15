@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
@@ -98,5 +99,25 @@ func TestTheRunRecordsWhatTheHarnessLoadedOnceForEachExecution(t *testing.T) {
 		"harness.plugins": "hello", "harness.skills": "hello:greet"})
 	if agents, _ := loaded[0]["harness.agents"].(string); agents == "" {
 		t.Errorf("the event has no agents: %v", loaded[0])
+	}
+}
+
+func TestAPreemptionSoonAfterTheInitEventKeepsTheHarnessLoadedEventOfARetriedCall(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Runner.UploadsEvery(time.Hour)
+	env.FailExecutionCalls("harness", 503, 503)
+	step, working := ready(t)
+	env.Runner.Agent(takeTask, initLine(t), step, reply, awaitInterrupt, interruptLine, errorResult,
+		exitWhenStdinCloses)
+	id := start(t, env, ana, "Fix the cart")
+	working()
+	waitUntil(t, "the first try of the harness call", func() bool { return env.FailingCalls("harness") < 2 })
+	first := getRun(t, ana, id).Executions[0].ID
+
+	env.Runner.HoldMachines()
+	env.Runner.Preempt(first)
+	waitForRestart(t, env, ana, id)
+	if loaded := eventsOf(env, id, "harness_loaded"); len(loaded) != 1 || loaded[0]["execution.id"] != first {
+		t.Errorf("want 1 harness_loaded event of %s, whose harness read the init event, got %v", first, loaded)
 	}
 }

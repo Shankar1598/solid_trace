@@ -834,7 +834,6 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	// resume: the Run records only the first one of the Execution.
 	var loadedSent bool
 	var harnessCallBeforeEnd sync.WaitGroup
-	defer harnessCallBeforeEnd.Wait()
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	tryEnd := func() {
@@ -1006,6 +1005,7 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	if reason == dispatcherapi.EndUsageLimit {
 		e.followEnd.UsageLimitResetsAt = limit.resetsAt
 	}
+	harnessCallBeforeEnd.Wait()
 	close(e.followed)
 	return e.followEnd
 }

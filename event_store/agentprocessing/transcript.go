@@ -530,6 +530,11 @@ func isSlashCommand(text string) bool {
 
 func withoutFactoryNote(text string) string {
 	for _, start := range factoryNoteStarts {
+		if strings.HasPrefix(text, start) {
+			return ""
+		}
+	}
+	for _, start := range factoryNoteStarts {
 		if i := strings.LastIndex(text, "\n\n"+start); i >= 0 {
 			text = text[:i]
 		}

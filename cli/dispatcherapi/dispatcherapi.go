@@ -522,7 +522,8 @@ type Task struct {
 	SaveExclude []string `json:"save_exclude,omitempty"`
 	// Model and Effort are the factory file's model and effort: the
 	// wrapper gives them to the harness as --model and --effort ("": the
-	// flag is not given, and the account's default applies).
+	// flag is not given, and the repository's Claude Code settings or the
+	// account's default apply).
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
 	// WIPRef is the Run's work-in-progress ref, from the Dispatcher's
@@ -804,7 +805,8 @@ type HarnessLoaded struct {
 	// Model is the model of the init event, such as claude-opus-5-5.
 	Model string `json:"model"`
 	// Effort is the --effort that the wrapper gave the harness ("": none,
-	// and the account's default applies). The init event has no effort.
+	// and the repository's Claude Code settings or the account's default
+	// apply). The init event has no effort.
 	Effort  string         `json:"effort,omitempty"`
 	Plugins []LoadedPlugin `json:"plugins"`
 	Skills  []string       `json:"skills"`
