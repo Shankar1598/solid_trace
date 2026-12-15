@@ -726,7 +726,8 @@ func (e *execution) runArgs() []string {
 func (e *execution) runHarness(environ []string) dispatcherapi.ExecutionEnd {
 	cmd := exec.Command(e.cfg.harness, e.headless()...)
 	cmd.Dir = e.workDir
-	cmd.Env = append(append(append(e.gitEnv(environ, e.cfg.socket()), e.uploads.claudeEnv(e.cfg)...), e.mcpEnv()...),
+	cmd.Env = append(append(append(append(e.gitEnv(environ, e.cfg.socket()), e.uploads.claudeEnv(e.cfg)...), e.mcpEnv()...),
+		e.pluginEnv()...),
 		EnvRunState+"="+e.cfg.runState(),
 		EnvAccountToken+"="+e.task.AccountToken,
 		EnvSubprocessScrub+"=0")

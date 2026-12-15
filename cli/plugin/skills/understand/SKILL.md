@@ -16,7 +16,7 @@ The page is a first map, not the whole of it. The person asks for more where the
 
 ## 1. Explore
 
-Find pstack: the last folder of `ls -d ~/.claude/plugins/cache/*/pstack/*/ 2>/dev/null | sort -V`. Read its `skills/teach/SKILL.md`, and follow it to pick what the person must understand and to run `how` and `why`. The Skill tool does not run them, so read `skills/how/SKILL.md` and `skills/why/SKILL.md` and do what each says. Teach's rules for words and pictures apply. Its reply does not: the page replaces it. Without pstack, explore with one read-only subagent, and read the history of the code that the ask touches yourself.
+Find pstack: the folder that `"${CLAUDE_SKILL_DIR}/../../bin/solidtrace-pstack"` gives. Read its `skills/teach/SKILL.md`, and follow it to pick what the person must understand and to run `how` and `why`. The Skill tool does not run them, so read `skills/how/SKILL.md` and `skills/why/SKILL.md` and do what each says. Teach's rules for words and pictures apply. Its reply does not: the page replaces it. Without pstack, explore with one read-only subagent, and read the history of the code that the ask touches yourself.
 
 ## 2. Sweep what the ask changes
 

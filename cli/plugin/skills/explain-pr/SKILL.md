@@ -70,7 +70,7 @@ Rules for each `say` line:
 
 ## 4. Check the narration
 
-1. Read the pstack `unslop` skill, the last version of `~/.claude/plugins/cache/*/pstack/*/skills/unslop/SKILL.md`, and apply it to each `say` line and to the text of each `card`, `term` and `flow`. Keep the greeting, the thanks, the closing question, and the call phrases `Heads up`, `Please confirm` and `Please check`: rules 14, 20 and 22 do not apply to them.
+1. Read the pstack `unslop` skill, `skills/unslop/SKILL.md` in the folder that `"${CLAUDE_SKILL_DIR}/../../bin/solidtrace-pstack"` gives, and apply it to each `say` line and to the text of each `card`, `term` and `flow`. Keep the greeting, the thanks, the closing question, and the call phrases `Heads up`, `Please confirm` and `Please check`: rules 14, 20 and 22 do not apply to them.
 2. Then follow `${CLAUDE_SKILL_DIR}/listener-check.md`. Run it after unslop, because a rewrite can add a word that a listener does not know. It also checks that a listener gets the points of the goal that the video gives.
 
 ## 5. Render

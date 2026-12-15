@@ -279,3 +279,22 @@ func TestAPluginOfAGitMarketplaceLoadsFromItsCopyInTheCache(t *testing.T) {
 		t.Errorf("the fill ran claude plugin %q, want %q", got, fill)
 	}
 }
+
+func TestTheAgentGetsThePluginDirsOfItsHarnessSoThatASkillFindsAnotherPlugin(t *testing.T) {
+	env, ana := newEnv(t)
+	mkt := teamMarketplace(t, env)
+	env.Forge.Push("example/shop", "main", map[string]string{".claude/settings.json": pluginSettings(t, mkt,
+		map[string]bool{"hello@team-mkt": true, "solidtrace@solidtrace": true})}, "Enable the plugins")
+	dirs := filepath.Join(t.TempDir(), "dirs")
+	env.Runner.Agent(takeTask, shell(`printf %s "$`+wrapper.EnvPluginDirs+`" >`+dirs), reportStep("--outcome", "done",
+		"--summary", "Done"), reply, result, waitForEnd)
+	waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateDone)
+	b, err := os.ReadFile(dirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(mkt, "plugins", "hello") + ":" + filepath.Join(env.Runner.PluginMarketplace(), "cli", "plugin")
+	if string(b) != want {
+		t.Errorf("the agent got %s=%q, want the --plugin-dir folders %q", wrapper.EnvPluginDirs, b, want)
+	}
+}

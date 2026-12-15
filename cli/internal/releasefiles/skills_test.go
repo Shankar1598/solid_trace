@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -277,6 +278,53 @@ func cutText(s string, n int) string {
 	return s
 }
 
+// copySkills copies the plugin, so that a skill's path to the plugin's
+// bin folder resolves, and gives the copy's skills folder.
+func copySkills(t *testing.T) string {
+	t.Helper()
+	plugin := filepath.Join(t.TempDir(), "plugin")
+	if err := os.CopyFS(plugin, os.DirFS(pluginDir)); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(plugin, "skills")
+}
+
+// pstackLookup is how a skill finds pstack: the plugin's script, which reads
+// the wrapper's --plugin-dir list first. A factory Run's plugins are not in
+// the plugin cache, so a skill that only lists the cache does not find
+// pstack there.
+const pstackLookup = "`\"${CLAUDE_SKILL_DIR}/../../bin/solidtrace-pstack\"`"
+
+func TestEachSkillFindsPstackWithThePluginsLookup(t *testing.T) {
+	var using []string
+	err := filepath.WalkDir(filepath.Join(pluginDir, "skills"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".md") {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		text := string(data)
+		if strings.Contains(text, "plugins/cache") {
+			t.Errorf("%s looks for a plugin in the plugin cache: use %s", path, pstackLookup)
+		}
+		if strings.Contains(text, pstackLookup) {
+			rel, _ := filepath.Rel(filepath.Join(pluginDir, "skills"), path)
+			using = append(using, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"autobuild/SKILL.md", "explain-pr/SKILL.md", "open-pr/SKILL.md", "same-page/video.md",
+		"tutorial/SKILL.md", "understand/SKILL.md"}
+	if !slices.Equal(using, want) {
+		t.Errorf("the skills that use the lookup are %v, want %v", using, want)
+	}
+}
+
 func TestTheSkillFilesHaveTheirNamesAndNoBrokenLinkReferenceOrBlock(t *testing.T) {
 	problems, err := skillProblems(filepath.Join(pluginDir, "skills"))
 	if err != nil {
@@ -311,10 +359,7 @@ func TestTheSkillCheckNamesTheFileAndTheProblemOfEachBreak(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			root := filepath.Join(t.TempDir(), "skills")
-			if err := os.CopyFS(root, os.DirFS(filepath.Join(pluginDir, "skills"))); err != nil {
-				t.Fatal(err)
-			}
+			root := copySkills(t)
 			path := filepath.Join(root, filepath.FromSlash(c.file))
 			data, err := os.ReadFile(path)
 			if err != nil {
@@ -337,10 +382,7 @@ func TestTheSkillCheckNamesTheFileAndTheProblemOfEachBreak(t *testing.T) {
 }
 
 func TestTheSkillCheckDoesNotResolveALinkInACodeSpan(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "skills")
-	if err := os.CopyFS(root, os.DirFS(filepath.Join(pluginDir, "skills"))); err != nil {
-		t.Fatal(err)
-	}
+	root := copySkills(t)
 	path := filepath.Join(root, "open-pr", "SKILL.md")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -361,10 +403,7 @@ func TestTheSkillCheckDoesNotResolveALinkInACodeSpan(t *testing.T) {
 }
 
 func TestTheSkillCheckNamesASkillWhoseNameIsNotItsFolder(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "skills")
-	if err := os.CopyFS(root, os.DirFS(filepath.Join(pluginDir, "skills"))); err != nil {
-		t.Fatal(err)
-	}
+	root := copySkills(t)
 	if err := os.Rename(filepath.Join(root, "deep-review"), filepath.Join(root, "deeper-review")); err != nil {
 		t.Fatal(err)
 	}
@@ -377,5 +416,38 @@ func TestTheSkillCheckNamesASkillWhoseNameIsNotItsFolder(t *testing.T) {
 	want := filepath.Join(root, "deeper-review", "SKILL.md") + `: line 1: the frontmatter name is "deep-review", not the folder name "deeper-review"`
 	if !slices.Contains(problems, want) {
 		t.Fatalf("problems:\n%s\nwant %s", strings.Join(problems, "\n"), want)
+	}
+}
+
+func TestThePstackLookupTakesTheHarnessPluginDirsFirstThenTheNewestInTheCache(t *testing.T) {
+	dir := t.TempDir()
+	mkdir := func(parts ...string) string {
+		p := filepath.Join(append([]string{dir}, parts...)...)
+		if err := os.MkdirAll(filepath.Join(p, "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	run := mkdir("run", "cache", "cursor-plugins", "pstack", "0.15.51")
+	directory := mkdir("mkt", "plugins", "pstack")
+	other := mkdir("mkt", "plugins", "hello")
+	config := filepath.Join(dir, "config")
+	mkdir("config", "plugins", "cache", "m", "pstack", "0.9.0")
+	newest := mkdir("config", "plugins", "cache", "m", "pstack", "0.10.0")
+	for _, c := range []struct{ name, dirs, config, want string }{
+		{"a Run's pstack in the list", other + ":" + run + "/", config, run},
+		{"a directory marketplace's pstack in the list", other + ":" + directory, config, directory},
+		{"no pstack in the list: the newest in the cache", other, config, newest},
+		{"no list: the newest in the cache", "", config, newest},
+		{"no pstack", other, filepath.Join(dir, "none"), ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cmd := exec.Command("sh", filepath.Join(pluginDir, "bin", "solidtrace-pstack"))
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "SOLIDTRACE_PLUGIN_DIRS=" + c.dirs, "CLAUDE_CONFIG_DIR=" + c.config}
+			out, err := cmd.Output()
+			if err != nil || strings.TrimSpace(string(out)) != c.want {
+				t.Errorf("the lookup gives %q (%v), want %q", out, err, c.want)
+			}
+		})
 	}
 }

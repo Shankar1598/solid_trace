@@ -1,0 +1,21 @@
+#!/bin/sh
+# Prints the folder of the pstack plugin, or nothing when pstack is not
+# installed. The skills of this plugin run it to read pstack's skills.
+#
+# A factory Run loads its plugins with --plugin-dir, and Claude Code does
+# not copy them to its plugin cache. So the wrapper gives the agent the
+# --plugin-dir folders in SOLIDTRACE_PLUGIN_DIRS, separated by ':', and a
+# pstack folder there comes first: its name, or the name of its parent, is
+# pstack. Else this prints the newest pstack in the plugin cache.
+IFS=:
+for dir in $SOLIDTRACE_PLUGIN_DIRS; do
+  dir="${dir%/}"
+  if [ -d "$dir/skills" ] && { [ "${dir##*/}" = pstack ] || [ "$(basename "$(dirname "$dir")")" = pstack ]; }; then
+    printf '%s\n' "$dir"
+    exit 0
+  fi
+done
+unset IFS
+newest=$(ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/pstack/*/ 2>/dev/null | sort -V | tail -1)
+[ -n "$newest" ] && printf '%s\n' "${newest%/}"
+exit 0
