@@ -27,8 +27,6 @@ class RunView
     { form: attributes["execution.form"].presence, **VM_COMMANDS.transform_values { |name| attributes[name].presence } }.compact
   end
 
-  # The model and the effort that the person selected at the start; "" when
-  # there was no choice, and then the factory file applies.
   def self.choice(events)
     { "model" => latest(events, "run.model").to_s, "effort" => latest(events, "run.effort").to_s }
   end
