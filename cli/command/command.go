@@ -1,11 +1,13 @@
 package command
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/solidtrace/cli/credentials"
@@ -21,7 +23,10 @@ type Env struct {
 	Stdout    io.Writer
 	Stderr    io.Writer
 	ConfigDir string
-	HTTP      *http.Client
+	// Org is the slug of the sign-in that the command uses, from --org or
+	// SOLIDTRACE_ORG. "" is the default sign-in.
+	Org  string
+	HTTP *http.Client
 	// OpenBrowser opens a URL in the person's browser. Nil means that the
 	// machine has no browser, so `login` uses the device flow.
 	OpenBrowser        func(url string) error
@@ -78,6 +83,12 @@ type verb struct {
 }
 
 func Run(ctx context.Context, args []string, env Env) int {
+	args, org, ok := takeOrg(args)
+	if !ok {
+		fmt.Fprintln(env.Stderr, "solidtrace: give an Organization slug after --org")
+		return 2
+	}
+	env.Org = cmp.Or(org, env.Org)
 	if len(args) == 0 {
 		writeHomeView(ctx, env)
 		return 0
@@ -131,6 +142,49 @@ type verbStderr struct {
 	helpWritten bool
 }
 
+// wordsBeforeText gives, for each verb that ends with free text or a
+// command, the number of words that come before that text and are not
+// flags: the RUN_ID of message.
+var wordsBeforeText = map[string]int{"check": 0, "start": 0, "message": 1, "interrupt": 1, "hand-back": 1}
+
+// takeOrg takes --org SLUG out of args, up to a "--", and up to the free
+// text or the command of a verb in wordsBeforeText.
+func takeOrg(args []string) ([]string, string, bool) {
+	var rest []string
+	org, before := "", -1
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--" || before == 0 && !strings.HasPrefix(a, "-"):
+			return append(rest, args[i:]...), org, true
+		case a == "--org":
+			if i+1 == len(args) || args[i+1] == "" {
+				return nil, "", false
+			}
+			i++
+			org = args[i]
+		case strings.HasPrefix(a, "--org="):
+			if org = strings.TrimPrefix(a, "--org="); org == "" {
+				return nil, "", false
+			}
+		default:
+			if before > 0 && !strings.HasPrefix(a, "-") {
+				before--
+			}
+			if n, ok := wordsBeforeText[a]; ok && len(rest) == 0 {
+				before = n
+			}
+			rest = append(rest, a)
+		}
+	}
+	return rest, org, true
+}
+
+// isOrgFlag tells if a word is --org or --org=SLUG.
+func isOrgFlag(a string) bool {
+	return a == "--org" || strings.HasPrefix(a, "--org=")
+}
+
 func findVerb(name string) (verb, bool) {
 	i := slices.IndexFunc(verbs, func(v verb) bool { return v.name == name })
 	if i < 0 {
@@ -174,10 +228,12 @@ func writeIndex(w io.Writer) {
 	}
 	axi.Lines(w, "commands", synopses...)
 	axi.Help(w, "Run `solidtrace <command> --help` for the arguments of one command",
-		"Run `solidtrace` to see the state of this machine")
+		"Run `solidtrace` to see the state of this machine",
+		"Give `--org SLUG`, or set SOLIDTRACE_ORG, to use the sign-in of one Organization (see `solidtrace login --help`)")
 }
 
 func captureCommand(ctx context.Context, args []string, env Env) int {
+	env.Org = ""
 	if len(args) > 0 && args[0] == "status" {
 		return captureStatus(ctx, args[1:], env)
 	}
@@ -199,7 +255,7 @@ func printVersion(_ context.Context, args []string, env Env) int {
 }
 
 func (env Env) store() credentials.Store {
-	return credentials.Store{Dir: env.ConfigDir}
+	return credentials.Store{Dir: env.ConfigDir, Org: env.Org}
 }
 
 func (env Env) signinClient() *signin.Client {

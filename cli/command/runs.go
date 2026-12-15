@@ -1,6 +1,7 @@
 package command
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -125,6 +127,9 @@ func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duratio
 }
 
 func noAnswer(err error) bool {
+	if search, ok := errors.AsType[*searchError](err); ok {
+		return !slices.ContainsFunc(search.failures, func(f error) bool { return !noAnswer(f) })
+	}
 	if answer, ok := errors.AsType[*dispatcherapi.Error](err); ok {
 		return answer.Status/100 == 5
 	}
@@ -144,16 +149,17 @@ func stop(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace stop: give one RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(ctx, *dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace stop: %v\n", err)
+	client, setupErr := env.dispatcher(ctx, *dispatcherURL)
+	if env.setupStops(setupErr, *dispatcherURL, positional) {
+		fmt.Fprintf(env.Stderr, "solidtrace stop: %v\n", setupErr)
 		return 1
 	}
 	id, picked, code := runIDOf(ctx, env, client, positional, stopPick)
 	if !picked {
 		return code
 	}
-	run, err := client.Stop(ctx, id)
+	run, _, err := onRun(ctx, env, client, setupErr, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.Stop(ctx, id) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace stop: %v\n", err)
 		return 1
@@ -174,16 +180,17 @@ func switchAccount(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace switch-account: give one RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(ctx, *dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace switch-account: %v\n", err)
+	client, setupErr := env.dispatcher(ctx, *dispatcherURL)
+	if env.setupStops(setupErr, *dispatcherURL, positional) {
+		fmt.Fprintf(env.Stderr, "solidtrace switch-account: %v\n", setupErr)
 		return 1
 	}
 	id, picked, code := runIDOf(ctx, env, client, positional, switchAccountPick)
 	if !picked {
 		return code
 	}
-	switched, err := client.SwitchAccount(ctx, id)
+	switched, _, err := onRun(ctx, env, client, setupErr, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.AccountSwitched, error) { return c.SwitchAccount(ctx, id) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace switch-account: %v\n", err)
 		return 1
@@ -206,16 +213,17 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace take-over: give one RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(ctx, *dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace take-over: %v\n", err)
+	client, setupErr := env.dispatcher(ctx, *dispatcherURL)
+	if env.setupStops(setupErr, *dispatcherURL, positional) {
+		fmt.Fprintf(env.Stderr, "solidtrace take-over: %v\n", setupErr)
 		return 1
 	}
 	id, picked, code := runIDOf(ctx, env, client, positional, takeOverPick)
 	if !picked {
 		return code
 	}
-	run, err := client.TakeOver(ctx, id)
+	run, client, err := onRun(ctx, env, client, setupErr, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.TakeOver(ctx, id) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace take-over: %v\n", err)
 		return 1
@@ -244,9 +252,9 @@ func handBack(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	client, err := env.dispatcher(ctx, *dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", err)
+	client, setupErr := env.dispatcher(ctx, *dispatcherURL)
+	if env.setupStops(setupErr, *dispatcherURL, positional) {
+		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", setupErr)
 		return 1
 	}
 	id, picked, code := runIDOf(ctx, env, client, positional, handBackPick)
@@ -257,7 +265,8 @@ func handBack(ctx context.Context, args []string, env Env) int {
 	if len(positional) > 1 {
 		text = strings.TrimSpace(strings.Join(positional[1:], " "))
 	}
-	run, err := client.HandBack(ctx, id, text)
+	run, _, err := onRun(ctx, env, client, setupErr, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.HandBack(ctx, id, text) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", err)
 		return 1
@@ -298,12 +307,15 @@ func message(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace message: give a RUN_ID and the message")
 		return 2
 	}
-	client, err := env.dispatcher(ctx, *dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace message: %v\n", err)
+	client, setupErr := env.dispatcher(ctx, *dispatcherURL)
+	if env.setupStops(setupErr, *dispatcherURL, positional) {
+		fmt.Fprintf(env.Stderr, "solidtrace message: %v\n", setupErr)
 		return 1
 	}
-	accepted, err := client.Message(ctx, positional[0], text)
+	accepted, _, err := onRun(ctx, env, client, setupErr, *dispatcherURL, positional[0],
+		func(c *dispatcherapi.Client) (dispatcherapi.MessageAccepted, error) {
+			return c.Message(ctx, positional[0], text)
+		})
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace message: %v\n", err)
 		return 1
@@ -323,9 +335,9 @@ func interrupt(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	client, err := env.dispatcher(ctx, *dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace interrupt: %v\n", err)
+	client, setupErr := env.dispatcher(ctx, *dispatcherURL)
+	if env.setupStops(setupErr, *dispatcherURL, positional) {
+		fmt.Fprintf(env.Stderr, "solidtrace interrupt: %v\n", setupErr)
 		return 1
 	}
 	id, picked, code := runIDOf(ctx, env, client, positional, interruptPick)
@@ -336,7 +348,10 @@ func interrupt(ctx context.Context, args []string, env Env) int {
 	if len(positional) > 1 {
 		text = strings.TrimSpace(strings.Join(positional[1:], " "))
 	}
-	accepted, err := client.Interrupt(ctx, id, text)
+	accepted, _, err := onRun(ctx, env, client, setupErr, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.InterruptAccepted, error) {
+			return c.Interrupt(ctx, id, text)
+		})
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace interrupt: %v\n", err)
 		return 1
@@ -376,9 +391,9 @@ func wait(ctx context.Context, args []string, env Env) int {
 			unique = append(unique, id)
 		}
 	}
-	client, err := env.dispatcher(ctx, *dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace wait: %v\n", err)
+	client, setupErr := env.dispatcher(ctx, *dispatcherURL)
+	if env.setupStops(setupErr, *dispatcherURL, ids) {
+		fmt.Fprintf(env.Stderr, "solidtrace wait: %v\n", setupErr)
 		return 1
 	}
 	stop := func(err error) int {
@@ -389,14 +404,21 @@ func wait(ctx context.Context, args []string, env Env) int {
 		}
 		return 1
 	}
+	clients := map[string]*dispatcherapi.Client{}
 	for {
 		read, readErr := readThroughNoAnswer(ctx, env, waitPoll, nil, func() ([]dispatcherapi.Run, error) {
 			got := make([]dispatcherapi.Run, 0, len(unique))
 			for _, id := range unique {
-				run, err := client.Get(ctx, id)
+				c, cErr := client, setupErr
+				if found := clients[id]; found != nil {
+					c, cErr = found, nil
+				}
+				run, found, err := onRun(ctx, env, c, cErr, *dispatcherURL, id,
+					func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.Get(ctx, id) })
 				if err != nil {
 					return nil, err
 				}
+				clients[id] = found
 				got = append(got, run)
 			}
 			return got, nil
@@ -479,13 +501,14 @@ func runs(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace runs: give list, or get RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(ctx, *dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace runs %s: %v\n", verb, err)
+	client, setupErr := env.dispatcher(ctx, *dispatcherURL)
+	if env.setupStops(setupErr, *dispatcherURL, positional) {
+		fmt.Fprintf(env.Stderr, "solidtrace runs %s: %v\n", verb, setupErr)
 		return 1
 	}
 	if verb == "get" {
-		run, err := client.Get(ctx, positional[0])
+		run, _, err := onRun(ctx, env, client, setupErr, *dispatcherURL, positional[0],
+			func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.Get(ctx, positional[0]) })
 		if err != nil {
 			fmt.Fprintf(env.Stderr, "solidtrace runs get: %v\n", err)
 			return 1
@@ -618,9 +641,17 @@ func firstLine(s string, n int) string {
 	return line
 }
 
+// parseInterspersed parses the flags that come before, between and after
+// the positional words. Once a positional word is read, an --org word is
+// one more positional word: takeOrg left it in the text of the verb.
 func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, bool) {
 	var positional []string
 	for {
+		if len(positional) > 0 && len(args) > 0 && isOrgFlag(args[0]) {
+			positional = append(positional, args[0])
+			args = args[1:]
+			continue
+		}
 		if err := flags.Parse(args); err != nil {
 			return nil, false
 		}
@@ -681,8 +712,126 @@ func (env Env) dispatcher(ctx context.Context, given string) (*dispatcherapi.Cli
 		Version: env.Version}, nil
 }
 
+// onRun does do on the Run id with client, the Dispatcher client of the
+// default sign-in, or else setupErr is why the CLI could not make client.
+// With no --org and no --dispatcher, onRun then looks for the Run in each
+// other signed-in Organization, in slug order. It reads the Run (a GET)
+// from each other Dispatcher, and does do only on the first that has it, so
+// that a message goes to no other Organization. It goes on past an
+// Organization that it cannot ask, and gives the client of the Dispatcher
+// that has the Run.
+func onRun[T any](ctx context.Context, env Env, client *dispatcherapi.Client, setupErr error, given, id string,
+	do func(*dispatcherapi.Client) (T, error)) (T, *dispatcherapi.Client, error) {
+	var v T
+	err := setupErr
+	if err == nil {
+		if v, err = do(client); !noRun(err) {
+			return v, client, err
+		}
+	}
+	if !env.searches(given) {
+		return v, client, err
+	}
+	file, readErr := env.store().Read()
+	if readErr != nil {
+		return v, nil, readErr
+	}
+	first := defaultName(env, file)
+	var asked []string
+	var failed []error
+	if setupErr == nil {
+		asked = append(asked, first)
+	} else {
+		failed = append(failed, fmt.Errorf("It could not ask %s: %w", first, setupErr))
+	}
+	for _, slug := range file.Others() {
+		if slug == first {
+			continue
+		}
+		other := env
+		other.Org = slug
+		c, err := other.dispatcher(ctx, "")
+		if err == nil {
+			if _, err = c.Get(ctx, id); err == nil {
+				if v, err = do(c); err != nil {
+					err = fmt.Errorf("the Organization %s has Run %s: %w", slug, id, err)
+				}
+				return v, c, err
+			}
+			if noRun(err) {
+				asked = append(asked, slug)
+				continue
+			}
+		}
+		failed = append(failed, fmt.Errorf("It could not ask %s: %w", slug, err))
+	}
+	if len(failed) == 0 {
+		return v, nil, fmt.Errorf("Run %s is not in an Organization that this machine is signed in to. The CLI asked "+
+			"these Organizations: %s. Run 'solidtrace login <Console URL>' to sign in to one more Organization",
+			id, strings.Join(asked, ", "))
+	}
+	text := []string{"the CLI did not find Run " + id}
+	if len(asked) > 0 {
+		text = append(text, "It asked these Organizations: "+strings.Join(asked, ", "))
+	}
+	for _, f := range failed {
+		text = append(text, f.Error())
+	}
+	text = append(text, "Give --org SLUG to ask the Dispatcher of one Organization only, or "+
+		"run 'solidtrace login <Console URL>' to sign in to one more Organization")
+	return v, nil, &searchError{text: strings.Join(text, ". "), failures: failed}
+}
+
+// searchError is the error of onRun when it did not find the Run and could
+// not ask one or more Organizations. wait reads it again when each failure
+// is one of no answer.
+type searchError struct {
+	text     string
+	failures []error
+}
+
+func (e *searchError) Error() string { return e.text }
+
+// searches tells if a verb on one Run looks for the Run in each signed-in
+// Organization: it does with no --org and no --dispatcher.
+func (env Env) searches(given string) bool {
+	return given == "" && env.Org == ""
+}
+
+// setupStops tells if err, the failure to make the default sign-in's
+// Dispatcher client, stops a verb on the Run of positional. It does not
+// when onRun can look for the Run in another signed-in Organization.
+func (env Env) setupStops(err error, given string, positional []string) bool {
+	if err == nil {
+		return false
+	}
+	if len(positional) == 0 || !env.searches(given) {
+		return true
+	}
+	file, readErr := env.store().Read()
+	return readErr != nil || len(file.Others()) == 0
+}
+
+// defaultName names the sign-in of the default Dispatcher client: the
+// Organization of the sign-in, or of the dev environment's token.
+func defaultName(env Env, file credentials.File) string {
+	if c, err := env.Source().Credentials(); err == nil && c.Fixed {
+		return cmp.Or(c.Organization.Slug, "this environment's token")
+	}
+	return cmp.Or(file.Default, "the default sign-in, which has no Organization")
+}
+
+// noRun tells if err is a Dispatcher's answer that its Organization has no
+// such Run.
+func noRun(err error) bool {
+	answer, ok := errors.AsType[*dispatcherapi.Error](err)
+	return ok && answer.Status == http.StatusNotFound && strings.HasPrefix(answer.Message, "no Run ")
+}
+
 // lastDispatcherURL names the Dispatcher URL that the capture kept, so that
 // the person can give it with --dispatcher while EventStore does not answer.
+// For a sign-in other than the default, it also gives --org, so that the
+// token of the default sign-in does not go to that Dispatcher.
 func lastDispatcherURL(env Env, creds credentials.Credentials) string {
 	if creds.Organization == nil {
 		return ""
@@ -691,8 +840,12 @@ func lastDispatcherURL(env Env, creds credentials.Credentials) string {
 	if !ok || list.DispatcherURL == "" {
 		return ""
 	}
-	return ". The last Dispatcher URL of the Organization was " + list.DispatcherURL + ": give --dispatcher " +
-		list.DispatcherURL + " to use it for one command"
+	flags := "--dispatcher " + list.DispatcherURL
+	if env.Org != "" {
+		flags = "--org " + env.Org + " " + flags
+	}
+	return ". The last Dispatcher URL of the Organization was " + list.DispatcherURL + ": give " + flags +
+		" to use it for one command"
 }
 
 func httpURL(raw string) bool {

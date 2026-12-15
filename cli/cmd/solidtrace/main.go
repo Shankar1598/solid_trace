@@ -33,6 +33,7 @@ func main() {
 		Stdout:          os.Stdout,
 		Stderr:          os.Stderr,
 		ConfigDir:       dir,
+		Org:             os.Getenv("SOLIDTRACE_ORG"),
 		HTTP:            &http.Client{Timeout: 30 * time.Second},
 		OpenBrowser:     browser(),
 		Now:             time.Now,

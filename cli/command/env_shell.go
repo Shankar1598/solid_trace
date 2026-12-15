@@ -405,16 +405,17 @@ func readEnvironment(ctx context.Context, env Env, verb, dispatcherURL string,
 		fmt.Fprintf(env.Stderr, "solidtrace %s: give one RUN_ID\n", verb)
 		return nil, dispatcherapi.Run{}, 2
 	}
-	client, err := env.dispatcher(ctx, dispatcherURL)
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
+	client, setupErr := env.dispatcher(ctx, dispatcherURL)
+	if env.setupStops(setupErr, dispatcherURL, positional) {
+		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, setupErr)
 		return nil, dispatcherapi.Run{}, 1
 	}
 	id, picked, code := runIDOf(ctx, env, client, positional, environmentPick(verb))
 	if !picked {
 		return nil, dispatcherapi.Run{}, code
 	}
-	run, err := client.Get(ctx, id)
+	run, client, err := onRun(ctx, env, client, setupErr, dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.Get(ctx, id) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
 		return nil, dispatcherapi.Run{}, 1

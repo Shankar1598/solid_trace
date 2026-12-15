@@ -29,8 +29,14 @@ func (s *Source) Credentials() (credentials.Credentials, error) {
 	if err == nil && c.SignedIn() {
 		return c, nil
 	}
-	if s.TokenFile != "" && (err == nil || errors.Is(err, credentials.ErrNotSignedIn)) {
+	switch {
+	case s.TokenFile == "":
+	case s.Store.Org == "" && (err == nil || errors.Is(err, credentials.ErrNotSignedIn)):
 		return readTokenFile(s.TokenFile)
+	case s.Store.Org != "":
+		if t, tokenErr := readTokenFile(s.TokenFile); tokenErr == nil && t.Organization.Slug == s.Store.Org {
+			return t, nil
+		}
 	}
 	if err != nil {
 		return c, err

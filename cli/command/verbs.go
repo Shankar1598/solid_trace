@@ -14,14 +14,43 @@ func init() {
 	verbs = []verb{
 		{
 			name:     "login",
-			synopsis: "login [--device] [Console URL]  Sign in to SolidTrace",
+			synopsis: "login [--device] [--default] [Console URL]  Sign in to SolidTrace",
 			run:      login,
-			help: `solidtrace login [--device] [--ingest-url URL] [Console URL]
+			help: `solidtrace login [--device] [--default] [--ingest-url URL] [Console URL]
     Sign in through SolidTrace in your browser, or with a code (--device)
     on a machine with no browser. The CLI gets the Ingest URL from
     Console. --ingest-url sets a different Ingest URL. An older Console
     does not give the Ingest URL, so the first sign-in to it needs
     --ingest-url.
+    The CLI keeps one sign-in for each Organization. A sign-in to a new
+    Organization adds one, and a sign-in to a known Organization
+    replaces it. The first sign-in is the default; --default makes this
+    one the default. Capture uploads with the default sign-in only.
+    Other commands use the default sign-in, or the sign-in of
+    --org SLUG (or SOLIDTRACE_ORG). A command with a RUN_ID and no
+    --org asks the default Organization's Dispatcher first. The command
+    asks the other sign-ins, in slug order, when the default
+    Organization says that it has no such Run, or when the CLI cannot
+    ask the default Organization. For example, the default Organization
+    has no Dispatcher URL, or its sign-in ended. The command goes on
+    past an Organization that it cannot ask. It reads the Run from each
+    other Dispatcher, and sends the action or the message only to the
+    Organization that has the Run. When the default Organization's
+    Dispatcher fails (for example, with a 5xx answer), the command
+    stops: give --org SLUG to ask another Organization.
+    In check, start, message, interrupt and hand-back, give --org
+    before the command, the prompt or the message. An --org in them
+    stays in their text.
+`,
+		},
+		{
+			name:     "logout",
+			synopsis: "logout  Remove a sign-in from this machine",
+			run:      logout,
+			help: `solidtrace logout [--org SLUG]
+    Remove the default sign-in, or the sign-in of --org SLUG, from this
+    machine. When it was the default, the first other signed-in sign-in
+    in slug order becomes the default.
 `,
 		},
 		{

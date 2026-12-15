@@ -122,6 +122,20 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
 
    The approval page (or the device page) tells you which repositories upload, to which Organization, and that each member of it can read them. Approve only if you agree. The CLI prints the same text after the sign-in.
 
+   **Many Organizations.** The CLI keeps one sign-in for each Organization, in one `credentials.json` in the solidtrace config directory. Run `solidtrace login` one time for each Organization, and select the Organization on the approval page. A sign-in to a new Organization adds a sign-in. A sign-in to a known Organization replaces only that one. The first sign-in is the default; `solidtrace login --default` makes the new one the default. A file of one sign-in from an older CLI stays valid: the next sign-in adds to it. When that sign-in has no Organization, the next sign-in replaces it and becomes the default. When `credentials.json` is not valid (it is not JSON, or other users can read or write it), `solidtrace login` replaces it, and names the sign-ins that the replacement removes. When other users could read the file, it also tells you to sign out of those sign-ins in Console, Settings. The CLI reads at most 1 MiB of the file. When the CLI cannot read the file for another cause, `login` stops with that error and does not change the file.
+
+   - Capture (the plugin's hooks, the uploads and `capture status`) uses the default sign-in only.
+   - Each other command uses the default sign-in, or the sign-in of `--org SLUG` (before or after the command name). With no `--org`, it uses the sign-in of `SOLIDTRACE_ORG`, when it is set.
+   - `check`, `start`, `message`, `interrupt` and `hand-back` end with a command, a prompt or a message. Give `--org` before that text: an `--org` in the text stays in the text. Thus `solidtrace check gh repo list --org acme` runs the whole `gh` command, and `solidtrace message RUN_ID --org globex Open the PR` uses the globex sign-in.
+   - In a dev environment, the CLI uses the environment's token when the machine has no sign-in. With `--org SLUG`, it uses that token only when the token is for the Organization SLUG.
+   - A command with a RUN_ID (`attach`, `stop`, `message`, `hand-back`, `runs get`, `wait` and the others) and no `--org` asks the default Organization's Dispatcher first. The command asks the other sign-ins only in two cases: the default Organization says that it has no such Run, or the CLI cannot ask the default Organization. It asks them in slug order, and uses the first one that has the Run.
+   - The CLI cannot ask the default Organization when, for example, it has no Dispatcher URL, or its sign-in ended. With one sign-in, the command stops with that failure.
+   - When the default Organization's Dispatcher fails (for example, it is down and answers 5xx), the command stops with that failure. It does not ask the other sign-ins. Give `--org SLUG` to ask another Organization.
+   - The command reads the Run (a GET request) from the Dispatcher of each other Organization. It sends the action or the message only to the first Organization that has the Run. Thus the text of `message`, `interrupt` and `hand-back` goes to no other Organization.
+   - When the CLI cannot ask another Organization, the command goes on to the next one. For example, the Organization has no Dispatcher URL, its sign-in ended, or its Dispatcher does not answer.
+   - When no Organization has the Run, the error names each Organization that the CLI asked, and the failure of each one that it could not ask. `wait` tries again when each of these failures is a Dispatcher that does not answer (a 5xx answer, a timeout or a connection error).
+   - `solidtrace logout` removes the default sign-in from this machine, and `solidtrace logout --org SLUG` removes the sign-in of one Organization. When the default goes, the first other signed-in sign-in in slug order becomes the default. With no other signed-in sign-in, the first other sign-in becomes the default.
+
 4. Check:
 
    ```bash
@@ -137,7 +151,9 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
 ```text
 bin: ~/.local/bin/solidtrace
 description: SolidTrace agent CLI. Captures Agent sessions and steers factory Runs.
-signed_in: "https://console.example.com (acme)"
+signed_in[2]{organization,console,default,state}:
+  acme,"https://console.example.com",yes,signed in
+  globex,"https://console.example.com",no,signed out
 repository: "github.com/acme/shop, captured, task list on"
 uploads: "41 uploaded, 0 failed, 120 not captured"
 tasks[2]{id,state,title}:
@@ -150,10 +166,10 @@ help[3]:
   Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one
 ```
 
-- **The lines** are the sign-in (`no` with no sign-in), the git repository of the folder (captured or not, from the captured repositories list kept on this machine), the counts of `capture status`, the open Agent tasks of the Agent session (in Claude Code's Bash tool), and the Organization's Dispatcher URL, from the same list, when the Organization has one.
+- **The lines** are the sign-ins, with the default first (`no` with no sign-in), and the git repository of the folder. The table has each kept sign-in, also one whose sign-in ended (`signed out`: run `solidtrace login` again). The repository line tells if it is captured, from the captured repositories list kept on this machine. Then come the counts of `capture status` and the open Agent tasks of the Agent session (in Claude Code's Bash tool). The last line is the Organization's Dispatcher URL, from the same list, when the Organization has one.
 - **The Agent tasks**: the table lists only the open ones (`queued` and `in_progress`), at most 20. `tasks_not_listed` gives the number of the other open ones, and `tasks_closed` the number of the done and dropped ones. `solidtrace task list` lists all.
 - **The `help[]` lines** follow the state: how to sign in, where an Admin adds a repository that is not captured, how to add an Agent task, and `solidtrace runs list` when the list has a Dispatcher URL.
-- **In each Agent session**: at the start of an Agent session in a captured repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent the home view of that repository as context, with no `uploads` line. It gives nothing outside a captured repository, with no sign-in, or in a Run. Where the task list is on, the instruction of [Tell the agents to keep the list](#tell-the-agents-to-keep-the-list) comes first, then the home view.
+- **In each Agent session**: at the start of an Agent session in a captured repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent the home view of that repository as context, with no `uploads` line. Its `signed_in` table has only the default sign-in, because the capture uploads this context to the default Organization. It gives nothing outside a captured repository, with no sign-in, or in a Run. Where the task list is on, the instruction of [Tell the agents to keep the list](#tell-the-agents-to-keep-the-list) comes first, then the home view.
 - **Help**: `solidtrace --help` gives one line for each command. `solidtrace <command> --help` (or `-h`, or `solidtrace help <command>`) gives the help of that command, and `solidtrace help --version` the help of `version`. An unknown command exits 2. A call that a command cannot run exits 2 too: its error goes on stderr, then the help of the command or the line ``Run `solidtrace <command> --help` ``.
 
 ### What uploads, and when

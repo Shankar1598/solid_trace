@@ -25,7 +25,9 @@ func TestTheListOfAnotherSignInIsNotUsed(t *testing.T) {
 
 	w.clock.Add(time.Minute)
 	w.oauth.Pick = "beta"
-	w.signIn()
+	if code := w.login("--default"); code != 0 {
+		t.Fatalf("login --default: exit %d\nstderr: %s", code, w.stderr)
+	}
 	s.add("", "{\"n\":2}\n")
 	before := len(w.agent.AllRequests())
 	s.stop()

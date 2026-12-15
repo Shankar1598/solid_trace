@@ -25,6 +25,7 @@ const openTaskLimit = 20
 type home struct {
 	bin        string
 	signedIn   *signedIn
+	signIns    []signInRow
 	repository *repository
 	uploads    *uploadCounts
 	session    string
@@ -34,6 +35,12 @@ type home struct {
 
 type signedIn struct {
 	instance, organization string
+}
+
+// signInRow is one kept sign-in, or the dev environment's token.
+type signInRow struct {
+	organization, console string
+	isDefault, signedIn   bool
 }
 
 type repository struct {
@@ -50,16 +57,38 @@ func readHome(ctx context.Context, env Env, dir string) home {
 	h := home{bin: homeBin()}
 	var list capture.CachedList
 	listKept := false
-	if creds, err := env.Source().Credentials(); err == nil && creds.Organization != nil {
-		h.signedIn = &signedIn{instance: creds.InstanceURL, organization: creds.Organization.Slug}
-		list, listKept = capture.ReadCachedList(env.ConfigDir,
-			signinName(creds.InstanceURL, creds.IngestURL, creds.Organization.Slug))
+	file, _ := env.store().Read()
+	if creds, err := env.Source().Credentials(); err == nil {
+		row := signInRow{console: creds.InstanceURL, isDefault: true, signedIn: true}
+		if creds.Organization != nil {
+			row.organization = creds.Organization.Slug
+			h.signedIn = &signedIn{instance: creds.InstanceURL, organization: creds.Organization.Slug}
+			list, listKept = capture.ReadCachedList(env.ConfigDir,
+				signinName(creds.InstanceURL, creds.IngestURL, creds.Organization.Slug))
+		}
+		h.signIns = append(h.signIns, row)
+	} else if c, ok := file.SignIns[file.Default]; ok {
+		h.signIns = append(h.signIns, signInRow{organization: file.Default, console: c.InstanceURL, isDefault: true,
+			signedIn: c.SignedIn()})
+	}
+	for _, slug := range file.Slugs() {
+		if len(h.signIns) == 0 || slug != h.signIns[0].organization {
+			c := file.SignIns[slug]
+			h.signIns = append(h.signIns, signInRow{organization: slug, console: c.InstanceURL, signedIn: c.SignedIn()})
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitWait)
 	defer cancel()
 	h.repository = readRepository(ctx, dir, list, listKept)
 	h.dispatcher = list.DispatcherURL
 	return h
+}
+
+// keepDefaultSignIn removes each sign-in but the default. The capture
+// uploads the SessionStart context to the default Organization, so the
+// context names no other sign-in.
+func (h *home) keepDefaultSignIn() {
+	h.signIns = slices.DeleteFunc(h.signIns, func(s signInRow) bool { return !s.isDefault })
 }
 
 func (h *home) readTasks(env Env, sessionID string) {
@@ -123,11 +152,23 @@ func (h home) write(w io.Writer) {
 	axi.Field(w, "bin", h.bin)
 	axi.Field(w, "description", homeDescription)
 	var help []string
-	if h.signedIn == nil {
+	if len(h.signIns) == 0 {
 		axi.Field(w, "signed_in", "no")
-		help = append(help, "Run the `solidtrace login` command that Console gives in Settings → Agent sessions → Capture setup")
 	} else {
-		axi.Field(w, "signed_in", fmt.Sprintf("%s (%s)", h.signedIn.instance, h.signedIn.organization))
+		rows := make([][]string, len(h.signIns))
+		for i, s := range h.signIns {
+			rows[i] = []string{s.organization, s.console, "no", "signed out"}
+			if s.isDefault {
+				rows[i][2] = "yes"
+			}
+			if s.signedIn {
+				rows[i][3] = "signed in"
+			}
+		}
+		axi.Table(w, "signed_in", []string{"organization", "console", "default", "state"}, rows)
+	}
+	if h.signedIn == nil {
+		help = append(help, "Run the `solidtrace login` command that Console gives in Settings → Agent sessions → Capture setup")
 	}
 
 	r := h.repository
@@ -203,6 +244,7 @@ func writeOpenTasks(w io.Writer, tasks []agenttask.Task) (notListed bool) {
 }
 
 func writeHomeView(ctx context.Context, env Env) {
+	env.Org = ""
 	dir := env.Dir
 	if dir == "" {
 		dir, _ = os.Getwd()

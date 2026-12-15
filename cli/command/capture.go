@@ -80,6 +80,7 @@ func sessionStartContext(ctx context.Context, env Env, in capture.Input) {
 		return
 	}
 	h.readTasks(env, in.SessionID)
+	h.keepDefaultSignIn()
 	var text strings.Builder
 	if h.repository.taskList {
 		text.WriteString(agenttask.Instruction + "\n")

@@ -86,7 +86,7 @@ func TestSessionStartGivesTheHomeViewAndTheInstructionWhereTheTaskListIsOn(t *te
 			for _, source := range []string{"startup", "resume", "clear", "compact"} {
 				out, detached := s.hookOutput("SessionStart", source, false)
 				got := hookContext(t, out)
-				mustHave(t, got, "\nsigned_in: \""+w.oauth.URL()+" (acme)\"\n",
+				mustHave(t, got, "\nsigned_in[1]{organization,console,default,state}:\n  acme,\""+w.oauth.URL()+"\",yes,signed in\n",
 					"\nrepository: \"bitbucket.org/acme/shop, captured, task list on\"\n",
 					"\ntasks[0]:\n", "Run `solidtrace task add <title>` to add an Agent task\n")
 				if !strings.HasPrefix(got, agenttask.Instruction+"\nbin: ") {

@@ -85,9 +85,9 @@ func settingsWorld(t *testing.T) (*world, *console) {
 	c := &console{answers: map[string]string{}, failed: map[string]bool{}}
 	c.server = httptest.NewServer(http.HandlerFunc(c.handle))
 	t.Cleanup(c.server.Close)
-	stored := w.stored()
-	stored["instance_url"] = c.server.URL
-	data, err := json.Marshal(stored)
+	file := w.storedFile()
+	file["sign_ins"].(map[string]any)[file["default"].(string)].(map[string]any)["instance_url"] = c.server.URL
+	data, err := json.Marshal(file)
 	if err != nil {
 		t.Fatal(err)
 	}
