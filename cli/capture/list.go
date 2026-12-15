@@ -39,7 +39,7 @@ func (c *Capturer) list(ctx context.Context) ([]string, error) {
 	}
 	data, err := json.Marshal(CachedList{Signin: c.Signin, FetchedAt: now, Organization: answer.Organization.Slug,
 		Repositories: answer.Repositories, TaskListRepositories: answer.TaskListRepositories,
-		DispatcherURL: answer.Organization.DispatcherURL})
+		DispatcherURL: deref(answer.Organization.DispatcherURL)})
 	if err == nil {
 		if err := writeFile(path, data); err != nil {
 			c.Log("keep the captured repositories list: %v", err)
@@ -75,4 +75,11 @@ func writeFile(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

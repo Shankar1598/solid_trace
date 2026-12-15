@@ -628,11 +628,13 @@ func dispatcherFlag(flags *flag.FlagSet) *string {
 	return flags.String("dispatcher", "", "the Dispatcher's URL for this command only, in place of the Organization's Dispatcher URL")
 }
 
+// legacyDispatcherFile is where an older CLI kept the last --dispatcher URL.
+const legacyDispatcherFile = "dispatcher.json"
+
 // dispatcher gives the client of the Dispatcher at given (--dispatcher), or
 // else at the Organization's Dispatcher URL, which EventStore gives.
 func (env Env) dispatcher(ctx context.Context, given string) (*dispatcherapi.Client, error) {
-	// An older CLI kept the last --dispatcher URL in this file.
-	_ = os.Remove(filepath.Join(env.ConfigDir, "dispatcher.json"))
+	_ = os.Remove(filepath.Join(env.ConfigDir, legacyDispatcherFile))
 	if given != "" && !httpURL(given) {
 		return nil, fmt.Errorf("--dispatcher must be an http:// or https:// URL, not %q", given)
 	}
@@ -648,14 +650,18 @@ func (env Env) dispatcher(ctx context.Context, given string) (*dispatcherapi.Cli
 		if err != nil {
 			return nil, fmt.Errorf("get the Organization's Dispatcher URL: %w", err)
 		}
-		dispatcherURL = list.Organization.DispatcherURL
-		switch {
-		case dispatcherURL == "":
-			return nil, fmt.Errorf("the Organization %s has no Dispatcher URL. An admin sets it in Console, in "+
-				"Settings → Instance. Or give --dispatcher URL for one command", list.Organization.Slug)
-		case !httpURL(dispatcherURL):
+		switch org := list.Organization; {
+		case org.DispatcherURL == nil:
+			return nil, errors.New("the SolidTrace server is older than this CLI and does not give the " +
+				"Organization's Dispatcher URL. Give --dispatcher URL on each command until the server is upgraded")
+		case *org.DispatcherURL == "":
+			return nil, fmt.Errorf("the Organization %s has no Dispatcher URL. An Instance admin sets it in Console, "+
+				"in Settings → Instance. Until then, give --dispatcher URL on each command", org.Slug)
+		case !httpURL(*org.DispatcherURL):
 			return nil, fmt.Errorf("the Organization's Dispatcher URL %q is not an http:// or https:// URL. "+
-				"An admin changes it in Console, in Settings → Instance", dispatcherURL)
+				"An Instance admin changes it in Console, in Settings → Instance", *org.DispatcherURL)
+		default:
+			dispatcherURL = *org.DispatcherURL
 		}
 	}
 	return &dispatcherapi.Client{URL: strings.TrimRight(dispatcherURL, "/"), HTTP: env.HTTP, Tokens: source,

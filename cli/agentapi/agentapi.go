@@ -50,12 +50,12 @@ type Client struct {
 }
 
 // Organization is the Organization that the token acts in. DispatcherURL
-// is the URL of its Dispatcher ("" when it has none, or from an older
-// server).
+// is the URL of its Dispatcher: "" when it has none, and nil from a server
+// that is older than the field.
 type Organization struct {
-	Name          string `json:"name"`
-	Slug          string `json:"slug"`
-	DispatcherURL string `json:"dispatcher_url"`
+	Name          string  `json:"name"`
+	Slug          string  `json:"slug"`
+	DispatcherURL *string `json:"dispatcher_url"`
 }
 
 // CapturedRepositories is the Agent Project's list of the token's

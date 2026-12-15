@@ -126,7 +126,7 @@ solidtrace capture status [--all]
     runs, and prints the machine and the attach command. When you exit
     the Agent session, the Run ends as a take-over does. Each
     Dispatcher verb uses the Dispatcher URL of the Organization of the
-    sign-in, which an admin sets in Console, in Settings → Instance.
+    sign-in, which an Instance admin sets in Console, in Settings → Instance.
     --dispatcher URL uses another Dispatcher for one command only.
 `,
 		},

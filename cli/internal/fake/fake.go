@@ -25,8 +25,11 @@ type Organization struct {
 	Name          string
 	Slug          string
 	DispatcherURL string
-	Repositories  []string
-	TaskLists     []string
+	// OlderServer leaves dispatcher_url out of the answer, as a server
+	// from before the field does.
+	OlderServer  bool
+	Repositories []string
+	TaskLists    []string
 }
 
 type AuthorizeRequest struct {
@@ -568,8 +571,12 @@ func (f *AgentAPI) capturedRepositories(w http.ResponseWriter, r *http.Request) 
 	if taskLists == nil {
 		taskLists = []string{}
 	}
+	organization := map[string]any{"name": org.Name, "slug": org.Slug, "dispatcher_url": org.DispatcherURL}
+	if org.OlderServer {
+		delete(organization, "dispatcher_url")
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"organization":           map[string]any{"name": org.Name, "slug": org.Slug, "dispatcher_url": org.DispatcherURL},
+		"organization":           organization,
 		"captured_repositories":  repositories,
 		"task_list_repositories": taskLists,
 	})

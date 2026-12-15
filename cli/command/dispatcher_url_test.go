@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/internal/fake"
 )
 
 type namedDispatcher struct {
@@ -74,8 +75,8 @@ func TestTheDispatcherFlagIsForOneCommandOnly(t *testing.T) {
 
 func TestAnOrganizationWithNoUsableDispatcherURLGivesAnError(t *testing.T) {
 	for _, tc := range []struct{ url, want string }{
-		{"", "the Organization acme has no Dispatcher URL. An admin sets it in Console, in Settings → Instance. " +
-			"Or give --dispatcher URL for one command"},
+		{"", "the Organization acme has no Dispatcher URL. An Instance admin sets it in Console, in Settings → " +
+			"Instance. Until then, give --dispatcher URL on each command"},
 		{"dispatcher.example.com:7600", `the Organization's Dispatcher URL "dispatcher.example.com:7600" is not an ` +
 			"http:// or https:// URL"},
 	} {
@@ -98,7 +99,7 @@ func TestAnOldKeptDispatcherURLIsRemovedAndNotRead(t *testing.T) {
 	org.DispatcherURL = organization.URL
 	w := newWorld(t, org)
 	w.signIn()
-	kept := filepath.Join(w.dir, "dispatcher.json")
+	kept := filepath.Join(w.dir, "dispatcher.json") // where an older CLI kept the URL
 	if err := os.WriteFile(kept, []byte(`{"url":"`+old.URL+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -111,5 +112,67 @@ func TestAnOldKeptDispatcherURLIsRemovedAndNotRead(t *testing.T) {
 	}
 	if _, err := os.Stat(kept); !os.IsNotExist(err) {
 		t.Errorf("%s is still there (%v)", kept, err)
+	}
+}
+
+func TestAServerFromBeforeTheFieldAsksForTheDispatcherOnEachCommand(t *testing.T) {
+	org := acme
+	org.OlderServer = true
+	w := newWorld(t, org)
+	w.signIn()
+
+	code, out, stderr := w.runsList()
+	want := "the SolidTrace server is older than this CLI and does not give the Organization's Dispatcher URL. " +
+		"Give --dispatcher URL on each command until the server is upgraded"
+	if code != 1 || out != "" || !strings.Contains(stderr, want) {
+		t.Errorf("exit %d\nstdout: %s\nstderr: %s\nwant stderr with: %s", code, out, stderr, want)
+	}
+}
+
+func TestWithEventStoreDownTheVerbSaysSoAndTheDispatcherFlagStillWorks(t *testing.T) {
+	organization := newNamedDispatcher(t, "r-organization")
+	given := newNamedDispatcher(t, "r-given")
+	org := acme
+	org.DispatcherURL = organization.URL
+	w := newWorld(t, org)
+	w.signIn()
+	w.agent.Set(func(a *fake.AgentAPI) { a.Down = true })
+
+	code, out, stderr := w.runsList()
+	if code != 1 || out != "" || !strings.Contains(stderr, "get the Organization's Dispatcher URL: ") ||
+		strings.Contains(stderr, "has no Dispatcher URL") {
+		t.Errorf("runs list with EventStore down: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+	if code, out, stderr := w.runsList("--dispatcher", given.URL); code != 0 || !strings.Contains(out, "r-given,done") {
+		t.Errorf("runs list --dispatcher with EventStore down: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+	if n := organization.requests.Load(); n != 0 {
+		t.Errorf("the Organization's Dispatcher got %d requests, want 0", n)
+	}
+}
+
+func TestTheDispatcherURLMayEndWithASlash(t *testing.T) {
+	organization := newNamedDispatcher(t, "r-organization")
+	org := acme
+	org.DispatcherURL = organization.URL + "/"
+	w := newWorld(t, org)
+	w.signIn()
+
+	if code, out, stderr := w.runsList(); code != 0 || !strings.Contains(out, "r-organization,done") {
+		t.Errorf("runs list: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+}
+
+func TestADispatcherFlagThatIsNotAnHTTPURLIsRefused(t *testing.T) {
+	organization := newNamedDispatcher(t, "r-organization")
+	org := acme
+	org.DispatcherURL = organization.URL
+	w := newWorld(t, org)
+	w.signIn()
+
+	code, out, stderr := w.runsList("--dispatcher", "dispatcher.example.com:7600")
+	want := `--dispatcher must be an http:// or https:// URL, not "dispatcher.example.com:7600"`
+	if code != 1 || out != "" || !strings.Contains(stderr, want) || organization.requests.Load() != 0 {
+		t.Errorf("exit %d\nstdout: %s\nstderr: %s\nwant stderr with: %s", code, out, stderr, want)
 	}
 }
