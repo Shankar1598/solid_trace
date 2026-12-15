@@ -26,6 +26,7 @@ func tokenState(t *testing.T, p *factorytest.Person, path, method string, body a
 func TestAPersonSetsReadsAndClearsOnlyTheirOwnForgeToken(t *testing.T) {
 	env := environmentEnv(t)
 	ana, ben := env.Member("Ana"), env.Member("Ben")
+	ana.SetClaudeToken("sk-ant-oat01-ana")
 	const secret = "ATATT3xFfGF0-ana-secret"
 
 	if status, setAt, body := tokenState(t, ana, forgeTokenPath, "GET", nil); status != http.StatusOK || setAt != nil {
@@ -64,31 +65,56 @@ func TestAPersonSetsReadsAndClearsOnlyTheirOwnForgeToken(t *testing.T) {
 	}
 }
 
-func TestADevEnvironmentOfAPersonWithNoForgeTokenIsRefused(t *testing.T) {
-	env := environmentEnv(t)
-	ana := env.Member("Ana")
-	const want = "set your Personal Bitbucket token in Settings first"
+func TestADevEnvironmentOfAPersonWithNoPersonalTokenIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		name, missing string
+		forge, claude bool
+	}{
+		{"no Personal Claude token", "your Personal Claude token, and you have none: set it", true, false},
+		{"no Personal Bitbucket token", "your Personal Bitbucket token, and you have none: set it", false, true},
+		{"no Personal token", "your Personal Bitbucket token and your Personal Claude token, and you have none: " +
+			"set them", false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			env := environmentEnv(t)
+			ana := env.Member("Ana")
+			if c.forge {
+				ana.SetForgeToken()
+			}
+			if c.claude {
+				ana.SetClaudeToken("sk-ant-oat01-ana")
+			}
+			want := "a dev environment needs " + c.missing + " in Settings first (Console, Settings → Account: " +
+				env.SolidTrace.URL() + "/example/settings/user)"
 
-	a := startEnvironment(ana, "dev-us-east1")
-	if a.Status != http.StatusConflict || !strings.Contains(string(a.Body), want) {
-		t.Fatalf("the start with no token: %d %s, want 409 with %q", a.Status, a.Body, want)
-	}
-	got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "us-east1")
-	if got.Code == 0 || !strings.Contains(got.Stderr+got.Stdout, want) {
-		t.Errorf("solidtrace env start with no token: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
-	}
-	if a := ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"}); a.Status !=
-		http.StatusCreated {
-		t.Errorf("a task Run with no token: %d %s, want 201", a.Status, a.Body)
-	}
-	ana.SetForgeToken()
-	if a := startEnvironment(ana, "dev-us-east1"); a.Status != http.StatusCreated {
-		t.Errorf("the start after the set: %d %s, want 201", a.Status, a.Body)
-	}
-	var runs dispatcherapi.Runs
-	ana.API("GET", "/api/v1/environments", nil).JSON(t, &runs)
-	if len(runs.Runs) != 1 {
-		t.Errorf("Ana has %d dev environments, want 1: the refused starts made none", len(runs.Runs))
+			a := startEnvironment(ana, "dev-us-east1")
+			var problem dispatcherapi.Problem
+			a.JSON(t, &problem)
+			if a.Status != http.StatusConflict || problem.Error != want {
+				t.Fatalf("the start: %d %s, want 409 with %q", a.Status, a.Body, want)
+			}
+			got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "us-east1")
+			if got.Code != 1 || !strings.Contains(got.Stderr, "solidtrace env start: the Dispatcher answered 409: "+
+				want+"\n") {
+				t.Errorf("solidtrace env start: exit %d\n%s%s\nwant the whole message %q", got.Code, got.Stdout,
+					got.Stderr, want)
+			}
+			var runs dispatcherapi.Runs
+			ana.API("GET", "/api/v1/runs", nil).JSON(t, &runs)
+			if len(runs.Runs) != 0 {
+				t.Errorf("the refused starts made the Runs %+v, want none", runs.Runs)
+			}
+
+			if a := ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"}); a.Status !=
+				http.StatusCreated {
+				t.Errorf("a task Run with no Personal token: %d %s, want 201", a.Status, a.Body)
+			}
+			ana.SetForgeToken()
+			ana.SetClaudeToken("sk-ant-oat01-ana")
+			if a := startEnvironment(ana, "dev-us-east1"); a.Status != http.StatusCreated {
+				t.Errorf("the start after the sets: %d %s, want 201", a.Status, a.Body)
+			}
+		})
 	}
 }
 

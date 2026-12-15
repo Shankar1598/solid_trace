@@ -38,6 +38,7 @@ func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.En
 func developer(env *factorytest.Env, name string) *factorytest.Person {
 	p := env.Member(name)
 	p.SetForgeToken()
+	p.SetClaudeToken("sk-ant-oat01-" + strings.ToLower(name))
 	return p
 }
 

@@ -165,9 +165,10 @@ func TestADevEnvironmentsShellsGetTheStartersClaudeTokenAlsoOnAKeptDataDisk(t *t
 	expectClaudeToken(t, env, ana, second, terminal, "sk-ant-oat01-second", 3)
 	disk = stopAndFreeDisk(t, env, ana, second)
 
+	ana.SetClaudeToken("sk-ant-oat01-third")
 	third, terminal := startNthEnvironment(t, env, ana, 3)
 	expectDisk(t, ana, third, disk, true)
-	expectClaudeToken(t, env, ana, third, terminal, "", 4)
+	expectClaudeToken(t, env, ana, third, terminal, "sk-ant-oat01-third", 4)
 	if output := env.Runner.Fake.Output(getRun(t, ana, second).Executions[0].ID); strings.Contains(output, "sk-ant-oat01") {
 		t.Errorf("the wrapper's log holds Ana's Claude token:\n%s", output)
 	}
