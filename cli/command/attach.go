@@ -256,7 +256,7 @@ func printAfterAttach(ctx context.Context, env Env, client *dispatcherapi.Client
 func attach(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("attach", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	noAttach := noAttachFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -266,7 +266,7 @@ func attach(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace attach: give one RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)
 		return 1

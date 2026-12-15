@@ -29,7 +29,7 @@ func senders(ctx context.Context, args []string, env Env) int {
 	verb := args[0]
 	flags := flag.NewFlagSet("senders "+verb, flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	var projects projectList
 	if verb == "create" {
 		flags.Var(&projects, "project", "a Project that the sender can start Runs in (give it again for more; none is each Project)")
@@ -42,7 +42,7 @@ func senders(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, use)
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace senders %s: %v\n", verb, err)
 		return 1

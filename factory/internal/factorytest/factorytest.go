@@ -429,6 +429,7 @@ func New(t testing.TB, options ...Option) *Env {
 		e.current.Load().Handler().ServeHTTP(w, r)
 	}))
 	t.Cleanup(e.server.Close)
+	e.SolidTrace.SetDispatcherURL(e.server.URL)
 	e.webhooks = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.current.Load().WebhookHandler().ServeHTTP(w, r)
 	}))

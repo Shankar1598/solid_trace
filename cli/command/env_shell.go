@@ -19,7 +19,7 @@ func envShell(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("env shell", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	root := flags.Bool("root", false, "open a root shell (sudo -i): it needs the role roles/compute.osAdminLogin on the VM")
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -104,7 +104,7 @@ func envHerdr(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("env herdr", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	remove := flags.Bool("remove", false, "remove the dev environment's Herdr machine")
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -258,7 +258,7 @@ func readEnvironment(ctx context.Context, env Env, verb, dispatcherURL string,
 		fmt.Fprintf(env.Stderr, "solidtrace %s: give one RUN_ID\n", verb)
 		return nil, dispatcherapi.Run{}, 2
 	}
-	client, err := env.dispatcher(dispatcherURL)
+	client, err := env.dispatcher(ctx, dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
 		return nil, dispatcherapi.Run{}, 1

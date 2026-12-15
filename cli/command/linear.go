@@ -31,7 +31,7 @@ func addLinear(ctx context.Context, args []string, env Env) int {
 	const use = "solidtrace connections add linear NAME --client-id ID [--team KEY] [--port PORT] < CLIENT_SECRET"
 	flags := flag.NewFlagSet("connections add", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	clientID := flags.String("client-id", "", "the client ID of the Linear OAuth app")
 	port := flags.Int("port", LinearCallbackPort, "the loopback port of the app's callback URL")
 	team := flags.String("team", "", "the key of the connection's Linear team, such as ENG (needed when the app can read more than one team)")
@@ -49,7 +49,7 @@ func addLinear(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace connections add: give the client secret of the Linear app on stdin, such as: "+use)
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace connections add: %v\n", err)
 		return 1

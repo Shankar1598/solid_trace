@@ -198,10 +198,18 @@ func TestStartRefusesABaseBranchThatIsNotABranchName(t *testing.T) {
 	}
 }
 
-func TestARunVerbWithNoDispatcherURLSaysHowToGiveIt(t *testing.T) {
+func TestARunVerbUsesTheOrganizationsDispatcherURL(t *testing.T) {
 	env := newEnv(t)
+	if r := env.Member("Ana").CLI("runs", "list"); r.Code != 0 {
+		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
+	}
+}
+
+func TestARunVerbOfAnOrganizationWithNoDispatcherURLSaysHowToGiveIt(t *testing.T) {
+	env := newEnv(t)
+	env.SolidTrace.SetDispatcherURL("")
 	r := env.Member("Ana").CLI("runs", "list")
-	if r.Code != 1 || !strings.Contains(r.Stderr, "--dispatcher") {
+	if r.Code != 1 || !strings.Contains(r.Stderr, "has no Dispatcher URL") || !strings.Contains(r.Stderr, "--dispatcher") {
 		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
 }

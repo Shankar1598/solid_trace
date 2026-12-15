@@ -36,7 +36,7 @@ func envStart(ctx context.Context, args []string, env Env) int {
 	fresh := flags.Bool("fresh", false, "start on a new empty data disk, with a clean checkout and no saved work "+
 		"restored: your last data disk of the same Project, branch and region stays until its delete time")
 	noAttach := noAttachFlag(flags)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -45,7 +45,7 @@ func envStart(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace env start: give --region REGION, and --project PROJECT outside the Project's folder")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace env start: %v\n", err)
 		return 1
@@ -88,7 +88,7 @@ func envStart(ctx context.Context, args []string, env Env) int {
 func envList(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("env list", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -97,7 +97,7 @@ func envList(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace env list: give no argument")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace env list: %v\n", err)
 		return 1

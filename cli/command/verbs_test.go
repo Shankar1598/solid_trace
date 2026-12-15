@@ -75,7 +75,7 @@ func TestAVerbWithHelpBeforeTwoDashesGivesItsHelp(t *testing.T) {
 
 func TestHelpAfterTwoDashesIsAnArgument(t *testing.T) {
 	code, out, stderr := cli(t, "message", "r1", "--", "-h")
-	if code != 1 || out != "" || !strings.Contains(stderr, "no Dispatcher URL") {
+	if code != 1 || out != "" || !strings.Contains(stderr, "not signed in") {
 		t.Errorf("exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
 	}
 }

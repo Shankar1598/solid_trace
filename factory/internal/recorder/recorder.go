@@ -46,6 +46,7 @@ type Recorder struct {
 	projects       map[string][]Project
 	runEvents      []map[string]any
 	eventStoreDown bool
+	dispatcherURL  string
 
 	refuseChildren    int
 	refuseChildrenFor int
@@ -67,6 +68,8 @@ type Recorder struct {
 }
 
 const RunEventsPath = "/api/agent/v1/run-events"
+
+const CapturedRepositoriesPath = "/api/agent/v1/captured-repositories"
 
 type Project struct {
 	ID   int64  `json:"id"`
@@ -118,6 +121,14 @@ func (r *Recorder) removeProject(organization string, id int64) {
 		}
 	}
 	r.projects[organization] = kept
+}
+
+// SetDispatcherURL sets the Organizations' Dispatcher URL, which the
+// captured repositories answer gives.
+func (r *Recorder) SetDispatcherURL(url string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.dispatcherURL = url
 }
 
 func (r *Recorder) EventStoreDown(down bool) {
@@ -190,6 +201,10 @@ func (r *Recorder) serve(w http.ResponseWriter, req *http.Request) {
 		r.serveIssueComments(w, call)
 		return
 	}
+	if req.Method == http.MethodGet && req.URL.Path == CapturedRepositoriesPath {
+		r.serveCapturedRepositories(w, call)
+		return
+	}
 	if req.Method == http.MethodGet && req.URL.Path == SessionTotalsPath {
 		r.serveSessionTotals(w, req, call)
 		return
@@ -230,6 +245,24 @@ func (r *Recorder) serve(w http.ResponseWriter, req *http.Request) {
 		Active bool `json:"active"`
 		Answer
 	}{true, answer})
+}
+
+func (r *Recorder) serveCapturedRepositories(w http.ResponseWriter, call Call) {
+	token, _ := strings.CutPrefix(call.Authorization, "Bearer ")
+	r.mu.Lock()
+	answer, active := r.answers[token]
+	dispatcherURL := r.dispatcherURL
+	r.mu.Unlock()
+	if token == "" || !active || len(answer.Organizations) == 0 {
+		answerJSON(w, http.StatusUnauthorized, map[string]string{"error": "the token is unknown or revoked"})
+		return
+	}
+	org := answer.Organizations[0]
+	answerJSON(w, http.StatusOK, map[string]any{
+		"organization":           map[string]string{"name": org.Name, "slug": org.Slug, "dispatcher_url": dispatcherURL},
+		"captured_repositories":  []string{},
+		"task_list_repositories": []string{},
+	})
 }
 
 func (r *Recorder) serveMCP(w http.ResponseWriter, call Call) {

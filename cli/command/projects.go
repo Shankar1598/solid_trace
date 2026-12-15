@@ -31,7 +31,7 @@ func projects(ctx context.Context, args []string, env Env) int {
 	verb := args[0]
 	flags := flag.NewFlagSet("projects "+verb, flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	var save dispatcherapi.SaveFactorySettings
 	if verb == "set" {
 		flags.StringVar(&save.Repository, "repository", "", "the repository as host/workspace/name, or its clone URL")
@@ -47,7 +47,7 @@ func projects(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, use)
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace projects %s: %v\n", verb, err)
 		return 1
@@ -127,7 +127,7 @@ func projectSecrets(ctx context.Context, args []string, env Env) int {
 	verb := args[0]
 	flags := flag.NewFlagSet("projects secrets "+verb, flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args[1:])
 	if !ok {
 		return 2
@@ -136,7 +136,7 @@ func projectSecrets(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, use)
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace projects secrets %s: %v\n", verb, err)
 		return 1
@@ -237,7 +237,7 @@ func connections(ctx context.Context, args []string, env Env) int {
 	verb := args[0]
 	flags := flag.NewFlagSet("connections "+verb, flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	kind, email := dispatcherapi.ForgeBitbucket, ""
 	if verb == "set" {
 		flags.StringVar(&kind, "kind", dispatcherapi.ForgeBitbucket, "the kind of forge: bitbucket (Bitbucket Cloud) or github (GitHub)")
@@ -252,7 +252,7 @@ func connections(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, use)
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace connections %s: %v\n", verb, err)
 		return 1

@@ -21,7 +21,7 @@ func schedules(ctx context.Context, args []string, env Env) int {
 	verb := args[0]
 	flags := flag.NewFlagSet("schedules "+verb, flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	var project string
 	var save dispatcherapi.SaveSchedule
 	switch verb {
@@ -47,7 +47,7 @@ func schedules(ctx context.Context, args []string, env Env) int {
 		verb != "list" && verb != "create" && len(positional) != 1:
 		return wrongCall(env, "schedules")
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace schedules %s: %v\n", verb, err)
 		return 1
