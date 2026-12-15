@@ -124,13 +124,13 @@ solidtrace capture status [--all]
     reason while the Run is queued. With --no-attach, or when
     stdin or stdout is not a terminal, it waits until the Execution
     runs, and prints the machine and the attach command. When you exit
-    the Agent session, the Run ends as a take-over does. --model, such
-    as sonnet, and --effort, one of low, medium, high, xhigh and max,
-    apply to each Execution of the Run. Each one has priority over the
-    model or the effort of the factory file, separately: with --model
-    only, the factory file's effort applies. Each
-    Dispatcher verb uses the Dispatcher URL of the Organization of the
-    sign-in, which an Instance admin sets in Console, in Settings →
+    the Agent session, the Run ends as a take-over does.
+    --model, such as sonnet, and --effort, one of low, medium, high,
+    xhigh and max, apply to each Execution of the Run. Each one has
+    priority over the model or the effort of the factory file,
+    separately: with --model only, the factory file's effort applies.
+    Each Dispatcher verb uses the Dispatcher URL of the Organization of
+    the sign-in, which an Instance admin sets in Console, in Settings →
     Instance. --dispatcher URL uses another Dispatcher for one command
     only.
 `,

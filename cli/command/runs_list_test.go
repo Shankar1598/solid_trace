@@ -182,6 +182,23 @@ func TestStartWithNoModelAndNoEffortSendsNeitherField(t *testing.T) {
 	}
 }
 
+func TestStartTrimsTheSpacesAroundTheModelAndTheEffort(t *testing.T) {
+	code, stderr, bodies := startBodies(t, "--model", " sonnet ", "--effort", " high ", "Fix the cart")
+	if code != 0 || len(bodies) != 1 || bodies[0]["model"] != "sonnet" || bodies[0]["effort"] != "high" {
+		t.Errorf("exit %d, stderr %q, bodies %v; want one start with model sonnet and effort high", code, stderr, bodies)
+	}
+
+	code, stderr, bodies = startBodies(t, "--model", " ", "--effort", " ", "Fix the cart")
+	if code != 0 || len(bodies) != 1 {
+		t.Fatalf("exit %d, stderr %q, bodies %v; want one start", code, stderr, bodies)
+	}
+	for _, key := range []string{"model", "effort"} {
+		if _, ok := bodies[0][key]; ok {
+			t.Errorf("the start body %v has %q: a model or an effort of only spaces is no choice", bodies[0], key)
+		}
+	}
+}
+
 func TestStartRefusesABadModelOrEffortBeforeItCallsTheDispatcher(t *testing.T) {
 	for _, c := range []struct {
 		args []string
