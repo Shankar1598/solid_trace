@@ -179,15 +179,11 @@ func (c Config) checkStartKind(start dispatcherapi.StartRun) (MachineKind, strin
 		if strings.TrimSpace(start.Prompt) == "" {
 			return MachineKind{}, "a Run needs a prompt"
 		}
-		if start.Model != "" {
-			if problem := dispatcherapi.ModelProblem(start.Model); problem != "" {
-				return MachineKind{}, problem
-			}
+		if problem := dispatcherapi.ModelProblem(start.Model); start.Model != "" && problem != "" {
+			return MachineKind{}, problem
 		}
-		if start.Effort != "" {
-			if problem := dispatcherapi.EffortProblem(start.Effort); problem != "" {
-				return MachineKind{}, problem
-			}
+		if problem := dispatcherapi.EffortProblem(start.Effort); start.Effort != "" && problem != "" {
+			return MachineKind{}, problem
 		}
 		return MachineKind{}, ""
 	case dispatcherapi.RunEnvironment:

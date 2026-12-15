@@ -50,17 +50,13 @@ func start(ctx context.Context, args []string, env Env) int {
 		return 2
 	}
 	*model, *effort = strings.TrimSpace(*model), strings.TrimSpace(*effort)
-	if *model != "" {
-		if problem := dispatcherapi.ModelProblem(*model); problem != "" {
-			fmt.Fprintf(env.Stderr, "solidtrace start: %s\n", problem)
-			return 2
-		}
+	if problem := dispatcherapi.ModelProblem(*model); *model != "" && problem != "" {
+		fmt.Fprintf(env.Stderr, "solidtrace start: %s\n", problem)
+		return 2
 	}
-	if *effort != "" {
-		if problem := dispatcherapi.EffortProblem(*effort); problem != "" {
-			fmt.Fprintf(env.Stderr, "solidtrace start: %s\n", problem)
-			return 2
-		}
+	if problem := dispatcherapi.EffortProblem(*effort); *effort != "" && problem != "" {
+		fmt.Fprintf(env.Stderr, "solidtrace start: %s\n", problem)
+		return 2
 	}
 	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
