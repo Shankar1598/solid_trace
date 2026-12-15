@@ -381,7 +381,9 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
   try {
     const refused = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local'])
     expect(refused.code, refused.out + refused.err).not.toBe(0)
-    expect(refused.out + refused.err).toContain('set your Personal Bitbucket token in Settings first')
+    expect(refused.out + refused.err).toContain('a dev environment needs your Personal Bitbucket token and your Personal ' +
+      `Claude token, and you have none: set them in Settings first (Console, Settings → Account: `)
+    expect(refused.out + refused.err).toContain(`/${ORG}/settings/user)`)
 
     const forgeToken = `ATATT-flow-${RUN}`
     await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })
@@ -427,7 +429,7 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
       { message: `get_run says that the dev environment's shell is ready\n${flowstackLog()}`, timeout: 90_000 }).toBe(true)
     const got = await tool('get_run', { run: runId })
     expect(Object.keys(got).slice(0, 6)).toEqual(['attach', 'shell', 'root_shell', 'herdr_via', 'ready', 'start_steps'])
-    const vm = `env-${runId.toLowerCase()}`
+    const vm = `env-member-${runId.toLowerCase()}`
     expect([got.run.run_kind, got.run.machine_kind, got.run.vm]).toEqual(['environment', 'dev-local', vm])
     expect(got.attach).toMatch(/ hc attach shell$/)
     expect(got.shell).toMatch(/ -t sudo -n -iu \S+$/)
