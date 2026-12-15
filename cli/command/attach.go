@@ -201,6 +201,12 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 		printOlderDispatcher(env.Stdout, e)
 		return 0
 	}
+	return attachReady(ctx, env, client, run, e, verb)
+}
+
+// attachReady runs the attach command of e, the ready terminal of run.
+func attachReady(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
+	e dispatcherapi.Execution, verb string) int {
 	code, ran := runFromDispatcher(env, client, verb, "attach", "Attaching", e.Attach)
 	if !ran || code != 0 {
 		return code

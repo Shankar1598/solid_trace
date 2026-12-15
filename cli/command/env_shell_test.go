@@ -346,3 +346,87 @@ func TestEnvHerdrRemoveWithNoHcPrintsTheRemoveCommandOfTheVM(t *testing.T) {
 		t.Errorf("with no VM: exit %d, stdout:\n%s\nwant:\n%s", got.code, got.stdout, want)
 	}
 }
+
+// startEnvironment runs env start of a dev environment whose shell is ready
+// at the second read, with the attach (exit 0), or with --no-attach.
+func startEnvironment(t *testing.T, f fakeRun, noAttach bool) attachResult {
+	t.Helper()
+	f.posted = dispatcherapi.Run{State: dispatcherapi.StateQueued, Kind: dispatcherapi.RunEnvironment,
+		MachineKind: "env-asia-south1"}
+	f.reads = []dispatcherapi.Run{environment(false), environment(true)}
+	args := []string{"env", "start", "--project", "shop", "--region", "asia-south1"}
+	if noAttach {
+		args = append(args, "--no-attach")
+	}
+	return f.run(t, exitCode(0), args...)
+}
+
+// lastLine is the line of the attach, or of the ready lines with
+// --no-attach.
+func lastLine(noAttach bool) string {
+	if noAttach {
+		return "Dev environment r1 is ready on env-alice-r1.\n"
+	}
+	return "Attaching: ssh -t env-vm-x1 sudo -u agent hc attach shell\n"
+}
+
+func TestEnvStartAddsTheVMToHerdrAndStartsClaudeBeforeItAttaches(t *testing.T) {
+	for _, noAttach := range []bool{false, true} {
+		h := fakeHC(t, "laptop", "env-bob-oldrun")
+		got := startEnvironment(t, fakeRun{others: map[string]dispatcherapi.Run{
+			"oldrun": {State: dispatcherapi.StateStopped, Kind: dispatcherapi.RunEnvironment}}}, noAttach)
+
+		want := []string{"machine|ls|--json", "machine|rm|env-bob-oldrun",
+			"machine|add|--name|env-alice-r1|--via|" + envHerdrVia,
+			"run|--on|env-alice-r1|--name|claude|--bg|bash|-lic|claude"}
+		// One wait: the shell is ready at the second read, before the
+		// attach, or with --no-attach at the last read.
+		waited := got.reads == 2 && len(got.ran) == 0
+		if !noAttach {
+			waited = len(got.ran) == 1 && got.readsBefore[0] == 2
+		}
+		if got.code != 0 || joined(h.calls()) != joined(want) || !waited {
+			t.Fatalf("--no-attach %v: exit %d after %d reads, ran %q after %v reads, hc calls:\n%s\nwant:\n%s\n"+
+				"stderr:\n%s", noAttach, got.code, got.reads, got.ran, got.readsBefore, joined(h.calls()), joined(want),
+				got.stderr)
+		}
+		steps := "Removed the Herdr machine env-bob-oldrun: its dev environment is stopped.\n" +
+			"Added the Herdr machine env-alice-r1 for dev environment r1.\n" +
+			"Started claude in the checkout, in the Herdr machine env-alice-r1 (terminal env-alice-r1/claude).\n" +
+			lastLine(noAttach)
+		if !strings.Contains(got.stdout, steps) {
+			t.Errorf("--no-attach %v: stdout:\n%s\nwant the Herdr steps, then the last line:\n%s", noAttach, got.stdout, steps)
+		}
+	}
+}
+
+func TestEnvStartWithNoHcSaysHowToAddItToHerdrLater(t *testing.T) {
+	for _, noAttach := range []bool{false, true} {
+		t.Setenv("PATH", t.TempDir())
+		got := startEnvironment(t, fakeRun{}, noAttach)
+
+		want := "hc (Herdr) is not on PATH. When it is, run `solidtrace env herdr r1` to add the dev environment to " +
+			"Herdr and start claude in it.\n" + lastLine(noAttach)
+		if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, want) {
+			t.Errorf("--no-attach %v: exit %d, stdout:\n%s\nwant exit 0 and:\n%s\nstderr:\n%s", noAttach, got.code,
+				got.stdout, want, got.stderr)
+		}
+	}
+}
+
+func TestEnvStartWhenHerdrFailsSaysThatTheDevEnvironmentRunsAndExitsAsWithoutHerdr(t *testing.T) {
+	for _, noAttach := range []bool{false, true} {
+		h := fakeHC(t)
+		h.fails(t, "machine add", "already_added", "stderr")
+		got := startEnvironment(t, fakeRun{}, noAttach)
+
+		want := "solidtrace env start: hc machine add: exit status 1: the already_added message (a hint)\n" +
+			"The dev environment runs, but it is not in Herdr, or claude did not start in it. Run `solidtrace env " +
+			"herdr r1` to try again, or run:\n  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n" +
+			"  hc run --on env-alice-r1 --name claude --bg bash -lic claude\n"
+		if got.code != 0 || got.stderr != want || !strings.Contains(got.stdout, lastLine(noAttach)) || len(h.calls()) != 2 {
+			t.Errorf("--no-attach %v: exit %d, hc calls %q, stdout:\n%s\nstderr:\n%s\nwant exit 0, the last line, and "+
+				"the stderr:\n%s", noAttach, got.code, h.calls(), got.stdout, got.stderr, want)
+		}
+	}
+}

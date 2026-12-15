@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"os/exec"
 	"strings"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -67,9 +68,6 @@ func envStart(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	fmt.Fprintf(env.Stdout, "Dev environment %s is queued on %s.\n%s\n", run.ID, run.MachineKind, run.URL)
-	if attaches(env, *noAttach) {
-		return attachTerminal(ctx, env, client, run, "env start")
-	}
 	run, e, ok := waitForTerminal(ctx, env, client, run, "env start")
 	if !ok {
 		return 1
@@ -78,11 +76,40 @@ func envStart(ctx context.Context, args []string, env Env) int {
 		printOlderDispatcher(env.Stdout, e)
 		return 0
 	}
+	startInHerdr(ctx, env, client, run.ID, e)
+	if attaches(env, *noAttach) {
+		return attachReady(ctx, env, client, run, e, "env start")
+	}
 	fmt.Fprintf(env.Stdout, "Dev environment %s is ready on %s.\nAttach with:\n  %s\n", run.ID, e.VM, e.Attach)
 	axi.Help(env.Stdout, "Run `solidtrace stop "+run.ID+"` to end it: the work that you did not commit is saved, "+
 		"and the checkout, the home and the Docker data stay on its data disk", "Run `solidtrace env list` to list your "+
 		"dev environments")
 	return 0
+}
+
+// startInHerdr does the steps of env herdr for env start, when hc is on
+// PATH. The dev environment runs also when a step fails, so env start does
+// not fail for it.
+func startInHerdr(ctx context.Context, env Env, client *dispatcherapi.Client, runID string, e dispatcherapi.Execution) {
+	m, ok := herdrMachineOf(e)
+	if !ok {
+		return
+	}
+	if !runsAttachFrom(client.URL, proxyOf(client.HTTP)) {
+		printPlainHTTP(env.Stdout, "Herdr", m.commands()...)
+		return
+	}
+	hc, err := exec.LookPath("hc")
+	if err != nil {
+		fmt.Fprintf(env.Stdout, "hc (Herdr) is not on PATH. When it is, run `solidtrace env herdr %s` to add the dev "+
+			"environment to Herdr and start claude in it.\n", runID)
+		return
+	}
+	if err := addToHerdr(ctx, env, client, hc, runID, m); err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace env start: %v\nThe dev environment runs, but it is not in Herdr, or claude "+
+			"did not start in it. Run `solidtrace env herdr %s` to try again, or run:\n", err, runID)
+		printCommands(env.Stderr, m.commands())
+	}
 }
 
 func envList(ctx context.Context, args []string, env Env) int {
