@@ -14,9 +14,9 @@ module McpTools
       A dev environment is a person's shell on a new VM, with no agent, report or PR. Its answer starts with attach,
       the command that attaches to its shell (null when its Execution does not run), shell (a command that opens one
       more login shell of the run user), root_shell (sudo -i: it needs the role roles/compute.osAdminLogin on the VM),
-      herdr_via (the --via of `hc machine add --name <vm>`, which adds the VM to Herdr as a machine with the VM's name; solidtrace env shell
-      and solidtrace env herdr run them on the person's computer), ready (true when the shell is
-      ready), and start_steps: each step of its start (#{RunView::START_STEPS.join(', ')}) with
+      herdr_via (the --via of `hc machine add --name <vm>`, which adds the VM to Herdr as a machine with the VM's
+      name; solidtrace env shell and solidtrace env herdr run them on the person's computer), ready (true when the
+      shell is ready), and start_steps: each step of its start (#{RunView::START_STEPS.join(', ')}) with
       the time it ended and its seconds from the step before. While the Factory is on, it has data_disk: the
       persistent disk of the person's dev environments of the same Project, base branch and machine kind, with the
       checkout, the home and the Docker data. data_disk has name, run (the Run that made it), new (true when this Run
