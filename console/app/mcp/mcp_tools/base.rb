@@ -38,7 +38,8 @@ module McpTools
         user = server_context[:user]
         CallTimings.mcp_tool(name_value, arguments, user) do
           new(user: user, request_url: server_context[:request_url], arguments: arguments,
-              signed_in_organization: server_context[:organization], limited_project: server_context[:project]).answer
+              signed_in_organization: server_context[:organization], limited_project: server_context[:project],
+              instance_reach: server_context[:instance_reach]).answer
         end
       end
 
@@ -157,7 +158,9 @@ module McpTools
 
     attr_reader :user, :request_url, :arguments, :signed_in_organization, :limited_project
 
-    def initialize(user:, request_url:, arguments: {}, signed_in_organization: nil, limited_project: nil)
+    def initialize(user:, request_url:, arguments: {}, signed_in_organization: nil, limited_project: nil,
+      instance_reach: false)
+      @instance_reach = instance_reach
       @user = user
       @request_url = request_url
       @arguments = arguments

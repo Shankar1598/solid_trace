@@ -120,6 +120,14 @@ module McpTools
       url(routes.monitors_path(org_slug: organization.slug))
     end
 
+    def agent_session_settings(organization)
+      url(routes.agent_session_settings_path(org_slug: organization.slug))
+    end
+
+    def capture_setup(organization)
+      url(routes.capture_setup_path(org_slug: organization.slug))
+    end
+
     def organization_settings(organization)
       url(routes.organization_path(org_slug: organization.slug))
     end

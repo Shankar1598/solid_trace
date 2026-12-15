@@ -75,7 +75,11 @@ module McpServer
     McpTools::UpdateEmailSettings,
     McpTools::SendTestEmail,
     McpTools::GetInstanceSettings,
-    McpTools::UpdateInstanceSettings
+    McpTools::UpdateInstanceSettings,
+    McpTools::ListSettings,
+    McpTools::UpdateSetting,
+    McpTools::ListSettingsHistory,
+    McpTools::GetCaptureSnippets
   ].freeze
 
   INSTRUCTIONS = <<~TEXT
@@ -92,6 +96,7 @@ module McpServer
     update_artifact changes the caption or the file of an Artifact and keeps its link, and delete_artifact deletes it. Only its uploader and the Admins can do this.
     list_runs lists the factory's Runs, and get_run reads one Run's Executions, report and events.
     submit_skill_feedback sends a Skill feedback report when an output of a skill did not help its reader, list_skill_feedback lists the reports with their counts, and update_skill_feedback adds a note to a report, closes it or opens it again.
+    list_settings lists the settings of Settings → Organization, Agent sessions and Instance with their values, and update_setting changes one as the page does. list_settings_history lists who confirmed the capture notice, and get_capture_snippets gives the JSON for Claude Code's settings.
     An answer ends with a link to the Console page that shows it, for the user to open.
   TEXT
 
