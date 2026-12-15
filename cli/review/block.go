@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 var (
@@ -23,7 +25,6 @@ var (
 	verdicts            = []string{"CONFIRMED", "PLAUSIBLE", "REFUTED"}
 	blockFoundBy        = []string{"person", "reviewer", "test"}
 	blockModels         = []string{"opus", "sonnet", "haiku", "fable"}
-	blockEfforts        = []string{"low", "medium", "high", "xhigh", "max"}
 	runEventTypes       = []string{"found", "refound", "triage", "verify", "fix"}
 	updateEventKind     = []string{"triage", "fix"}
 	decisionBy          = []string{"agent", "person"}
@@ -493,7 +494,7 @@ func (c *blockChecker) droppedCounts(m map[string]any) {
 
 func (c *blockChecker) modelAndEffort(m map[string]any, path string) {
 	c.oneOf(m, path, "model", blockModels)
-	c.oneOf(m, path, "effort", blockEfforts)
+	c.oneOf(m, path, "effort", dispatcherapi.Efforts)
 }
 
 func (c *blockChecker) updateBlock(v map[string]any) {

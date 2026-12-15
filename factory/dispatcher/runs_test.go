@@ -198,6 +198,65 @@ func TestStartRefusesABaseBranchThatIsNotABranchName(t *testing.T) {
 	}
 }
 
+func TestStartKeepsTheModelAndTheEffortThatThePersonSelectedInTheRunAndItsEvents(t *testing.T) {
+	env := newEnv(t)
+	ana := env.Member("Ana")
+	var chosen, plain dispatcherapi.Run
+	a := ana.API("POST", "/api/v1/runs", dispatcherapi.StartRun{Project: "checkout", Prompt: "Fix it", Model: " sonnet ",
+		Effort: "high"})
+	a.JSON(t, &chosen)
+	if a.Status != http.StatusCreated || chosen.Model != "sonnet" || chosen.Effort != "high" {
+		t.Fatalf("the start with a choice: %d %s, want 201 with sonnet and high", a.Status, a.Body)
+	}
+	ana.API("POST", "/api/v1/runs", dispatcherapi.StartRun{Project: "checkout", Prompt: "Fix it"}).JSON(t, &plain)
+
+	var got dispatcherapi.Run
+	ana.API("GET", "/api/v1/runs/"+chosen.ID, nil).JSON(t, &got)
+	if got.Model != "sonnet" || got.Effort != "high" {
+		t.Errorf("the read of the Run gives %q and %q, want sonnet and high", got.Model, got.Effort)
+	}
+	for i, ev := range env.WaitForRunEvents(chosen.ID, 2) {
+		if ev["run.model"] != "sonnet" || ev["run.effort"] != "high" {
+			t.Errorf("run event %d (%v) has the model %v and the effort %v, want sonnet and high", i+1,
+				ev["event.kind"], ev["run.model"], ev["run.effort"])
+		}
+	}
+	for i, ev := range env.WaitForRunEvents(plain.ID, 2) {
+		_, model := ev["run.model"]
+		_, effort := ev["run.effort"]
+		if model || effort {
+			t.Errorf("run event %d of the Run with no choice has the model %v and the effort %v, want neither", i+1,
+				ev["run.model"], ev["run.effort"])
+		}
+	}
+}
+
+func TestStartRefusesAModelOrAnEffortThatClaudeCodeDoesNotHave(t *testing.T) {
+	env := newEnv(t)
+	ana := env.Member("Ana")
+	for _, c := range []struct {
+		start dispatcherapi.StartRun
+		want  string
+	}{
+		{dispatcherapi.StartRun{Model: "--dangerously-skip-permissions"}, `model must be a model alias, such as opus, ` +
+			`or a model id, such as claude-opus-5-5, not "--dangerously-skip-permissions"`},
+		{dispatcherapi.StartRun{Model: "sonnet", Effort: "huge"}, `effort must be one of low, medium, high, xhigh, max, not "huge"`},
+	} {
+		c.start.Project, c.start.Prompt = "checkout", "Fix it"
+		a := ana.API("POST", "/api/v1/runs", c.start)
+		var problem dispatcherapi.Problem
+		a.JSON(t, &problem)
+		if a.Status != http.StatusBadRequest || problem.Error != c.want {
+			t.Errorf("%+v: %d %s, want 400 with %q", c.start, a.Status, a.Body, c.want)
+		}
+	}
+	var runs dispatcherapi.Runs
+	ana.API("GET", "/api/v1/runs", nil).JSON(t, &runs)
+	if len(runs.Runs) != 0 {
+		t.Errorf("the refused starts made %d Runs", len(runs.Runs))
+	}
+}
+
 func TestARunVerbUsesTheOrganizationsDispatcherURL(t *testing.T) {
 	env := newEnv(t)
 	if r := env.Member("Ana").CLI("runs", "list"); r.Code != 0 {

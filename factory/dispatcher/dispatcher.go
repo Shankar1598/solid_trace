@@ -367,6 +367,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		return
 	}
 	start.Project = strings.TrimSpace(start.Project)
+	start.Model, start.Effort = strings.TrimSpace(start.Model), strings.TrimSpace(start.Effort)
 	if start.Project == "" {
 		writeProblem(w, http.StatusBadRequest, "a Run needs a project")
 		return
@@ -418,6 +419,8 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 			Organization: p.organization.slug,
 			StartedBy:    dispatcherapi.Person{ID: p.id, Name: p.email},
 			CreatedAt:    d.now().UTC().Truncate(time.Microsecond),
+			Model:        start.Model,
+			Effort:       start.Effort,
 		},
 		organizationID: p.organization.id,
 		projectID:      settings.projectID,

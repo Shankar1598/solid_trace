@@ -179,6 +179,16 @@ func (c Config) checkStartKind(start dispatcherapi.StartRun) (MachineKind, strin
 		if strings.TrimSpace(start.Prompt) == "" {
 			return MachineKind{}, "a Run needs a prompt"
 		}
+		if start.Model != "" {
+			if problem := dispatcherapi.ModelProblem(start.Model); problem != "" {
+				return MachineKind{}, problem
+			}
+		}
+		if start.Effort != "" {
+			if problem := dispatcherapi.EffortProblem(start.Effort); problem != "" {
+				return MachineKind{}, problem
+			}
+		}
 		return MachineKind{}, ""
 	case dispatcherapi.RunEnvironment:
 	default:
@@ -187,6 +197,9 @@ func (c Config) checkStartKind(start dispatcherapi.StartRun) (MachineKind, strin
 	}
 	if start.Prompt != "" {
 		return MachineKind{}, "a dev environment takes no prompt"
+	}
+	if start.Model != "" || start.Effort != "" {
+		return MachineKind{}, "a dev environment takes no model and no effort: it has no agent"
 	}
 	environments := c.machineKindNames(PurposeEnvironment)
 	if len(environments) == 0 {

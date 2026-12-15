@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -158,6 +159,10 @@ type Run struct {
 	// BaseBranch is the branch that the Run's branch starts from ("" is
 	// the repository's default branch).
 	BaseBranch string `json:"base_branch,omitempty"`
+	// Model and Effort are the person's choice at the start ("" is no
+	// choice: the factory file's value applies).
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 	// Project is the Project whose Factory settings the Run uses.
 	Project string `json:"project"`
 	Prompt  string `json:"prompt"`
@@ -1251,6 +1256,36 @@ type StartRun struct {
 	// restore the save of the person's last dev environment of the same
 	// Project and base branch. A task Run takes no Fresh.
 	Fresh bool `json:"fresh,omitempty"`
+	// Model and Effort are the person's choice for each Execution of a task
+	// Run. Each one has priority over the factory file's value ("" is no
+	// choice). A dev environment takes neither.
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
+}
+
+// Efforts are the efforts of the harness, from the lowest to the highest.
+var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// modelName is an alias, such as opus, or a model id, such as
+// claude-opus-5-5[1m], a Vertex id with '@' or a Bedrock ARN with '/'. It
+// has no space, and it does not start with '-', so the harness does not
+// read it as a flag.
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][!-~]{0,199}$`)
+
+// ModelProblem says why model is not a model name ("" when it is one).
+func ModelProblem(model string) string {
+	if modelName.MatchString(model) {
+		return ""
+	}
+	return fmt.Sprintf("model must be a model alias, such as opus, or a model id, such as claude-opus-5-5, not %q", model)
+}
+
+// EffortProblem says why effort is not one of Efforts ("" when it is one).
+func EffortProblem(effort string) string {
+	if slices.Contains(Efforts, effort) {
+		return ""
+	}
+	return fmt.Sprintf("effort must be one of %s, not %q", strings.Join(Efforts, ", "), effort)
 }
 
 // HandBack is the body of a hand-back of a taken-over Run. Text is an
