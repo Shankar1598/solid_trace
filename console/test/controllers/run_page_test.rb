@@ -350,6 +350,23 @@ class RunPageTest < ActionDispatch::IntegrationTest
       page["events"][1..2].map { |e| e["detail"] }
   end
 
+  test "a harness_loaded event shows the model, the effort, the plugins with their versions, the skills and the agents" do
+    stub_run([
+      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
+      event(2, "2026-10-03T10:01:00Z", "harness_loaded", "running", "execution.id" => "x1", "harness.model" => "claude-opus-5-5",
+        "harness.effort" => "xhigh", "harness.plugins" => "pstack 0.15.51, solidtrace 0.33.0",
+        "harness.skills" => "solidtrace:autobuild, pstack:setup-pstack", "harness.agents" => "general-purpose, pstack:poteto-agent"),
+      event(3, "2026-10-03T10:02:00Z", "harness_loaded", "running", "execution.id" => "x2", "harness.model" => "claude-sonnet-5-5",
+        "harness.effort" => "")
+    ])
+    sign_in_as(@member)
+
+    assert_equal [ "model claude-opus-5-5, effort xhigh; plugins pstack 0.15.51, solidtrace 0.33.0; " \
+                   "skills solidtrace:autobuild, pstack:setup-pstack; agents general-purpose, pstack:poteto-agent",
+                   "model claude-sonnet-5-5, effort not given by the factory" ],
+      page["events"][1..2].map { |e| e["detail"] }
+  end
+
   test "a logs_stopped event with a reason shows the reason, after the drain time when it has one" do
     list = [
       event(1, "2026-10-03T10:01:00Z", "execution_started", "running", "execution.id" => "x1", "logs.project" => "run-logs"),

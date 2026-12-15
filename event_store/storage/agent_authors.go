@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/solidtrace/event_store/models"
@@ -126,9 +127,9 @@ func AgentAuthors(events []models.Log, people []AgentTimelineStep) map[string]Ag
 		x := executionAt(p.Time)
 		author := AgentAuthor{Kind: AuthorNotFromAPerson}
 		if x != nil {
-			sha := TextSHA256(p.Text)
+			shas := promptSHA256s(p.Text)
 			for _, m := range named {
-				if m.delivered && !m.matched && m.execution == x.id && m.sha == sha {
+				if m.delivered && !m.matched && m.execution == x.id && slices.Contains(shas, m.sha) {
 					m.matched = true
 					author = m.author
 					break
@@ -141,4 +142,34 @@ func AgentAuthors(events []models.Log, people []AgentTimelineStep) map[string]Ag
 		authors[p.ID.String()] = author
 	}
 	return authors
+}
+
+// promptSHA256s are the hashes of the prompt that a person line can stand
+// for. Claude Code writes a slash command as its tags, and a wrapper from
+// before v0.33.0 put the factory's commands and "The task:" before the
+// prompt, while the Dispatcher hashes the prompt as it is.
+func promptSHA256s(text string) []string {
+	shas := []string{TextSHA256(text)}
+	if name, ok := tagValue(text, "command-name"); ok {
+		prompt := name
+		if args, _ := tagValue(text, "command-args"); args != "" {
+			prompt += " " + args
+		}
+		shas = append(shas, TextSHA256(prompt))
+	}
+	if strings.HasPrefix(text, "You work in a SolidTrace factory Run.") {
+		if _, task, ok := strings.Cut(text, "\nThe task:\n\n"); ok {
+			shas = append(shas, TextSHA256(task))
+		}
+	}
+	return shas
+}
+
+func tagValue(text, name string) (string, bool) {
+	_, after, ok := strings.Cut(text, "<"+name+">")
+	if !ok {
+		return "", false
+	}
+	inside, _, ok := strings.Cut(after, "</"+name+">")
+	return inside, ok
 }

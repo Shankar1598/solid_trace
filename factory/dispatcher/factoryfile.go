@@ -36,6 +36,8 @@ type factoryFile struct {
 	// Logs.Key is the Run secret's reference, ${NAME}, not its value.
 	Logs        *dispatcherapi.TaskLogs `json:"logs,omitempty"`
 	Environment environmentFile         `json:"environment"`
+	Model       string                  `json:"model,omitempty"`
+	Effort      string                  `json:"effort,omitempty"`
 }
 
 type environmentFile struct {
@@ -115,6 +117,8 @@ func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, reposit
 // factoryFileTOML is the factory file's TOML:
 //
 //	machine_kind = "large"
+//	model = "opus"
+//	effort = "xhigh"
 //	setup = "bin/setup"
 //	allowed_hosts = ["api.stripe.com", "*.example.com"]
 //	save_exclude = ["tmp/", "*.log"]
@@ -138,6 +142,8 @@ func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, reposit
 //	files = ["log/test.log"]
 type factoryFileTOML struct {
 	MachineKind  *string  `toml:"machine_kind"`
+	Model        *string  `toml:"model"`
+	Effort       *string  `toml:"effort"`
 	Setup        *string  `toml:"setup"`
 	AllowedHosts []string `toml:"allowed_hosts"`
 	SaveExclude  []string `toml:"save_exclude"`
@@ -160,6 +166,14 @@ type factoryFileTOML struct {
 
 var checkName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
+// modelName is an alias, such as opus, or a model id, such as
+// claude-opus-5-5[1m], a Vertex id with '@' or a Bedrock ARN with '/'. It
+// has no space, and it does not start with '-', so the harness does not
+// read it as a flag.
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][!-~]{0,199}$`)
+
+var efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
 func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 	if len(body) > maxFactoryFile {
 		return factoryFile{}, fmt.Sprintf("it is larger than %d KiB", maxFactoryFile>>10)
@@ -179,7 +193,7 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 			names[i] = k.String()
 		}
 		return factoryFile{}, "it has the unknown key " + strings.Join(names, ", ") +
-			"; the keys are machine_kind, setup, allowed_hosts, save_exclude, [limits] idle and total, " +
+			"; the keys are machine_kind, model, effort, setup, allowed_hosts, save_exclude, [limits] idle and total, " +
 			"[[checks]] name and command, [environment] setup, idle and total, [[mcp_servers]] name, url and headers, " +
 			"and [logs] project, key and files"
 	}
@@ -188,6 +202,17 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 		f.MachineKind = strings.TrimSpace(*in.MachineKind)
 		if problem := d.checkMachineKind(f.MachineKind); problem != "" {
 			return factoryFile{}, problem
+		}
+	}
+	if in.Model != nil {
+		if f.Model = strings.TrimSpace(*in.Model); !modelName.MatchString(f.Model) {
+			return factoryFile{}, fmt.Sprintf("model must be a model alias, such as opus, or a model id, such as "+
+				"claude-opus-5-5, not %q", *in.Model)
+		}
+	}
+	if in.Effort != nil {
+		if f.Effort = strings.TrimSpace(*in.Effort); !slices.Contains(efforts, f.Effort) {
+			return factoryFile{}, fmt.Sprintf("effort must be one of %s, not %q", strings.Join(efforts, ", "), *in.Effort)
 		}
 	}
 	for _, s := range []struct {

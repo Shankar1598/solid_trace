@@ -132,3 +132,22 @@ func TestAgentAuthorsDoesNotDependOnTheOrderOfTheTakeOverEvent(t *testing.T) {
 		}
 	}
 }
+
+func TestTheTaskOfATakeOverIsTheFactorysAlsoAsASlashCommandOrInThePreV033Form(t *testing.T) {
+	const oldNote = "You work in a SolidTrace factory Run. Use these commands:\n- 'solidtrace check' runs the checks.\n\nThe task:\n\n"
+	for _, c := range []struct{ what, prompt, line string }{
+		{"a slash command with arguments", "/solidtrace:autobuild Fix the cart",
+			"<command-message>solidtrace:autobuild</command-message>\n<command-name>/solidtrace:autobuild</command-name>\n<command-args>Fix the cart</command-args>"},
+		{"a slash command with no arguments", "/solidtrace:good-night",
+			"<command-message>solidtrace:good-night</command-message>\n<command-name>/solidtrace:good-night</command-name>\n<command-args></command-args>"},
+		{"a wrapper from before v0.33.0", "Fix the cart", oldNote + "Fix the cart"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			events := []models.Log{authorsEvent(0, "execution_started", "x1", "t1", c.prompt, "factory", "the factory")}
+			task := authorsPerson(5, "own-uuid", "", c.line)
+			if got := authorOf(AgentAuthors(events, []AgentTimelineStep{task}), task); got != "factory:the factory" {
+				t.Errorf("the task's author is %q, want the factory", got)
+			}
+		})
+	}
+}

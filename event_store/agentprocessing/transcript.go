@@ -465,7 +465,7 @@ const (
 func personText(text string, limit int) string {
 	if command, ok := tagText(text, "command-name"); ok {
 		args, _ := tagText(text, "command-args")
-		return oneLine(command+" "+args, limit)
+		return oneLine(command+" "+withoutFactoryNote(args), limit)
 	}
 	if command, ok := tagText(text, "bash-input"); ok {
 		return oneLine("! "+command, limit)
@@ -506,19 +506,40 @@ func runTask(text string) string {
 			return ""
 		}
 	}
+	text = withoutPreV033CommandsNote(text)
+	if isSlashCommand(text) {
+		return text
+	}
+	return withoutFactoryNote(text)
+}
+
+func withoutPreV033CommandsNote(text string) string {
 	if !strings.HasPrefix(text, "You work in a SolidTrace factory Run.") {
 		return text
 	}
-	_, task, ok := strings.Cut(text, "\nThe task:\n\n")
-	if !ok {
-		return text
+	if _, task, ok := strings.Cut(text, "\nThe task:\n\n"); ok {
+		return task
 	}
+	return text
+}
+
+func isSlashCommand(text string) bool {
+	_, ok := tagText(text, "command-name")
+	return ok
+}
+
+func withoutFactoryNote(text string) string {
 	for _, start := range factoryNoteStarts {
-		if i := strings.LastIndex(task, "\n\n"+start); i >= 0 {
-			task = task[:i]
+		if strings.HasPrefix(text, start) {
+			return ""
 		}
 	}
-	return task
+	for _, start := range factoryNoteStarts {
+		if i := strings.LastIndex(text, "\n\n"+start); i >= 0 {
+			text = text[:i]
+		}
+	}
+	return text
 }
 
 func isInterruption(text string) bool {

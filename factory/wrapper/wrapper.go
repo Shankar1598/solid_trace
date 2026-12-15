@@ -702,17 +702,29 @@ func (e *execution) headless() []string {
 	if e.hasMCP() {
 		args = append(args, "--mcp-config", e.cfg.mcpConfig())
 	}
-	args = append(args, e.pluginArgs()...)
+	args = append(append(args, e.pluginArgs()...), e.runArgs()...)
 	if e.resumed {
 		return append(args, "--resume", e.task.SessionID)
 	}
 	return append(args, "--session-id", e.task.SessionID)
 }
 
+func (e *execution) runArgs() []string {
+	args := []string{"--append-system-prompt", dispatcherapi.CommandsNote(e.task.TaskList)}
+	if e.task.Model != "" {
+		args = append(args, "--model", e.task.Model)
+	}
+	if e.task.Effort != "" {
+		args = append(args, "--effort", e.task.Effort)
+	}
+	return args
+}
+
 func (e *execution) runHarness(environ []string) dispatcherapi.ExecutionEnd {
 	cmd := exec.Command(e.cfg.harness, e.headless()...)
 	cmd.Dir = e.workDir
-	cmd.Env = append(append(append(e.gitEnv(environ, e.cfg.socket()), e.uploads.claudeEnv(e.cfg)...), e.mcpEnv()...),
+	cmd.Env = append(append(append(append(e.gitEnv(environ, e.cfg.socket()), e.uploads.claudeEnv(e.cfg)...), e.mcpEnv()...),
+		e.pluginEnv()...),
 		EnvRunState+"="+e.cfg.runState(),
 		EnvAccountToken+"="+e.task.AccountToken,
 		EnvSubprocessScrub+"=0")
@@ -779,13 +791,10 @@ func (e *execution) runHarness(environ []string) dispatcherapi.ExecutionEnd {
 func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherapi.ExecutionEnd {
 	taskUUID := e.task.MessageID
 	text := e.task.Prompt
-	if !e.resumed {
-		text = dispatcherapi.CommandsNote(e.task.TaskList) + text
-	}
 	if e.lostNote != "" {
 		text = e.lostNote
 		if !e.resumed {
-			text = dispatcherapi.CommandsNote(e.task.TaskList) + e.task.Prompt + "\n\n" + e.lostNote
+			text = e.task.Prompt + "\n\n" + e.lostNote
 		}
 	}
 	message, _ := json.Marshal(map[string]any{"type": "user", "uuid": taskUUID, "session_id": "",
@@ -821,6 +830,10 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	compareDone := make(chan compared, 1)
 	var interruptBy time.Time
 	var limit usageLimit
+	// Claude Code sends an init event at each turn, and again after a
+	// resume: the Run records only the first one of the Execution.
+	var loadedSent bool
+	var harnessCallBeforeEnd sync.WaitGroup
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	tryEnd := func() {
@@ -933,6 +946,11 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 			case ev["type"] == "system" && ev["subtype"] == "init" && offers(ev, "AskUserQuestion"):
 				e.startEnd(dispatcherapi.EndSetupFailed, "the harness offers AskUserQuestion, which no person answers in a Run")
 			case ev["type"] == "system" && ev["subtype"] == "init":
+				if !loadedSent {
+					loadedSent = true
+					loaded := e.harnessLoaded(ev)
+					harnessCallBeforeEnd.Go(func() { e.sendHarnessLoaded(loaded) })
+				}
 				newTurn(false)
 			case ev["type"] == "rate_limit_event" || (ev["type"] == "assistant" && ev["error"] != nil):
 				limit.event(ev)
@@ -987,6 +1005,7 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	if reason == dispatcherapi.EndUsageLimit {
 		e.followEnd.UsageLimitResetsAt = limit.resetsAt
 	}
+	harnessCallBeforeEnd.Wait()
 	close(e.followed)
 	return e.followEnd
 }
