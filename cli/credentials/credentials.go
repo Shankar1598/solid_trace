@@ -80,6 +80,18 @@ func (f File) Slugs() []string {
 	return slices.Sorted(maps.Keys(f.SignIns))
 }
 
+// Others gives the slugs of the other signed-in Organizations: each slug
+// but the default and "", in slug order.
+func (f File) Others() []string {
+	var others []string
+	for _, slug := range f.Slugs() {
+		if slug != f.Default && slug != "" && f.SignIns[slug].SignedIn() {
+			others = append(others, slug)
+		}
+	}
+	return others
+}
+
 // SignIn gives the sign-in of the Organization org, or the default sign-in
 // when org is "".
 func (f File) SignIn(org string) (Credentials, error) {
@@ -98,8 +110,17 @@ func (f File) SignIn(org string) (Credentials, error) {
 }
 
 // Put keeps c as the sign-in of its Organization. c becomes the default
-// when makeDefault is true, or when no default sign-in is kept.
+// when makeDefault is true, or when no default sign-in is kept. A default
+// sign-in with no Organization, as an older CLI kept it when it could not
+// read the Organization, is replaced by c when c has an Organization.
 func (f *File) Put(c Credentials, makeDefault bool) {
+	if f.SignIns == nil {
+		f.SignIns = map[string]Credentials{}
+	}
+	if f.Default == "" && c.slug() != "" {
+		delete(f.SignIns, "")
+		makeDefault = true
+	}
 	if _, ok := f.SignIns[f.Default]; makeDefault || !ok {
 		f.Default = c.slug()
 	}

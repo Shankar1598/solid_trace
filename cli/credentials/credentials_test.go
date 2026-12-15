@@ -99,3 +99,45 @@ func TestNoFileIsNoSignIn(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotSignedIn", err)
 	}
 }
+
+func TestPutOnAZeroFileKeepsTheSignInAsTheDefault(t *testing.T) {
+	var f credentials.File
+	f.Put(signIn("acme"), false)
+	if c, err := f.SignIn(""); err != nil || f.Default != "acme" || c.RefreshToken != "str_acme" {
+		t.Errorf("after Put on a zero File: %+v, %+v, %v; want acme as the default", f, c, err)
+	}
+}
+
+func TestASignInWithNoOrganizationIsReplacedByTheNextSignIn(t *testing.T) {
+	store := credentials.Store{Dir: t.TempDir()}
+	older := signIn("acme")
+	older.Organization = nil
+	data, _ := json.Marshal(older)
+	if err := os.WriteFile(store.Path(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := store.Load(); err != nil || c.RefreshToken != "str_acme" {
+		t.Fatalf("Load of the older file: %+v, %v; want its sign-in", c, err)
+	}
+
+	if err := store.Save(signIn("globex")); err != nil {
+		t.Fatal(err)
+	}
+	f, err := store.Read()
+	if err != nil || f.Default != "globex" || strings.Join(f.Slugs(), " ") != "globex" {
+		t.Errorf("Read after the next sign-in: %+v, %v; want globex only, as the default", f, err)
+	}
+}
+
+func TestOthersGivesTheSignedInOrganizationsButTheDefaultInSlugOrder(t *testing.T) {
+	var f credentials.File
+	for _, slug := range []string{"acme", "initech", "globex"} {
+		f.Put(signIn(slug), false)
+	}
+	signedOut := signIn("umbrella")
+	signedOut.RefreshToken = ""
+	f.Put(signedOut, false)
+	if got := strings.Join(f.Others(), " "); got != "globex initech" {
+		t.Errorf("Others = %q, want \"globex initech\"", got)
+	}
+}

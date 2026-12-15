@@ -13,7 +13,10 @@ import (
 	"github.com/solidtrace/cli/internal/fake"
 )
 
-var globex = fake.Organization{Name: "Globex", Slug: "globex", Repositories: []string{"bitbucket.org/globex/app"}}
+var (
+	globex  = fake.Organization{Name: "Globex", Slug: "globex", Repositories: []string{"bitbucket.org/globex/app"}}
+	initech = fake.Organization{Name: "Initech", Slug: "initech", Repositories: []string{"bitbucket.org/initech/app"}}
+)
 
 // orgDispatcher is the Dispatcher of one Organization. As the real one, it
 // refuses a token of another Organization, and answers 404 "no Run" for a
@@ -252,5 +255,94 @@ func TestOrgWithNoSlugIsAUsageError(t *testing.T) {
 	w := newWorld(t, acme)
 	if code, _, stderr := w.cli("runs", "list", "--org"); code != 2 || !strings.Contains(stderr, "give an Organization slug after --org") {
 		t.Errorf("exit %d\nstderr: %s", code, stderr)
+	}
+}
+
+func TestTheSearchAsksTheOtherOrganizationsInSlugOrder(t *testing.T) {
+	w := newWorld(t, acme, initech, globex)
+	for _, slug := range []string{"acme", "initech", "globex"} {
+		w.oauth.Pick = slug
+		w.signIn()
+	}
+	newOrgDispatcher(t, w, "acme")
+	initechDispatcher := newOrgDispatcher(t, w, "initech", takenOverRun("rboth"))
+	globexDispatcher := newOrgDispatcher(t, w, "globex", takenOverRun("rboth"))
+
+	if code, out, stderr := w.cli("runs", "get", "rboth"); code != 0 || !strings.Contains(out, "rboth") {
+		t.Fatalf("runs get: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+	if g, i := globexDispatcher.requests.Load(), initechDispatcher.requests.Load(); g != 1 || i != 0 {
+		t.Errorf("requests: globex %d, initech %d; want globex only: globex comes before initech in slug order", g, i)
+	}
+}
+
+func TestDispatcherSkipsTheSearch(t *testing.T) {
+	w, acmeDispatcher, globexDispatcher := twoSignIns(t)
+	code, _, stderr := w.cli("runs", "get", "--dispatcher", acmeDispatcher.URL, "rglobex")
+	if want := "solidtrace runs get: the Dispatcher answered 404: no Run rglobex in this Organization\n"; code != 1 || stderr != want {
+		t.Errorf("exit %d\nstderr: %s\nwant: %s", code, stderr, want)
+	}
+	if n := globexDispatcher.requests.Load(); n != 0 {
+		t.Errorf("the globex Dispatcher got %d requests, want none: --dispatcher must not search", n)
+	}
+}
+
+func TestLoginKeepsNothingWhenItCannotReadTheOrganization(t *testing.T) {
+	w := newWorld(t, acme, globex)
+	w.agent.Set(func(a *fake.AgentAPI) { a.Down = true })
+	if code := w.login(); code != 1 {
+		t.Fatalf("login with no Organization: exit %d, want 1\nstderr: %s", code, w.stderr)
+	}
+	w.assertNotSignedIn()
+
+	w.agent.Set(func(a *fake.AgentAPI) { a.Down = false })
+	w.signIn()
+	before, _ := os.ReadFile(w.credentialsFile())
+	w.agent.Set(func(a *fake.AgentAPI) { a.Down = true })
+	w.oauth.Pick = "globex"
+	if code := w.login(); code != 1 {
+		t.Fatalf("second login with no Organization: exit %d, want 1\nstderr: %s", code, w.stderr)
+	}
+	if after, _ := os.ReadFile(w.credentialsFile()); string(after) != string(before) {
+		t.Errorf("the credentials file changed:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+func TestASignInWithNoOrganizationWorksAndTheNextLoginReplacesIt(t *testing.T) {
+	w := newWorld(t, acme, globex)
+	w.signIn()
+	older := w.stored()
+	delete(older, "organization")
+	data, _ := json.Marshal(older)
+	if err := os.WriteFile(w.credentialsFile(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	acmeDispatcher := newOrgDispatcher(t, w, "acme", takenOverRun("racme"))
+	globexDispatcher := newOrgDispatcher(t, w, "globex", takenOverRun("rglobex"))
+	if code, out, stderr := w.cli("runs", "get", "racme"); code != 0 || !strings.Contains(out, "racme") {
+		t.Fatalf("runs get with a sign-in with no Organization: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+	code, _, stderr := w.cli("stop", "rnone")
+	want := "solidtrace stop: Run rnone is not in an Organization that this machine is signed in to. The CLI asked " +
+		"these Organizations: the default sign-in, which has no Organization. Run 'solidtrace login <Console URL>' " +
+		"to sign in to one more Organization\n"
+	if code != 1 || stderr != want {
+		t.Errorf("stop of a Run in no Organization: exit %d\nstderr: %s\nwant: %s", code, stderr, want)
+	}
+	if n := acmeDispatcher.requests.Load(); n != 2 {
+		t.Errorf("the acme Dispatcher got %d requests, want 2: one for each command", n)
+	}
+
+	w.oauth.Pick = "globex"
+	w.signIn()
+	f := w.storedFile()
+	if signIns, _ := f["sign_ins"].(map[string]any); f["default"] != "globex" || len(signIns) != 1 || signIns["globex"] == nil {
+		t.Fatalf("the file after the globex login: %v; want globex only, as the default", f)
+	}
+	if code, out, stderr := w.cli("runs", "get", "rglobex"); code != 0 || !strings.Contains(out, "rglobex") {
+		t.Errorf("runs get of a globex Run: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+	if n := globexDispatcher.requests.Load(); n != 1 {
+		t.Errorf("the globex Dispatcher got %d requests, want 1", n)
 	}
 }

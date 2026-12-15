@@ -708,18 +708,12 @@ func onRun[T any](ctx context.Context, env Env, client *dispatcherapi.Client, gi
 	if !noRun(err) || given != "" || env.Org != "" {
 		return v, client, err
 	}
-	var asked []string
-	if c, err := env.Source().Credentials(); err == nil && c.Organization != nil {
-		asked = append(asked, c.Organization.Slug)
+	file, readErr := env.store().Read()
+	if readErr != nil {
+		return v, nil, readErr
 	}
-	file, err := env.store().Read()
-	if err != nil {
-		return v, nil, err
-	}
-	for _, slug := range file.Slugs() {
-		if slices.Contains(asked, slug) || !file.SignIns[slug].SignedIn() {
-			continue
-		}
+	asked := []string{cmp.Or(file.Default, "the default sign-in, which has no Organization")}
+	for _, slug := range file.Others() {
 		other := env
 		other.Org = slug
 		c, err := other.dispatcher(ctx, "")

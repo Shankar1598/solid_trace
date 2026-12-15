@@ -48,7 +48,7 @@ The profile is opt-in because the dev box is short of memory. `bin/dev` does not
 
 - `console/` — Rails app (UI, API, MCP server, user management)
 - `event_store/` — Go service (ingest, processing, the Log transform)
-- `cli/` — `solidtrace`, the agent CLI: a Go module of its own with no cgo. `solidtrace login` signs in through SolidTrace OAuth (the browser, or a code with `--device`) and keeps one sign-in for each Organization, and the slug of the default one, in `credentials.json` in `SOLIDTRACE_CONFIG_DIR`, else in `solidtrace/` in the user's config directory, readable only by that user
+- `cli/` — `solidtrace`, the agent CLI: a Go module of its own with no cgo. `solidtrace login` signs in through SolidTrace OAuth (the browser, or a code with `--device`). It keeps one sign-in for each Organization, and the slug of the default one, in `credentials.json`. That file is in `SOLIDTRACE_CONFIG_DIR`, else in `solidtrace/` in the user's config directory, and only that user can read it
 - `deploy/` — the install: Compose file, `setup-gcp`, `install`, and the Caddy, ClickHouse and Vector config
 - `docs/` — user docs, decisions in `adr/`, release notes in `changelogs/`
 - `bin/` — dev and release scripts

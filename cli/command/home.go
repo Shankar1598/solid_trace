@@ -56,10 +56,8 @@ func readHome(ctx context.Context, env Env, dir string) home {
 		list, listKept = capture.ReadCachedList(env.ConfigDir,
 			signinName(creds.InstanceURL, creds.IngestURL, creds.Organization.Slug))
 		file, _ := env.store().Read()
-		for _, slug := range file.Slugs() {
-			if c := file.SignIns[slug]; slug != creds.Organization.Slug && c.SignedIn() {
-				h.others = append(h.others, signedIn{instance: c.InstanceURL, organization: slug})
-			}
+		for _, slug := range file.Others() {
+			h.others = append(h.others, signedIn{instance: file.SignIns[slug].InstanceURL, organization: slug})
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitWait)

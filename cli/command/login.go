@@ -212,7 +212,7 @@ func save(ctx context.Context, store credentials.Store, c credentials.Credential
 	defer unlock()
 	f, err := store.Read()
 	if err != nil {
-		f = credentials.File{SignIns: map[string]credentials.Credentials{}}
+		f = credentials.File{}
 	}
 	f.Put(c, makeDefault)
 	return f.Default == c.Organization.Slug, store.Write(f)
