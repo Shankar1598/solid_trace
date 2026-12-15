@@ -52,6 +52,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Issues](./issues.md): Events through ingest become Issues, and Issues are listed, filtered, resolved and unresolved.
 - [Dashboards](./dashboards.md): make a Dashboard, add Charts from the explorer and from the editor, set the range, lay it out, delete it.
 - [Factory Runs](./factory-runs.md): the Factory section of a Project, Runs started from the CLI, a Monitor or an Issue, the Runs and Run pages, Stop.
+- [Herdr](./herdr.md): `solidtrace env start` and `solidtrace env herdr` add a dev environment's VM to Herdr and start `claude` in it, checked with an hc core that is isolated in a temp folder.
 - [Agent sessions](./agent-sessions.md): turn on Agent sessions, CLI sign-in with the device flow, capture, and the Agent sessions pages.
 - [Session resume](./session-resume.md): the command on the Agent session page with Copy, and `solidtrace resume` in place on the first machine, as a fork on another, and its refusals.
 - [Review records](./review-records.md): the Review record of an open-pr or update-pr Agent session, on the Review records pages and over MCP.
