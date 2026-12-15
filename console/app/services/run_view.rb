@@ -30,8 +30,11 @@ class RunView
   # The model and the effort that the person selected at the start; "" when
   # there was no choice, and then the factory file applies.
   def self.choice(events)
-    { "model" => "run.model", "effort" => "run.effort" }
-      .transform_values { |name| events.reverse_each.map { |log| log.dig("attributes", name) }.find(&:present?).to_s }
+    { "model" => latest(events, "run.model").to_s, "effort" => latest(events, "run.effort").to_s }
+  end
+
+  def self.latest(events, name)
+    events.reverse_each.map { |log| log["attributes"].is_a?(Hash) ? log["attributes"][name] : nil }.find(&:present?)
   end
 
   def self.agent_session_ids(events)

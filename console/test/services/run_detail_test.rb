@@ -17,6 +17,10 @@ class RunDetailTest < ActiveSupport::TestCase
     assert_equal [ "sonnet", "low" ], run_of(events).values_at("model", "effort")
   end
 
+  test "a Run with only an effort has an empty model and that effort" do
+    assert_equal [ "", "max" ], run_of([ event(1, "run.effort" => "max"), event(2) ]).values_at("model", "effort")
+  end
+
   test "a Run with no choice has an empty model and effort" do
     assert_equal [ "", "" ], run_of([ event(1) ]).values_at("model", "effort")
   end

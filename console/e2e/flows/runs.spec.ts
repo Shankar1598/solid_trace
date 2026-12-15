@@ -280,6 +280,7 @@ test('a member selects the model and the effort of a Run with the CLI; the harne
     await expect(fact('Effort')).toHaveText('low')
     await expect.poll(() => existsSync(chosenArgs), { message: 'the harness records its arguments', timeout: 30_000 }).toBe(true)
     const chosen = readFileSync(chosenArgs, 'utf8').split('\0')
+    expect(chosen).toContain('--append-system-prompt')
     expect([flagValue(chosen, '--model'), flagValue(chosen, '--effort')]).toEqual(['sonnet', 'low'])
 
     const defaultArgs = join(work, 'default-harness-args')
@@ -290,6 +291,7 @@ test('a member selects the model and the effort of a Run with the CLI; the harne
     await expect(fact('Effort')).toHaveText('From the factory file')
     await expect.poll(() => existsSync(defaultArgs), { message: 'the harness records its arguments', timeout: 30_000 }).toBe(true)
     const none = readFileSync(defaultArgs, 'utf8').split('\0')
+    expect(none).toContain('--append-system-prompt')
     expect([flagValue(none, '--model'), flagValue(none, '--effort')]).toEqual([null, null])
   } finally {
     for (const id of runIds) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])

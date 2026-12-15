@@ -645,6 +645,34 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_requested none
   end
 
+  test "start_run sends only the model, or only the effort, when only one is given" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    queued = { "id" => "r9", "state" => "queued", "reason" => "", "kind" => "task", "project" => "checkout", "prompt" => "Fix the cart" }
+    task = { "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false }
+    model = stub_dispatcher_start(task.merge("model" => "sonnet"), queued)
+    effort = stub_dispatcher_start(task.merge("effort" => "low"), queued)
+
+    call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", model: "sonnet")
+    call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", effort: "low")
+
+    assert_requested model
+    assert_requested effort
+  end
+
+  test "start_run sends the model of a dev environment, and gives the Dispatcher's refusal as a tool error" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    refused = stub_request(:post, "#{DISPATCHER}/api/v1/runs")
+      .with { |sent| JSON.parse(sent.body).values_at("kind", "model") == [ "environment", "sonnet" ] }
+      .to_return(status: 400, headers: { "Content-Type" => "application/json" },
+        body: { error: "a dev environment takes no model and no effort: it has no agent" }.to_json)
+
+    got = call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "us-east1", model: "sonnet")
+
+    assert_requested refused
+    assert got.error?
+    assert_equal "A dev environment takes no model and no effort: it has no agent", got.text
+  end
+
   test "start_run gives the Dispatcher's refusal of an effort as a tool error" do
     @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").with { |sent| JSON.parse(sent.body)["effort"] == "huge" }

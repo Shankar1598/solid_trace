@@ -79,7 +79,7 @@ class RunDetail
   end
 
   def latest(name)
-    @events.reverse_each.map { |event| attributes(event)[name] }.find(&:present?)
+    RunView.latest(@events, name)
   end
 
   def actor(a)
