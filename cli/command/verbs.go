@@ -153,7 +153,11 @@ solidtrace capture status [--all]
     When the setup command fails, you still get the shell, and its first
     line says where the setup command's output is. With --no-attach, or when stdin or stdout is not a terminal, it
     prints the attach command when the shell is ready, and does not run
-    it. The dev environment ends at a stop (solidtrace stop RUN_ID),
+    it. When the shell is ready and hc (Herdr) is on PATH, it first does
+    what solidtrace env herdr does: it adds the VM to Herdr and starts
+    claude in the checkout. When a Herdr step fails, it gives the error
+    and the hc commands, and the dev environment runs. With no hc on
+    PATH, it says to run solidtrace env herdr RUN_ID later. The dev environment ends at a stop (solidtrace stop RUN_ID),
     after its idle limit with no one
     attached or logged in (default 1 hour), or at its total limit
     (default 12 hours), with a warning in the shell 10 minutes before.
@@ -185,12 +189,18 @@ solidtrace env shell [--root] [--dispatcher URL] [RUN_ID]
     When stdin or stdout is not a terminal, it does not wait: it
     prints the command at once, and says if the shell is ready.
 solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
-    Add the dev environment's VM to Herdr on this computer, as the
-    machine env-RUN_ID, when its shell is ready. It removes a machine of
-    the same name first (a new VM needs a new command), and the
-    env-<id> machines of dev environments that ended. It prints the
-    command that removes the machine. With no hc on PATH, it prints
-    the command that adds it. With --remove, it removes the machine.
+    Add the dev environment's VM to Herdr on this computer, as a
+    machine with the VM's name (env-<name>-RUN_ID), when its shell is
+    ready, and start claude in the checkout in it (hc run --on <vm>
+    --name claude --bg bash -lic claude). When claude already runs
+    there, it says so. It removes a machine of the same name first (a
+    new VM needs a new command), the other machines of RUN_ID (an
+    earlier VM), and the env-* machines of dev environments that ended
+    or that the Dispatcher does not know. When gcloud is on PATH, the
+    via of the machine puts the folder of gcloud first on PATH, because
+    the PATH of the Herdr app can lack it. It prints the command that
+    removes the machine. With no hc on PATH, it prints the commands.
+    With --remove, it removes the machines of RUN_ID.
 ` + runPickerHelp(environmentPick("env"), "your dev environments"),
 		},
 		{

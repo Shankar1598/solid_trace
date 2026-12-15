@@ -930,9 +930,9 @@ To check the second factory, start a Run of the Project (`solidtrace start --pro
 | attach | attaches to the Execution's terminal | `-t sudo -u <run user> hc attach <terminal>` |
 | shell | opens one more login shell of the run user | `-t sudo -n -iu <run user>` |
 | root shell | opens a root shell | `-t sudo -n -i` |
-| Herdr via | the `--via` of `hc machine add` | `-T sudo -n -u <run user> -H hc connect #` |
+| Herdr via | the `--via` of `hc machine add`, with the CLI's `PATH=<folder of gcloud>:"$PATH"` in front | `-T sudo -n -u <run user> -H hc connect #` |
 
-`solidtrace take-over`, `solidtrace start --interactive`, `solidtrace env start` and `solidtrace attach` run the attach command on the person's computer with `sh -c`. `solidtrace env shell [--root]` runs the shell or the root shell, and `solidtrace env herdr` gives the Herdr via to `hc machine add`. The CLI gets the commands from the Dispatcher, which makes them each time that it reads a Run: a change of the setting applies also to the Executions that run. `get_run` gives the four commands, and the Run page the attach command, from the run event of the Execution's start. They are the commands that the Dispatcher made when the Execution started, also after a change of the setting. The prefix has these names:
+`solidtrace take-over`, `solidtrace start --interactive`, `solidtrace env start` and `solidtrace attach` run the attach command on the person's computer with `sh -c`. `solidtrace env shell [--root]` runs the shell or the root shell. `solidtrace env start` and `solidtrace env herdr` give the Herdr via to `hc machine add`. When `gcloud` is on the person's PATH, the CLI puts the folder of `gcloud` in front of the via: `PATH=<folder>:"$PATH" <herdr via>`. The Herdr app can have a PATH with no `gcloud`, and Herdr runs the via with that PATH. The CLI gets the commands from the Dispatcher, which makes them each time that it reads a Run: a change of the setting applies also to the Executions that run. `get_run` gives the four commands, and the Run page the attach command, from the run event of the Execution's start. They are the commands that the Dispatcher made when the Execution started, also after a change of the setting. The prefix has these names:
 
 - `{vm}`: the VM, as Nomad names the node of the Execution's allocation.
 - `{zone}`: the VM's zone, the node's `platform.gce.zone` attribute in Nomad. Off GCE, it is empty.
@@ -951,7 +951,7 @@ DISPATCHER_VM_SSH=gcloud compute ssh {vm} --project PROJECT --zone {zone} --tunn
 
 - `--strict-host-key-checking=no` is a correct addition: a Spot VM comes back with new host keys, and the IAP tunnel already authenticates the connection to the VM.
 - The `--` ends the options of `gcloud`: the suffix goes to ssh.
-- Herdr runs its via as `sh -c '<via> "$1"'`, with its own command line in `$1`. The `#` at the end of the Herdr via makes the shell ignore that line, so the VM runs exactly `hc connect`.
+- Herdr runs its via as `sh -c '<via> "$1"'`, with its own command line in `$1`. The `#` at the end of the Herdr via makes the shell ignore that line, so the VM runs exactly `hc connect`. The CLI's `PATH=<folder>:"$PATH"` prefix goes in front of the via, so the `#` stays at its end.
 
 `DISPATCHER_TAKE_OVER_ATTACH`, the setting of v0.31.0, is not a setting now. A Dispatcher that has it does not start, and its message gives the value of `DISPATCHER_VM_SSH`: the old value with no ` -t sudo -u {run_user} hc attach {terminal}` at its end.
 
