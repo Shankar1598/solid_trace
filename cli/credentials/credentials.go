@@ -31,6 +31,10 @@ const FileName = "credentials.json"
 
 const lockName = "credentials.lock"
 
+// maxFileSize is the most of the file that Read reads. A larger file is not
+// valid.
+const maxFileSize = 1 << 20
+
 // ErrNotSignedIn is the error of Load when there is no sign-in.
 var ErrNotSignedIn = errors.New("not signed in: run 'solidtrace login <Console URL>'")
 
@@ -184,7 +188,7 @@ func (s Store) Read() (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	data, err := io.ReadAll(f)
+	data, err := io.ReadAll(io.LimitReader(f, maxFileSize))
 	if err != nil {
 		return File{}, fmt.Errorf("read %s: %w", s.Path(), err)
 	}
@@ -200,7 +204,7 @@ func (s Store) Read() (File, error) {
 	}
 	if info.Mode().Perm()&0o077 != 0 {
 		invalid := &InvalidFileError{text: fmt.Sprintf("%s can be read or written by other users (mode %o): remove it "+
-			"and run 'solidtrace login' again", s.Path(), info.Mode().Perm())}
+			"and run 'solidtrace login' again", s.Path(), info.Mode().Perm()), Exposed: true}
 		if decodeErr == nil {
 			invalid.Slugs, invalid.Readable = file.Slugs(), true
 		}
@@ -215,9 +219,11 @@ func (s Store) Read() (File, error) {
 // InvalidFileError is the error of Read when the file is not valid: it is
 // not a JSON file of sign-ins, or other users can read or write it. A login
 // replaces such a file. Slugs are the slugs of its sign-ins, when Readable.
+// Exposed tells that other users could read or write the file.
 type InvalidFileError struct {
 	Slugs    []string
 	Readable bool
+	Exposed  bool
 	text     string
 }
 

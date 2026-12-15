@@ -230,21 +230,32 @@ func save(ctx context.Context, store credentials.Store, c credentials.Credential
 }
 
 func warnReplaced(warn io.Writer, store credentials.Store, invalid *credentials.InvalidFileError, kept string) {
-	if !invalid.Readable {
-		fmt.Fprintf(warn, "solidtrace login: %s was not valid and the CLI could not read its sign-ins, so it "+
-			"replaced the file. Run 'solidtrace login' again for each other Organization.\n", store.Path())
-		return
-	}
 	var removed []string
 	for _, slug := range invalid.Slugs {
-		if slug != kept {
-			removed = append(removed, cmp.Or(slug, "the sign-in with no Organization"))
+		switch {
+		case slug == kept:
+		case slug == "":
+			removed = append(removed, "the sign-in with no Organization")
+		default:
+			removed = append(removed, fmt.Sprintf("%q", slug))
 		}
 	}
-	if len(removed) > 0 {
+	switch {
+	case !invalid.Readable:
+		fmt.Fprintf(warn, "solidtrace login: %s was not valid and the CLI could not read its sign-ins, so it "+
+			"replaced the file. Run 'solidtrace login' again for each other Organization.", store.Path())
+	case len(removed) > 0:
 		fmt.Fprintf(warn, "solidtrace login: %s was not valid, so the CLI replaced it and removed these sign-ins: %s. "+
-			"Run 'solidtrace login' again for each.\n", store.Path(), strings.Join(removed, ", "))
+			"Run 'solidtrace login' again for each.", store.Path(), strings.Join(removed, ", "))
+	case invalid.Exposed:
+		fmt.Fprintf(warn, "solidtrace login: %s was not valid, so the CLI replaced it.", store.Path())
+	default:
+		return
 	}
+	if invalid.Exposed {
+		fmt.Fprint(warn, " Other users could read its tokens, so sign out of its sign-ins in Console, Settings.")
+	}
+	fmt.Fprintln(warn)
 }
 
 func printNotice(out io.Writer, list agentapi.CapturedRepositories) {

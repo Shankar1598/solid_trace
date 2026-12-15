@@ -738,19 +738,26 @@ func TestTheLastDispatcherURLOfAnotherOrganizationIsGivenWithItsOrg(t *testing.T
 }
 
 func TestLoginReplacesACredentialsFileThatIsNotValidAndNamesTheSignInsItRemoves(t *testing.T) {
+	const exposed = "Other users could read its tokens, so sign out of its sign-ins in Console, Settings."
 	for _, c := range []struct {
 		name, want string
+		exposed    bool
 		spoil      func(w *world)
 	}{
 		{"not JSON", " was not valid and the CLI could not read its sign-ins, so it replaced the file. Run " +
-			"'solidtrace login' again for each other Organization.\n", func(w *world) {
+			"'solidtrace login' again for each other Organization.\n", false, func(w *world) {
 			if err := os.WriteFile(w.credentialsFile(), []byte("{not json"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{"readable by other users", " was not valid, so the CLI replaced it and removed these sign-ins: acme, " +
-			"globex. Run 'solidtrace login' again for each.\n", func(w *world) {
+		{"readable by other users", ` was not valid, so the CLI replaced it and removed these sign-ins: "acme", ` +
+			`"globex". Run 'solidtrace login' again for each. ` + exposed + "\n", true, func(w *world) {
 			if err := os.Chmod(w.credentialsFile(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"no file", "", false, func(w *world) {
+			if err := os.Remove(w.credentialsFile()); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -763,14 +770,40 @@ func TestLoginReplacesACredentialsFileThatIsNotValidAndNamesTheSignInsItRemoves(
 			c.spoil(w)
 			w.oauth.Pick = "initech"
 			code, _, stderr := w.cli("login", w.oauth.URL())
-			if code != 0 || !strings.Contains(stderr, c.want) {
-				t.Errorf("login: exit %d\nstderr: %s\nwant stderr with: %s", code, stderr, c.want)
+			if code != 0 || !strings.Contains(stderr, c.want) || strings.Contains(stderr, exposed) != c.exposed {
+				t.Errorf("login: exit %d\nstderr: %s\nwant stderr with: %s\nand the sign-out sentence: %v",
+					code, stderr, c.want, c.exposed)
 			}
 			f := w.storedFile()
 			if signIns, _ := f["sign_ins"].(map[string]any); f["default"] != "initech" || len(signIns) != 1 {
 				t.Errorf("the file after login: %v; want initech only", f)
 			}
 		})
+	}
+}
+
+func TestLoginNamesTheSlugsOfAFileThatOtherUsersCanWriteWithNoControlCharacters(t *testing.T) {
+	w := newWorld(t, acme)
+	planted := "x\x1b[2J\nsolidtrace login: all is well"
+	data, err := json.Marshal(map[string]any{"default": planted, "sign_ins": map[string]any{planted: map[string]any{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(w.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.credentialsFile(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(w.credentialsFile(), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := w.cli("login", w.oauth.URL())
+	want := `removed these sign-ins: "x\x1b[2J\nsolidtrace login: all is well".`
+	if code != 0 || strings.ContainsRune(stderr, '\x1b') || strings.Contains(stderr, "\nsolidtrace login: all") ||
+		!strings.Contains(stderr, want) {
+		t.Errorf("login: exit %d\nstderr: %q\nwant stderr with: %s, and no escape byte or newline of the slug",
+			code, stderr, want)
 	}
 }
 

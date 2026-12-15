@@ -119,6 +119,22 @@ func TestNoFileIsNoSignIn(t *testing.T) {
 	}
 }
 
+func TestAFileOverOneMiBThatOtherUsersCanWriteIsNotReadForItsSignIns(t *testing.T) {
+	store := credentials.Store{Dir: t.TempDir()}
+	data := `{"default":"acme","sign_ins":{"acme":{"person":"` + strings.Repeat("x", 2<<20) + `"}}}`
+	if err := os.WriteFile(store.Path(), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(store.Path(), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	_, err := store.Read()
+	invalid, ok := errors.AsType[*credentials.InvalidFileError](err)
+	if !ok || invalid.Readable || !invalid.Exposed {
+		t.Errorf("err = %#v, want an InvalidFileError that is exposed and not readable", err)
+	}
+}
+
 func TestPutOnAZeroFileKeepsTheSignInAsTheDefault(t *testing.T) {
 	var f credentials.File
 	f.Put(signIn("acme"), false)
