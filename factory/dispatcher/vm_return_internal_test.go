@@ -60,7 +60,7 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 			s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 			at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 			environmentRun(t, s, at, c.started)
-			if err := s.setPlace("e1", place{vm: "env-r1"}); err != nil {
+			if err := s.setPlace("e1", place{vm: "env-ana-r1"}); err != nil {
 				t.Fatal(err)
 			}
 			if c.started {
@@ -80,15 +80,15 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 				t.Errorf("the VM commands are %+v: the VM that is lost is not deleted", cmds)
 			}
 			nextExecution(t, s, "e2", at.Add(time.Hour+time.Second), false)
-			if err := s.setPlace("e2", place{vm: "env-r1"}); err != nil {
+			if err := s.setPlace("e2", place{vm: "env-ana-r1"}); err != nil {
 				t.Fatal(err)
 			}
 			run, err := s.startExecution("e2", at.Add(time.Hour+time.Second), defaultLimits, logsStart{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-r1" {
-				t.Errorf("the next Execution goes to the node %q (%v), want env-r1", c.vm, err)
+			if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-ana-r1" {
+				t.Errorf("the next Execution goes to the node %q (%v), want env-ana-r1", c.vm, err)
 			}
 			if run.form != dispatcherapi.FormInteractive {
 				t.Errorf("the next Execution's form is %q, want a take-over", run.form)
@@ -295,7 +295,7 @@ func lostAndWaiting(t *testing.T, s *store, at, lost time.Time) {
 	if _, err := s.startExecution("e1", at, defaultLimits, logsStart{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, at); err != nil {
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-ana-r1"}, nil, at); err != nil {
 		t.Fatal(err)
 	}
 	readyShell(t, s, "e1", at)
@@ -313,19 +313,19 @@ func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
 		lostAndWaiting(t, s, at, at.Add(-DefaultEnvironmentReturnWait-time.Second))
 	})
 	got := w.log(t, 3)
-	if !slices.Contains(got, "stop w2") || !slices.Contains(got, "delete env-r1") ||
-		!slices.Contains(got, "create env-r1-2 data-r1") {
-		t.Fatalf("the commands are %q, want the stop of w2, the delete of env-r1 and the create of env-r1-2", got)
+	if !slices.Contains(got, "stop w2") || !slices.Contains(got, "delete env-ana-r1") ||
+		!slices.Contains(got, "create env-ana-r1-2 data-r1") {
+		t.Fatalf("the commands are %q, want the stop of w2, the delete of env-ana-r1 and the create of env-ana-r1-2", got)
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM executions WHERE id = 'e2' AND state = ? AND end_reason = ?`,
-		dispatcherapi.ExecutionEnded, "the VM env-r1 did not come back in 15m0s"); n != 1 {
-		t.Error("the Execution that waited for env-r1 did not end with the reason")
+		dispatcherapi.ExecutionEnded, "the VM env-ana-r1 did not come back in 15m0s"); n != 1 {
+		t.Error("the Execution that waited for env-ana-r1 did not end with the reason")
 	}
 	replaced := func() bool {
 		for _, ev := range w.solidTrace.RunEvents() {
 			reason, _ := ev["run.reason"].(string)
-			if ev["event.kind"] == eventQueued && ev["vm.replaced"] == "env-r1" && ev["run.vm"] == "env-r1-2" &&
-				strings.HasPrefix(reason, "the VM env-r1 did not come back in 15m0s") {
+			if ev["event.kind"] == eventQueued && ev["vm.replaced"] == "env-ana-r1" && ev["run.vm"] == "env-ana-r1-2" &&
+				strings.HasPrefix(reason, "the VM env-ana-r1 did not come back in 15m0s") {
 				return true
 			}
 		}
@@ -333,7 +333,26 @@ func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
 	}
 	for deadline := time.Now().Add(5 * time.Second); !replaced(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("no queued run event says that env-r1-2 replaced env-r1")
+			t.Fatal("no queued run event says that env-ana-r1-2 replaced env-ana-r1")
+		}
+	}
+}
+
+func TestANewVMKeepsTheNameOfTheVMThatItReplaces(t *testing.T) {
+	const id = "abcdefgh234567qr"
+	for _, c := range []struct {
+		old  string
+		n    int
+		want string
+	}{
+		{"env-alice-" + id, 2, "env-alice-" + id + "-2"},
+		{"env-alice-" + id + "-2", 3, "env-alice-" + id + "-3"},
+		{"env-" + id, 2, "env-" + id + "-2"},
+		{"env-" + id + "-2", 3, "env-" + id + "-3"},
+		{"vm-of-another-name", 2, "env-" + id + "-2"},
+	} {
+		if got := replacementVM(c.old, id, c.n); got != c.want {
+			t.Errorf("VM %d of the Run after %s is %s, want %s", c.n, c.old, got, c.want)
 		}
 	}
 }
@@ -342,19 +361,19 @@ func TestTheReasonsOfALostDevEnvironmentSayThatItKeepsItsDataDisk(t *testing.T) 
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 	environmentRun(t, s, at, false)
-	choose(t, s, "env-r1", at)
+	choose(t, s, "env-ana-r1", at)
 	lostAndWaiting(t, s, at, at)
 	waiting := runState(t, s, "r1").Reason
 	if _, err := s.replaceVM("r1", DefaultEnvironmentReturnWait, at.Add(DefaultEnvironmentReturnWait)); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, s, `SELECT count(*) FROM vms WHERE name = 'env-r1-2' AND data_disk = 'data-r1'`); n != 1 {
-		t.Fatal("the new VM env-r1-2 does not have the data disk data-r1 of env-r1")
+	if n := count(t, s, `SELECT count(*) FROM vms WHERE name = 'env-ana-r1-2' AND data_disk = 'data-r1'`); n != 1 {
+		t.Fatal("the new VM env-ana-r1-2 does not have the data disk data-r1 of env-ana-r1")
 	}
 	for _, c := range []struct{ when, reason, want string }{
 		{"while the Run waits for its VM", waiting, "a new VM continues the dev environment with the same data disk"},
 		{"after the replacement", runState(t, s, "r1").Reason,
-			"a new VM, env-r1-2, continues the dev environment with the same data disk"},
+			"a new VM, env-ana-r1-2, continues the dev environment with the same data disk"},
 		{"after 4 lost VMs before the shell", reasonLostBeforeShell(4),
 			"its data disk stays for the next dev environment of the branch"},
 	} {
@@ -378,17 +397,17 @@ func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
 	})
 	w.log(t, 3)
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if vms, err := w.s.runVMs(); err == nil && len(vms) == 1 && vms[0].vm == "env-r1-2" && vms[0].created {
+		if vms, err := w.s.runVMs(); err == nil && len(vms) == 1 && vms[0].vm == "env-ana-r1-2" && vms[0].created {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the VM loop did not delete env-r1 and make env-r1-2: the commands are %q", w.log(t, 1))
+			t.Fatalf("the VM loop did not delete env-ana-r1 and make env-ana-r1-2: the commands are %q", w.log(t, 1))
 		}
 	}
 	time.Sleep(200 * time.Millisecond)
 	got := w.log(t, 3)
 	slices.Sort(got)
-	if want := []string{"create env-r1-2 data-r1", "delete env-r1", "stop w2"}; !slices.Equal(got, want) {
+	if want := []string{"create env-ana-r1-2 data-r1", "delete env-ana-r1", "stop w2"}; !slices.Equal(got, want) {
 		t.Errorf("the commands are %q, want %q", got, want)
 	}
 }
@@ -397,7 +416,7 @@ func TestALostVMPastTheReturnWaitGetsANewVMThatTheNextExecutionKnowsIsNew(t *tes
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	environmentRun(t, s, at, false)
-	if err := s.setPlace("e1", place{vm: "env-r1"}); err != nil {
+	if err := s.setPlace("e1", place{vm: "env-ana-r1"}); err != nil {
 		t.Fatal(err)
 	}
 	lost := at.Add(time.Hour)
@@ -410,28 +429,28 @@ func TestALostVMPastTheReturnWaitGetsANewVMThatTheNextExecutionKnowsIsNew(t *tes
 		t.Fatalf("at the wait limit, the Runs whose VM is lost are %v (%v), want r1", runs, err)
 	}
 	r, err := s.replaceVM("r1", wait, lost.Add(wait))
-	if err != nil || r.old != "env-r1" || r.vm != "env-r1-2" || !slices.Equal(r.workloads, []string{"w2"}) {
-		t.Fatalf("the replacement is %+v (%v), want env-r1-2 for env-r1, and the stop of w2", r, err)
+	if err != nil || r.old != "env-ana-r1" || r.vm != "env-ana-r1-2" || !slices.Equal(r.workloads, []string{"w2"}) {
+		t.Fatalf("the replacement is %+v (%v), want env-ana-r1-2 for env-ana-r1, and the stop of w2", r, err)
 	}
 	vms, err := s.runVMs()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []vmCommand{{op: vmDelete, run: "r1", vm: "env-r1", machineKind: "dev-us-east1", replaced: true},
-		{op: vmCreate, run: "r1", vm: "env-r1-2", machineKind: "dev-us-east1"}}
+	want := []vmCommand{{op: vmDelete, run: "r1", vm: "env-ana-r1", machineKind: "dev-us-east1", replaced: true},
+		{op: vmCreate, run: "r1", vm: "env-ana-r1-2", machineKind: "dev-us-east1"}}
 	if got := vmCommands(vms, false); !slices.Equal(got, want) {
 		t.Errorf("the VM commands are %+v, want %+v", got, want)
 	}
 	nextExecution(t, s, "e3", lost.Add(wait), false)
-	if err := s.setPlace("e3", place{vm: "env-r1-2"}); err != nil {
+	if err := s.setPlace("e3", place{vm: "env-ana-r1-2"}); err != nil {
 		t.Fatal(err)
 	}
 	run, err := s.startExecution("e3", lost.Add(wait), defaultLimits, logsStart{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-r1-2" {
-		t.Errorf("the next Execution goes to the node %q (%v), want env-r1-2", c.vm, err)
+	if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-ana-r1-2" {
+		t.Errorf("the next Execution goes to the node %q (%v), want env-ana-r1-2", c.vm, err)
 	}
 	if run.restore == nil || run.restore.Run != "" || !slices.Equal(run.restore.Executions, []string{"e1"}) {
 		t.Errorf("the Restore on the new VM is %+v, want the Run's own save of e1", run.restore)
@@ -443,8 +462,8 @@ func TestALostVMPastTheReturnWaitGetsANewVMThatTheNextExecutionKnowsIsNew(t *tes
 	if _, err := s.loseMachine("e3", lost.Add(wait)); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := s.replaceVM("r1", wait, lost.Add(2*wait)); err != nil || r.vm != "env-r1-3" {
-		t.Errorf("the second replacement is %+v (%v), want env-r1-3", r, err)
+	if r, err := s.replaceVM("r1", wait, lost.Add(2*wait)); err != nil || r.vm != "env-ana-r1-3" {
+		t.Errorf("the second replacement is %+v (%v), want env-ana-r1-3", r, err)
 	}
 }
 

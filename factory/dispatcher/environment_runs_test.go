@@ -66,7 +66,7 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 	first := run.ID
 	for i, ev := range env.WaitForRunEvents(first, 3) {
 		if ev["run.kind"] != "environment" || ev["run.machine_kind"] != "dev-us-east1" ||
-			ev["run.vm"] != "env-"+strings.ToLower(first) {
+			ev["run.vm"] != "env-ana-"+strings.ToLower(first) {
 			t.Errorf("run event %d (%v): kind %v, machine kind %v, VM %v", i+1, ev["event.kind"], ev["run.kind"],
 				ev["run.machine_kind"], ev["run.vm"])
 		}
@@ -302,12 +302,12 @@ func TestThePoolMaximumCountsTheVMsThatAreNotDeleted(t *testing.T) {
 
 	var first dispatcherapi.Run
 	startEnvironment(ana, "dev-us-west1").JSON(t, &first)
-	waitFor(t, "the create of the first VM", func() bool { return strings.Contains(written(), "create env-"+first.ID) })
+	waitFor(t, "the create of the first VM", func() bool { return strings.Contains(written(), "create env-ana-"+first.ID) })
 	if a := ana.API("POST", "/api/v1/runs/"+first.ID+"/stop", nil); a.Status != http.StatusOK {
 		t.Fatalf("the stop: %d %s", a.Status, a.Body)
 	}
 	waitFor(t, "the failed delete of the first VM", func() bool {
-		return strings.Contains(written(), "delete-failed env-"+first.ID)
+		return strings.Contains(written(), "delete-failed env-ana-"+first.ID)
 	})
 
 	a := startEnvironment(ben, "dev-us-west1")
@@ -455,7 +455,7 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 
 	var first, second, task dispatcherapi.Run
 	startEnvironment(ana, "dev-us-east1").JSON(t, &first)
-	vm := "env-" + first.ID
+	vm := "env-ana-" + first.ID
 	disk := "data-" + first.ID
 	waitFor(t, "the create of the first VM", func() bool { return written() == "create "+vm+" dev-us-east1 "+disk+"\n" })
 	waitFor(t, "the dispatch of the first dev environment", func() bool { return runner.node(first.ID) != "" })
@@ -478,7 +478,7 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 	})
 	startEnvironment(ana, "dev-us-east1").JSON(t, &second)
 	waitFor(t, "the create of the second VM with the first one's data disk", func() bool {
-		return strings.HasSuffix(written(), "create env-"+second.ID+" dev-us-east1 "+disk+"\n")
+		return strings.HasSuffix(written(), "create env-ana-"+second.ID+" dev-us-east1 "+disk+"\n")
 	})
 	if second.ID == first.ID {
 		t.Error("the second dev environment has the first one's Run")

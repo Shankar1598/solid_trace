@@ -23,7 +23,7 @@ func TestTheVMOfADevEnvironmentIsAValidInstanceName(t *testing.T) {
 		strings.Repeat("a", 70):        "env-" + strings.Repeat("a", 59),
 		strings.Repeat("a", 58) + "_b": "env-" + strings.Repeat("a", 58),
 	} {
-		got := environmentVM(runID)
+		got := environmentVM("", runID)
 		if got != want {
 			t.Errorf("the VM of the Run %q is %q, want %q", runID, got, want)
 		}
@@ -33,8 +33,34 @@ func TestTheVMOfADevEnvironmentIsAValidInstanceName(t *testing.T) {
 	}
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
 	environmentRun(t, s, time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC), false)
-	if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-r1" {
-		t.Errorf("the dev environment's Execution goes to the node %q (%v), want env-r1", c.vm, err)
+	if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-ana-r1" {
+		t.Errorf("the dev environment's Execution goes to the node %q (%v), want env-ana-r1", c.vm, err)
+	}
+}
+
+func TestTheVMOfADevEnvironmentHasTheFirstNameOfItsStarter(t *testing.T) {
+	const id = "abcdefgh234567qr"
+	for _, c := range []struct {
+		name, email, runID, want string
+	}{
+		{"Alice Smith", "asmith@example.com", id, "env-alice-" + id},
+		{"José", "jose@example.com", id, "env-jos-" + id},
+		{"  Ana\tLima", "ana@example.com", id, "env-ana-" + id},
+		{"Bartholomew Jones", "bj@example.com", id, "env-bartholome-" + id},
+		{"Иван Петров", "Ivan.Petrov+dev@example.com", id, "env-ivanpetrov-" + id},
+		{"Иван", "иван@example.com", id, "env-" + id},
+		{"", "", id, "env-" + id},
+		{"Alice", "alice@example.com", strings.Repeat("a", 70), "env-alice-" + strings.Repeat("a", 53)},
+	} {
+		run := storedRun{Run: dispatcherapi.Run{ID: c.runID}}
+		run.asEnvironment(MachineKind{Name: "dev-us-east1", Purpose: PurposeEnvironment},
+			person{id: "1", name: c.name, email: c.email}, false)
+		if run.vm != c.want {
+			t.Errorf("the VM of %q <%s> is %q, want %q", c.name, c.email, run.vm, c.want)
+		}
+		if len(run.vm) > 63 || !shellSafe.MatchString(run.vm) {
+			t.Errorf("the VM %q is not a valid instance name", run.vm)
+		}
 	}
 }
 
@@ -136,7 +162,7 @@ func TestTheVMOfADevEnvironmentIsDeletedAtEachEnd(t *testing.T) {
 			if err := c.end(s); err != nil {
 				t.Fatal(err)
 			}
-			want := []vmCommand{{op: vmDelete, run: "r1", vm: "env-r1", machineKind: "dev-us-east1"}}
+			want := []vmCommand{{op: vmDelete, run: "r1", vm: "env-ana-r1", machineKind: "dev-us-east1"}}
 			if got := vmCommands([]runVM{vmOf(t, s)}, false); !reflect.DeepEqual(got, want) {
 				t.Errorf("the ended dev environment's commands are %+v, want %+v", got, want)
 			}
@@ -263,18 +289,18 @@ func (w *vmWorld) log(t *testing.T, n int) []string {
 
 func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing.T) {
 	w := newVMWorld(t, "echo create {vm} {kind} {data_disk} >>LOG", "echo delete {vm} {kind} >>LOG", nil)
-	if got := w.log(t, 1); got[0] != "create env-r1 dev-us-east1 data-r1" {
-		t.Fatalf("the commands are %q, want the create of env-r1", got)
+	if got := w.log(t, 1); got[0] != "create env-ana-r1 dev-us-east1 data-r1" {
+		t.Fatalf("the commands are %q, want the create of env-ana-r1", got)
 	}
 	within(t, "the record of the create", func() bool { v := vmOf(t, w.s); return v.created && v.createError == "" })
 	if err := w.s.stopRun("7", "r1", ana, "stopped by "+ana.name, w.now); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.log(t, 3); got[1] != "stop w" || got[2] != "delete env-r1 dev-us-east1" {
-		t.Fatalf("the commands are %q, want the stop of the workload w, then the delete of env-r1", got)
+	if got := w.log(t, 3); got[1] != "stop w" || got[2] != "delete env-ana-r1 dev-us-east1" {
+		t.Fatalf("the commands are %q, want the stop of the workload w, then the delete of env-ana-r1", got)
 	}
 	within(t, "the time of the VM's delete", func() bool {
-		return count(t, w.s, `SELECT count(*) FROM vms WHERE name = 'env-r1' AND deleted_at IS NOT NULL`) == 1
+		return count(t, w.s, `SELECT count(*) FROM vms WHERE name = 'env-ana-r1' AND deleted_at IS NOT NULL`) == 1
 	})
 	time.Sleep(200 * time.Millisecond)
 	if got := w.log(t, 3); len(got) != 3 {
@@ -291,9 +317,9 @@ func TestAFailedCreateIsTriedAgain(t *testing.T) {
 		t.Errorf("the Run's VM is %+v, want the create's error", v)
 	}
 	warnings := w.vmWarnings(t, 1)
-	if len(warnings) != 1 || warnings[0]["factory.run"] != "r1" || warnings[0]["factory.vm"] != "env-r1" ||
+	if len(warnings) != 1 || warnings[0]["factory.run"] != "r1" || warnings[0]["factory.vm"] != "env-ana-r1" ||
 		warnings[0]["factory.machine_kind"] != "dev-us-east1" {
-		t.Errorf("the warning Logs after 3 failures are %v, want one, with the Run r1 and the VM env-r1", warnings)
+		t.Errorf("the warning Logs after 3 failures are %v, want one, with the Run r1 and the VM env-ana-r1", warnings)
 	}
 	if err := os.WriteFile(filepath.Join(w.dir, "capacity"), nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -368,7 +394,7 @@ func TestACreateThatWaitsForSpotCapacityDoesNotSayThatItFailed(t *testing.T) {
 func TestTheDeleteOfAnEndedDevEnvironmentRunsAfterARestart(t *testing.T) {
 	w := newVMWorld(t, "echo create {data_disk} >>LOG", "echo delete {vm} >>LOG; test -e DIR/deletable",
 		func(s *store, at time.Time) {
-			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, at); err != nil {
+			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-ana-r1"}, nil, at); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.stopRun("7", "r1", ana, "stopped by "+ana.name, at); err != nil {
@@ -376,8 +402,8 @@ func TestTheDeleteOfAnEndedDevEnvironmentRunsAfterARestart(t *testing.T) {
 			}
 		})
 	got := w.log(t, 4)
-	if want := []string{"stop w", "delete env-r1", "stop w", "delete env-r1"}; !reflect.DeepEqual(got[:4], want) {
-		t.Errorf("the commands are %q, want %q: the delete of env-r1, again after it failed", got, want)
+	if want := []string{"stop w", "delete env-ana-r1", "stop w", "delete env-ana-r1"}; !reflect.DeepEqual(got[:4], want) {
+		t.Errorf("the commands are %q, want %q: the delete of env-ana-r1, again after it failed", got, want)
 	}
 	if err := os.WriteFile(filepath.Join(w.dir, "deletable"), nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -496,14 +522,14 @@ func TestTheStopOfADevEnvironmentsWorkloadHasALimit(t *testing.T) {
 func TestTheVMOfAnEndedDevEnvironmentIsDeletedWhenNoEnvironmentKindIsLeft(t *testing.T) {
 	w := newVMWorldOf(t, []MachineKind{{Name: "standard", MemoryMB: 1024}}, "",
 		"echo delete {vm} >>LOG", func(s *store, at time.Time) {
-			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, at); err != nil {
+			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-ana-r1"}, nil, at); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.stopRun("7", "r1", ana, "stopped by "+ana.name, at); err != nil {
 				t.Fatal(err)
 			}
 		})
-	if got, want := w.log(t, 2), []string{"stop w", "delete env-r1"}; !reflect.DeepEqual(got, want) {
+	if got, want := w.log(t, 2), []string{"stop w", "delete env-ana-r1"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the commands are %q, want %q", got, want)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {

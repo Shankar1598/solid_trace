@@ -257,7 +257,7 @@ func (run *storedRun) asEnvironment(k MachineKind, p person, fresh bool) {
 	run.Kind = dispatcherapi.RunEnvironment
 	run.fresh = fresh
 	run.MachineKind = k.Name
-	run.vm = environmentVM(run.ID)
+	run.vm = environmentVM(vmNamePart(p), run.ID)
 	run.Title = "Dev environment on " + k.Name
 	if run.baseBranch != "" {
 		run.Title += " from " + run.baseBranch
@@ -270,7 +270,54 @@ func (run *storedRun) asEnvironment(k MachineKind, p person, fresh bool) {
 // or disk name.
 const maxVMName = 63
 
-func environmentVM(runID string) string { return instanceName("env-", runID) }
+// maxVMNamePart is the longest name part of a dev environment's VM name.
+const maxVMNamePart = 10
+
+// vmNamePart is the part of a dev environment's VM name that names its
+// starter: the first word of their name, else the local part of their
+// email, in lowercase, with only a-z and 0-9, at most maxVMNamePart
+// characters. It is "" when neither has such a character.
+func vmNamePart(p person) string {
+	var first string
+	if words := strings.Fields(p.name); len(words) > 0 {
+		first = words[0]
+	}
+	local, _, _ := strings.Cut(p.email, "@")
+	for _, s := range []string{first, local} {
+		part := strings.Map(func(r rune) rune {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+				return -1
+			}
+			return r
+		}, strings.ToLower(s))
+		if part != "" {
+			return part[:min(len(part), maxVMNamePart)]
+		}
+	}
+	return ""
+}
+
+// environmentVM is the name of a dev environment's VM:
+// env-<name part>-<run id>, or env-<run id> with no name part.
+func environmentVM(namePart, runID string) string {
+	prefix := "env-"
+	if namePart != "" {
+		prefix += namePart + "-"
+	}
+	return instanceName(prefix, runID)
+}
+
+// replacementVM is the name of the nth VM of the dev environment runID: the
+// name of the VM that it replaces, old, cut after the Run id, then -n. An
+// old name with no Run id gives env-<run id>-n.
+func replacementVM(old, runID string, n int) string {
+	base := environmentVM("", runID)
+	id := strings.TrimPrefix(base, "env-")
+	if i := strings.LastIndex(old, id); i >= 0 {
+		base = old[:i+len(id)]
+	}
+	return fmt.Sprintf("%s-%d", base, n)
+}
 
 func instanceName(prefix, runID string) string {
 	name := []byte(prefix + strings.ToLower(runID))
