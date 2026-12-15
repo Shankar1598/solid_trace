@@ -327,6 +327,8 @@ function Facts({ view }: { view: RunProps }) {
         </a>
       )
       : <None text="No PR" />],
+    ['Model', run.model ? <span className="font-mono text-xs">{run.model}</span> : <None text="From the factory file" />],
+    ['Effort', run.effort ? <span className="font-mono text-xs">{run.effort}</span> : <None text="From the factory file" />],
     ['Agent sessions', view.agent_sessions.length
       ? <span className="flex flex-col gap-0.5">{view.agent_sessions.map(s => <Link key={s.id} href={s.path} className="truncate font-mono text-xs underline underline-offset-2" title={s.id}>{s.id}</Link>)}</span>
       : <None />],

@@ -37,6 +37,8 @@ export interface RunRow {
   run_kind: string
   machine_kind?: string
   vm?: string
+  model?: string
+  effort?: string
   actor: RunActor
   pr: { url: string; outcome: string }
   executions: number

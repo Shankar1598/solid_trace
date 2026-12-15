@@ -10,7 +10,9 @@ module McpTools
       Reads one Run of an Organization from its run events in the Agent Project, and links to its Run page.
       run has its fields as its last event shows them: state and reason, run_kind (task, or environment for a
       dev environment), Project, repository, folder, base_branch, trigger, title, actor, PR (url and outcome), the count
-      of Executions, active, closed and last_event_at, and for a dev environment machine_kind and vm.
+      of Executions, active, closed and last_event_at, model and effort (the model and the effort that the person
+      selected at the start; empty when there was no choice, and then the factory file applies), and for a dev
+      environment machine_kind and vm.
       A dev environment is a person's shell on a new VM, with no agent, report or PR. Its answer starts with attach,
       the command that attaches to its shell (null when its Execution does not run), shell (a command that opens one
       more login shell of the run user), root_shell (sudo -i: it needs the role roles/compute.osAdminLogin on the VM),
@@ -34,8 +36,8 @@ module McpTools
       result pass or fail, exit_status, time, output_tail) and the paths of its Run artifacts. events lists each run event in
       order, with its kind, state, actor, message and details, its other Attributes, which show the interventions.
       A harness_loaded event says what Claude Code loaded in a headless Execution: harness.model, harness.effort (the
-      effort that the factory gave; empty when the factory gave none, and then the repository's Claude Code settings or the
-      Claude account's default apply), harness.plugins (each name with its
+      effort that the Execution gave: the Run's choice, else the factory file's; empty when there was none, and then
+      the repository's Claude Code settings or the Claude account's default apply), harness.plugins (each name with its
       version), harness.skills and harness.agents.
       logs reads the Run Logs (the output of the containers and the listed files of the Run's VM): project, query,
       from and to, the arguments of query_logs. It is there when an Execution had [logs] in its Factory file, also

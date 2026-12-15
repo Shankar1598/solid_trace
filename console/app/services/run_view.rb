@@ -27,6 +27,13 @@ class RunView
     { form: attributes["execution.form"].presence, **VM_COMMANDS.transform_values { |name| attributes[name].presence } }.compact
   end
 
+  # The model and the effort that the person selected at the start; "" when
+  # there was no choice, and then the factory file applies.
+  def self.choice(events)
+    { "model" => "run.model", "effort" => "run.effort" }
+      .transform_values { |name| events.reverse_each.map { |log| log.dig("attributes", name) }.find(&:present?).to_s }
+  end
+
   def self.agent_session_ids(events)
     events.filter_map { |log| log.dig("attributes", "agent.session_id").presence }.uniq
   end
@@ -155,7 +162,7 @@ class RunView
   end
 
   def run
-    answer&.dig("run") || empty_run
+    @run ||= (answer&.dig("run") || empty_run).merge(RunView.choice(raw_events))
   end
 
   def stoppable?

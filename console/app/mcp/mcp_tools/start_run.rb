@@ -23,8 +23,11 @@ module McpTools
       Factory settings, a task with no prompt or with machine_kind or fresh, a dev environment with a prompt, a
       machine_kind that is not an environment machine kind, a full machine kind, a dev environment of a person who has
       no Personal Bitbucket token or no Personal Claude token (the refusal names each token that is missing and gives
-      the link of the person's Account page in Console, where only the person sets it), a prompt over 64 KiB, and a
-      branch that is not a branch name.
+      the link of the person's Account page in Console, where only the person sets it), a prompt over 64 KiB, a
+      branch that is not a branch name, a model with a space or with - at its start, an effort that Claude Code does
+      not have, and a dev environment with a model or an effort. model and effort select the model and the effort of
+      each Execution of a task Run. Each one has priority over the model or the effort of the repository's
+      .solidtrace/factory.toml.
     TEXT
     writes!(open_world: true)
     needs_factory!
@@ -41,10 +44,15 @@ module McpTools
     argument :interactive, { type: "boolean", description: "Start a task Run in a terminal that you attach to. Default false." }
     argument :fresh, { type: "boolean", description: "Only for a dev environment: start on a new empty data disk with a clean checkout, " \
                                                      "and restore no saved work. The old data disk stays until its delete time. Default false." }
+    argument :model, { type: "string", description: "Only for a task Run: the model of its agent, an alias such as sonnet or a model id. " \
+                                                    "With none, the factory file's model applies." }
+    argument :effort, { type: "string", description: "Only for a task Run: the effort of its agent, such as high. The tool refuses an " \
+                                                     "effort that Claude Code does not have. With none, the factory file's effort applies." }
 
     def run
       body = { project: project.slug, prompt: arguments[:prompt].to_s.presence, branch: arguments[:branch].to_s.presence,
-               machine_kind: arguments[:machine_kind].to_s.strip.presence }.compact
+               machine_kind: arguments[:machine_kind].to_s.strip.presence, model: arguments[:model].to_s.strip.presence,
+               effort: arguments[:effort].to_s.strip.presence }.compact
       body[:kind] = arguments[:kind].presence || RunKind::TASK
       body[:interactive] = arguments[:interactive] == true
       body[:fresh] = true if arguments[:fresh] == true

@@ -5,7 +5,7 @@ class RunDetail
   EXECUTION_ENDED = "execution_ended"
   REPORT = "report"
   SNAPSHOT = %w[
-    run.id run.seq event.id event.kind run.state run.reason run.trigger run.title run.executions
+    run.id run.seq event.id event.kind run.state run.reason run.trigger run.title run.executions run.model run.effort
     run.pr.url run.pr.outcome run.base_branch run.kind run.machine_kind run.vm execution.id factory.project repository folder
     run.started_by.kind run.started_by.id run.started_by.name actor.kind actor.id actor.name file
   ].freeze
@@ -21,7 +21,7 @@ class RunDetail
 
   def run
     fields = @summary.except("seq", "time", "kind")
-    fields.merge("base_branch" => latest("run.base_branch"),
+    fields.merge("base_branch" => latest("run.base_branch"), **RunView.choice(@events),
       "last_event_at" => time(@summary["time"]))
   end
 
