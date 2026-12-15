@@ -300,11 +300,11 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
     runIds.push(viaMcp.id)
     expect(viaMcp.state).toBe('queued')
     expect(viaMcp.reason).toContain('queued to start in a terminal for')
-    await expect.poll(async () => {
+    await expect(async () => {
       const got = await tool('get_run', { run: viaMcp.id })
-      return [got.run.state, ...got.executions.map((e: { form: string; attach: string | null }) => [e.form, Boolean(e.attach)])]
-    }, { message: `get_run gives the take-over Execution of the Run that start_run started\n${flowstackLog()}`, timeout: 60_000 })
-      .toEqual(['taken_over', ['interactive', true]])
+      expect([got.run.state, ...got.executions.map((e: { form: string; attach: string | null }) => [e.form, Boolean(e.attach)])])
+        .toEqual(['taken_over', ['interactive', true]])
+    }, `get_run gives the take-over Execution of the Run that start_run started\n${flowstackLog()}`).toPass({ timeout: 60_000 })
 
     await control('POST', `/terminals/${terminalsBefore + 1}/type`, { line: '!echo mine >person.txt && echo typed', want: 'typed' })
 
@@ -426,8 +426,8 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     expect(started.kind, 'start_run calls the Run\'s kind run_kind, as get_run does').toBeUndefined()
     expect(started.reason).toContain('queued to start in a terminal for')
 
-    await expect.poll(async () => (await tool('get_run', { run: runId })).ready,
-      { message: `get_run says that the dev environment's shell is ready\n${flowstackLog()}`, timeout: 90_000 }).toBe(true)
+    await expect(async () => expect((await tool('get_run', { run: runId })).ready).toBe(true),
+      `get_run says that the dev environment's shell is ready\n${flowstackLog()}`).toPass({ timeout: 90_000 })
     const got = await tool('get_run', { run: runId })
     expect(Object.keys(got).slice(0, 6)).toEqual(['attach', 'shell', 'root_shell', 'herdr_via', 'ready', 'start_steps'])
     const vm = `env-member-${runId.toLowerCase()}`
