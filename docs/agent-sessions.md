@@ -120,9 +120,9 @@ help[3]:
   Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one
 ```
 
-- **The lines** are the sign-in (`no` with no sign-in), the git repository of the folder (captured or not, from the captured repositories list kept on this machine), the counts of `capture status`, the open Agent tasks of the Agent session (in Claude Code's Bash tool), and the Dispatcher URL when a `--dispatcher` kept one.
+- **The lines** are the sign-in (`no` with no sign-in), the git repository of the folder (captured or not, from the captured repositories list kept on this machine), the counts of `capture status`, the open Agent tasks of the Agent session (in Claude Code's Bash tool), and the Organization's Dispatcher URL, from the same list, when the Organization has one.
 - **The Agent tasks**: the table lists only the open ones (`queued` and `in_progress`), at most 20. `tasks_not_listed` gives the number of the other open ones, and `tasks_closed` the number of the done and dropped ones. `solidtrace task list` lists all.
-- **The `help[]` lines** follow the state: how to sign in, where an Admin adds a repository that is not captured, how to add an Agent task, and `solidtrace runs list` when a Dispatcher URL is kept.
+- **The `help[]` lines** follow the state: how to sign in, where an Admin adds a repository that is not captured, how to add an Agent task, and `solidtrace runs list` when the list has a Dispatcher URL.
 - **In each Agent session**: at the start of an Agent session in a captured repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent the home view of that repository as context, with no `uploads` line. It gives nothing outside a captured repository, with no sign-in, or in a Run. Where the task list is on, the instruction of [Tell the agents to keep the list](#tell-the-agents-to-keep-the-list) comes first, then the home view.
 - **Help**: `solidtrace --help` gives one line for each command. `solidtrace <command> --help` (or `-h`, or `solidtrace help <command>`) gives the help of that command, and `solidtrace help --version` the help of `version`. An unknown command exits 2. A call that a command cannot run exits 2 too: its error goes on stderr, then the help of the command or the line ``Run `solidtrace <command> --help` ``.
 

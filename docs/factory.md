@@ -187,7 +187,7 @@ Each person uses their own machine with `solidtrace login` first. An Admin does 
 
 ```sh
 solidtrace login https://solidtrace.example.com
-solidtrace connections set bitbucket-main --kind bitbucket --dispatcher http://10.100.0.3:7600 < bitbucket-token-file
+solidtrace connections set bitbucket-main --kind bitbucket < bitbucket-token-file
 solidtrace projects set my-project --repository bitbucket.org/workspace/name --connection bitbucket-main
 ```
 
@@ -223,7 +223,7 @@ With these permissions, a Run cannot push a change to `.github/workflows`: GitHu
 
 The kind of the connection must be the forge of the repository: the Dispatcher refuses a GitHub repository with a Bitbucket connection, and the reverse. A comment on a GitHub PR does not continue a Run, because the factory has no GitHub webhooks yet: start Runs from the CLI, MCP or Console. Dev environments work only on Bitbucket Cloud repositories, because they clone with the person's Personal Bitbucket token. The Dispatcher refuses the start of a dev environment of a GitHub repository.
 
-The first Dispatcher verb needs `--dispatcher`. Later verbs use the same URL. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks, more hosts or [MCP servers](#mcp-servers-in-runs) ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
+Each Dispatcher verb uses the Dispatcher URL that step 7 sets for the Organization of the sign-in. The CLI gets it from SolidTrace at each command. To use another Dispatcher for one command, give `--dispatcher URL`. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks, more hosts or [MCP servers](#mcp-servers-in-runs) ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
 
 ### 11. Start the first Run
 
@@ -885,14 +885,14 @@ An Instance admin opens **Settings → Instance**. Under **Factory Dispatchers**
 
 ### 10. The Project
 
-An Admin of the second Organization connects the forge and a Project, as in [step 10 of the install](#10-connect-the-forge-and-a-project). For a GitHub repository, that step tells which token to make, with which permissions, and why a Run cannot change `.github/workflows`. The first verb gives the second Dispatcher's URL:
+An Admin of the second Organization connects the forge and a Project, as in [step 10 of the install](#10-connect-the-forge-and-a-project). For a GitHub repository, that step tells which token to make, with which permissions, and why a Run cannot change `.github/workflows`. The CLI uses the second Dispatcher's URL of step 9, because the Admin signs in to the second Organization:
 
 ```sh
-solidtrace connections set github-main --kind github --dispatcher http://<server-tailnet-ip>:7610 < github-token-file
+solidtrace connections set github-main --kind github < github-token-file
 solidtrace projects set <project> --repository github.com/<owner>/<name> --connection github-main
 ```
 
-GitHub accepts the work-in-progress refs `refs/agent-wip/<run>`, so `DISPATCHER_WIP_REFS` needs no change. The CLI keeps the last `--dispatcher` URL. A person in both Organizations gives `--dispatcher` again when they change to the other Organization.
+GitHub accepts the work-in-progress refs `refs/agent-wip/<run>`, so `DISPATCHER_WIP_REFS` needs no change. The CLI uses the Dispatcher of the Organization that it is signed in to. A person in both Organizations runs `solidtrace login` again to change to the other Organization.
 
 To check the second factory, start a Run of the Project (`solidtrace start --project <project> "..."`). `nomad job status -namespace <second-org>` shows its job.
 
