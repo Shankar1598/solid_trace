@@ -829,3 +829,72 @@ func TestLoginKeepsACredentialsFileThatItCannotRead(t *testing.T) {
 		t.Errorf("the credentials file changed:\n%s\nwant:\n%s", after, before)
 	}
 }
+
+func TestSettingsAndAdminSnippetsUseTheSignInOfOrg(t *testing.T) {
+	w := newWorld(t, acme, globex)
+	w.signIn()
+	w.oauth.Pick = "globex"
+	w.signIn()
+	consoles := map[string]*console{}
+	file := w.storedFile()
+	signIns := file["sign_ins"].(map[string]any)
+	for slug := range signIns {
+		c := &console{answers: map[string]string{"list": listAnswer, "snippets": `{"snippet":"x","notes":[]}`}, failed: map[string]bool{}}
+		c.server = httptest.NewServer(http.HandlerFunc(c.handle))
+		t.Cleanup(c.server.Close)
+		consoles[slug] = c
+		signIns[slug].(map[string]any)["instance_url"] = c.server.URL
+	}
+	data, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.credentialsFile(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	token := func(slug string) string {
+		return "Bearer " + signIns[slug].(map[string]any)["access_token"].(string)
+	}
+	if token("acme") == token("globex") {
+		t.Fatal("the two sign-ins have the same token")
+	}
+
+	for _, c := range []struct {
+		args       []string
+		slug, op   string
+		otherSlugs string
+	}{
+		{[]string{"settings", "list", "--org", "globex"}, "globex", "list", "acme"},
+		{[]string{"admin", "snippets", "telemetry", "--org", "globex"}, "globex", "snippets", "acme"},
+		{[]string{"settings", "list"}, "acme", "list", "globex"},
+		{[]string{"admin", "snippets", "telemetry"}, "acme", "snippets", "globex"},
+	} {
+		if code, _, stderr := w.cli(c.args...); code != 0 {
+			t.Fatalf("%v: exit %d\nstderr: %s", c.args, code, stderr)
+		}
+		if got := consoles[c.slug].last(); got.Operation != c.op || got.Auth != token(c.slug) {
+			t.Errorf("%v: %s Console got %s with %q, want %s with %q", c.args, c.slug, got.Operation, got.Auth, c.op, token(c.slug))
+		}
+	}
+	for slug, c := range consoles {
+		if n := len(c.calls); n != 2 {
+			t.Errorf("%s Console got %d calls, want 2", slug, n)
+		}
+	}
+}
+
+func TestStartWithOrgSendsTheModelAndTheEffortToThatOrganization(t *testing.T) {
+	w, acmeDispatcher, globexDispatcher := twoSignIns(t)
+	code, _, stderr := w.cli("start", "--org", "globex", "--project", "shop", "--model", "sonnet", "--effort", "high", "Fix the cart")
+	if code != 0 {
+		t.Fatalf("exit %d\nstderr: %s", code, stderr)
+	}
+	if got := acmeDispatcher.got(); len(got) != 0 {
+		t.Errorf("the default Dispatcher got %v, want no request", got)
+	}
+	got := globexDispatcher.got()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "POST "+dispatcherapi.Path+"/runs ") ||
+		!strings.Contains(got[0], `"model":"sonnet"`) || !strings.Contains(got[0], `"effort":"high"`) {
+		t.Errorf("the globex Dispatcher got %v, want one start with the model sonnet and the effort high", got)
+	}
+}
