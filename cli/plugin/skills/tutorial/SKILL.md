@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Give the person the tutorial below, as written. Do no other work, and start no skill.
 
-Before you give it, run `"${CLAUDE_SKILL_DIR}/../../bin/solidtrace-pstack"`. When it gives a folder, pstack is installed. Then replace the body of step 1 with one line: "Step 1 is done. pstack is installed."
+Before you give it, run `solidtrace-pstack`. When it gives a folder, pstack is installed. Then replace the body of step 1 with one line: "Step 1 is done. pstack is installed."
 
 When the person typed a question after the command, answer it first in one or two sentences, then give the tutorial.
 

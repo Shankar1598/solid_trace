@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
@@ -297,4 +298,24 @@ func TestTheAgentGetsThePluginDirsOfItsHarnessSoThatASkillFindsAnotherPlugin(t *
 	if string(b) != want {
 		t.Errorf("the agent got %s=%q, want the --plugin-dir folders %q", wrapper.EnvPluginDirs, b, want)
 	}
+}
+
+func TestATakeOverHarnessAlsoGetsThePluginDirs(t *testing.T) {
+	env, ana := newEnv(t)
+	mkt := teamMarketplace(t, env)
+	env.Forge.Push("example/shop", "main", map[string]string{".claude/settings.json": pluginSettings(t, mkt,
+		map[string]bool{"hello@team-mkt": true})}, "Enable the plugins")
+	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
+	if m := startedInATerminalLine.FindStringSubmatch(got.Stdout); got.Code != 0 || m == nil {
+		t.Fatalf("solidtrace start --interactive: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
+	}
+	terminal, err := env.Runner.TakeOver.WaitForTerminal(1, 30*time.Second)
+	if err == nil {
+		_, err = env.Runner.TakeOver.WaitForScreen(terminal, "Done.", 30*time.Second)
+	}
+	if err != nil {
+		t.Fatalf("the agent did not answer the prompt: %v", err)
+	}
+	typeLine(t, env, terminal, "!echo dirs=$"+wrapper.EnvPluginDirs+".", "dirs="+filepath.Join(mkt, "plugins", "hello")+".")
+	leave(t, env, terminal)
 }
