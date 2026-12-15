@@ -155,9 +155,8 @@ func stop(ctx context.Context, args []string, env Env) int {
 	if !picked {
 		return code
 	}
-	run, _, err := onRun(ctx, env, client, *dispatcherURL, id, func(c *dispatcherapi.Client) (dispatcherapi.Run, error) {
-		return c.Stop(ctx, id)
-	})
+	run, _, err := onRun(ctx, env, client, *dispatcherURL, id,
+		func(c *dispatcherapi.Client) (dispatcherapi.Run, error) { return c.Stop(ctx, id) })
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace stop: %v\n", err)
 		return 1
