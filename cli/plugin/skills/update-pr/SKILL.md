@@ -28,6 +28,7 @@ You read other skills' files here, and their `${CLAUDE_SKILL_DIR}` is not replac
 Replace the check that the branch has no open PR, and the check that the working tree is clean (step H1 commits the changes):
 
 - Find the open PR of this branch, as `${CLAUDE_SKILL_DIR}/../open-pr/platforms.md` says. That file gives every call to the PR in this skill.
+- Find the repositories of the change, as `${CLAUDE_SKILL_DIR}/../open-pr/repositories.md` says. When the PR body has the line of the PRs (`This change is in <n> PRs`), the change has several repositories: follow the section update-pr of that file in each step.
 - With no open PR, stop and tell the person to run `/solidtrace:open-pr`.
 - The base branch is the PR's base branch.
 - The round `<N>` of this run is one more than N in the last `SolidTrace Review record · round N` line of the PR body, or in its `<!-- solidtrace-record round N -->` line, which plugin 0.24 and earlier wrote. With neither, the round is 2.

@@ -19,6 +19,8 @@ The person typed this command, so push the branch and open the PR without asking
 
 The final reply lists each `ask` finding that is open, also the `ask` findings of the acceptance runs, under **Your decision** (step 8). The person decides them, and records the fixes of their review with `update-pr`.
 
+**Several repositories.** Before step 1, find the repositories of the change, as [repositories.md](repositories.md) says. When the change has commits in more than one, for example in a superproject and its submodules, do each step with the changes that the file gives: one final review of all the repositories, one PR in each repository, and one Review record.
+
 ## 1. Check the branch
 
 - The branch is not the base branch. The base branch is the one the person names, else the remote's default branch (`git remote show origin`). Run `git fetch origin <base>`, and use `origin/<base>` as `<base>` in every later step, so that the diff holds only this branch's work. In local mode, use the local base branch: the person may not have pushed it.

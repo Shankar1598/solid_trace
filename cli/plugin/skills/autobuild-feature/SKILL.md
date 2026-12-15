@@ -45,7 +45,7 @@ Keep the files of the build in `run=$(git rev-parse --git-common-dir)/solidtrace
 
 ## Steps
 
-1. **Make the branch.** Make one feature branch from the current branch. Keep its start SHA. Build each ticket in a worktree under `.claude/worktrees/`, branched from the feature branch's tip. After each ticket, move the feature branch forward to the ticket's last commit (`git merge --ff-only`). Push nothing before step 8, and merge nothing into the trunk: the person merges.
+1. **Make the branch.** Make one feature branch from the current branch. Keep its start SHA. Build each ticket in a worktree under `.claude/worktrees/`, branched from the feature branch's tip. After each ticket, move the feature branch forward to the ticket's last commit (`git merge --ff-only`). Push nothing before step 8, and merge nothing into the trunk: the person merges. When the build changes several repositories, for example submodules, make the feature branch, with the same name, in each repository that a ticket changes. Run the guard in each repository, with that repository's contract commits, test commands and paths. `open-pr` then opens one PR in each repository.
 
 2. **Get the acceptance criteria.**
    - When the task gives criteria (a tracker ticket, a design doc, or the person's text), use them as they are written. Read a tracker ticket with the tracker's MCP tools of this session. Number the criteria `AC1`, `AC2` and on, in their order. Do not change a criterion. When one is wrong or cannot be done, move it out with a decision block, or ask the person when it changes what the person sees.
