@@ -62,7 +62,14 @@ func TestTheHomeViewSaysWhatItDoesNotKnow(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.cwd = w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
-	mustHave(t, w.home(), "\nrepository: \"bitbucket.org/acme/shop, not checked yet (no captured repositories list on this machine)\"\n")
+	if err := os.WriteFile(filepath.Join(w.dir, "dispatcher.json"), []byte(`{"url":"https://factory.example.com"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := w.home()
+	mustHave(t, got, "\nrepository: \"bitbucket.org/acme/shop, not checked yet (no captured repositories list on this machine)\"\n")
+	if strings.Contains(got, "dispatcher") {
+		t.Errorf("the home view with no captured repositories list has a Dispatcher line:\n%s", got)
+	}
 
 	w.cwd = t.TempDir()
 	mustHave(t, w.home(), "\nrepository: none (this folder is not in a git repository with a remote)\n")
@@ -71,6 +78,7 @@ func TestTheHomeViewSaysWhatItDoesNotKnow(t *testing.T) {
 func TestTheHomeViewOfAnAgentSessionInACapturedRepositoryGivesItsAgentTasks(t *testing.T) {
 	org := acme
 	org.TaskLists = []string{"bitbucket.org/acme/shop"}
+	org.DispatcherURL = "https://factory.example.com"
 	w := newWorld(t, org)
 	w.signIn()
 	repo := w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
@@ -83,10 +91,6 @@ func TestTheHomeViewOfAnAgentSessionInACapturedRepositoryGivesItsAgentTasks(t *t
 			t.Fatalf("task %v: exit %d: %s", args, code, w.stderr)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(w.dir, "dispatcher.json"), []byte(`{"url":"https://factory.example.com"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	want := description +
 		"signed_in: \"" + w.oauth.URL() + " (acme)\"\n" +
 		"repository: \"bitbucket.org/acme/shop, captured, task list on\"\n" +

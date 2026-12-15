@@ -58,7 +58,7 @@ func readHome(ctx context.Context, env Env, dir string) home {
 	ctx, cancel := context.WithTimeout(ctx, gitWait)
 	defer cancel()
 	h.repository = readRepository(ctx, dir, list, listKept)
-	h.dispatcher, _ = keptDispatcherURL(env.ConfigDir)
+	h.dispatcher = list.DispatcherURL
 	return h
 }
 

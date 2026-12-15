@@ -14,13 +14,15 @@ const ListFile = "captured-repositories.json"
 
 // CachedList is the captured repositories list kept on the machine for a
 // sign-in: the Organization's slug, the entries, the task-list entries
-// (none in a file of an older CLI) and when they came.
+// (none in a file of an older CLI), the Organization's Dispatcher URL and
+// when they came.
 type CachedList struct {
 	Signin               string    `json:"signin"`
 	FetchedAt            time.Time `json:"fetched_at"`
 	Organization         string    `json:"organization"`
 	Repositories         []string  `json:"captured_repositories"`
 	TaskListRepositories []string  `json:"task_list_repositories,omitempty"`
+	DispatcherURL        string    `json:"dispatcher_url,omitempty"`
 }
 
 func (c *Capturer) list(ctx context.Context) ([]string, error) {
@@ -36,7 +38,8 @@ func (c *Capturer) list(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	data, err := json.Marshal(CachedList{Signin: c.Signin, FetchedAt: now, Organization: answer.Organization.Slug,
-		Repositories: answer.Repositories, TaskListRepositories: answer.TaskListRepositories})
+		Repositories: answer.Repositories, TaskListRepositories: answer.TaskListRepositories,
+		DispatcherURL: answer.Organization.DispatcherURL})
 	if err == nil {
 		if err := writeFile(path, data); err != nil {
 			c.Log("keep the captured repositories list: %v", err)
