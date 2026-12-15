@@ -35,8 +35,8 @@ test('an engineer copies the one setup command, the install prompt and the page 
   await expect(page.getByText('Setup command copied')).toBeVisible()
   const setup = await clipboard(page)
   expect(setup).toMatch(/^curl -fsSL https:\/\/raw\.githubusercontent\.com\/Shankar1598\/solid_trace\/[^/]+\/cli\/setup-claude-code\.sh \| /)
-  expect(setup).toContain(` SOLIDTRACE_CONSOLE_URL=${origin} `)
-  expect(setup).toMatch(/ SOLIDTRACE_INGEST_URL=https?:\/\/\S+ sh$/)
+  expect(setup).toContain(` SOLIDTRACE_CONSOLE_URL=${origin} sh`)
+  expect(setup).not.toContain('SOLIDTRACE_INGEST_URL')
   await expect(command.locator('pre')).toHaveText(setup)
 
   await prompt.getByRole('button', { name: 'Copy prompt' }).click()
@@ -49,7 +49,7 @@ test('an engineer copies the one setup command, the install prompt and the page 
   await page.getByRole('button', { name: 'Copy link' }).click()
   expect(await clipboard(page)).toBe(`${origin}/${ORG}/settings/agent_sessions/setup`)
 
-  const login = page.getByText(/^solidtrace login --ingest-url /)
+  const login = page.getByText(`solidtrace login ${origin}`, { exact: true })
   await expect(login).toBeHidden()
   await page.getByText('Install step by step', { exact: true }).click()
   await expect(login).toBeVisible()

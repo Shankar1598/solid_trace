@@ -28,32 +28,31 @@ module CaptureSetup
       captured_repositories: project&.captured_repositories || [],
       version: version,
       version_note: (format(NOT_A_RELEASE, version: version) unless release?(version)),
-      setup_command: setup_command(source, console_url, ingest_url),
-      install_prompt: install_prompt(source, console_url, ingest_url),
+      setup_command: setup_command(source, console_url),
+      install_prompt: install_prompt(source, console_url),
       install_command: "curl -fsSL #{files}/install.sh | sh",
       plugin_commands: plugin_commands(source),
       plugin_check_command: PLUGIN_CHECK_COMMAND,
       managed_settings: JSON.pretty_generate(managed_settings(source)),
-      login_command: "solidtrace login --ingest-url #{ingest_url} #{console_url}",
+      login_command: "solidtrace login #{console_url}",
       status_command: STATUS_COMMAND,
       telemetry: project && telemetry(project, source, ingest_url),
     }
   end
 
-  def setup_command(source, console_url, ingest_url)
+  def setup_command(source, console_url)
     env = {
       SOLIDTRACE_AUTO_UPDATE: "1",
       SOLIDTRACE_VERSION: source[:ref],
       SOLIDTRACE_CONSOLE_URL: console_url,
-      SOLIDTRACE_INGEST_URL: ingest_url,
     }.compact.map { |name, value| "#{name}=#{Shellwords.escape(value)}" }
     "curl -fsSL #{repository_files(source)}/cli/setup-claude-code.sh | #{env.join(" ")} sh"
   end
 
-  def install_prompt(source, console_url, ingest_url)
+  def install_prompt(source, console_url)
     "Set up SolidTrace capture for Claude Code on this machine. " \
       "Read #{repository_files(source)}/cli/plugin/INSTALL.md and do its steps with these values: " \
-      "version #{source[:ref] || "the newest release"}, Console URL #{console_url}, Ingest URL #{ingest_url}. " \
+      "version #{source[:ref] || "the newest release"}, Console URL #{console_url}. " \
       "Turn on auto-update. " \
       "Tell me when I must do a step myself."
   end
