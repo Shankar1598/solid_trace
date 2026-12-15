@@ -225,6 +225,24 @@ func TestEnvHerdrRemovesTheMachinesThatNoDevEnvironmentNeedsAndAddsTheVMAsAMachi
 	}
 }
 
+func TestEnvHerdrAddsTheMachineAlsoWhenTheCleanupCannotRemoveAMachine(t *testing.T) {
+	h := fakeHC(t, "env-bob-oldrun")
+	h.fails(t, "machine rm", "io", "stderr")
+	f := fakeRun{reads: []dispatcherapi.Run{environment(true)},
+		others: map[string]dispatcherapi.Run{"oldrun": {State: dispatcherapi.StateStopped, Kind: dispatcherapi.RunEnvironment}}}
+	got := f.run(t, exitCode(0), "env", "herdr", "r1")
+
+	want := []string{"machine|ls|--json", "machine|rm|env-bob-oldrun", "machine|add|--name|env-alice-r1|--via|" + envHerdrVia,
+		"run|--on|env-alice-r1|--name|claude|--no-parent|--bg|bash|-lic|claude"}
+	if got.code != 0 || joined(h.calls()) != joined(want) {
+		t.Fatalf("exit %d, hc calls:\n%s\nwant:\n%s\nstderr:\n%s", got.code, joined(h.calls()), joined(want), got.stderr)
+	}
+	if !strings.Contains(got.stderr, "Did not remove the Herdr machine env-bob-oldrun (its dev environment is stopped): ") ||
+		!strings.Contains(got.stderr, "the io message") {
+		t.Errorf("stderr:\n%s", got.stderr)
+	}
+}
+
 func TestEnvHerdrWithNoHcPrintsTheAddCommand(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	got := fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, exitCode(0), "env", "herdr", "r1")

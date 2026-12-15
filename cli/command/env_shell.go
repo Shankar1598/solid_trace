@@ -207,7 +207,8 @@ func addToHerdr(ctx context.Context, env Env, client *dispatcherapi.Client, hc, 
 			continue
 		}
 		if _, err := runHC(ctx, hc, "machine", "rm", other); err != nil {
-			return err
+			fmt.Fprintf(env.Stderr, "Did not remove the Herdr machine %s (%s): %v\n", other, why, err)
+			continue
 		}
 		fmt.Fprintf(env.Stdout, "Removed the Herdr machine %s: %s.\n", other, why)
 	}

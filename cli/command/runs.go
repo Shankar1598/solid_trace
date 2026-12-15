@@ -20,6 +20,8 @@ import (
 	"unicode"
 
 	"github.com/solidtrace/cli/agentapi"
+	"github.com/solidtrace/cli/capture"
+	"github.com/solidtrace/cli/credentials"
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/cli/internal/axi"
 )
@@ -648,7 +650,7 @@ func (env Env) dispatcher(ctx context.Context, given string) (*dispatcherapi.Cli
 		api := &agentapi.Client{IngestURL: creds.IngestURL, HTTP: env.HTTP, Tokens: source, Version: env.Version}
 		list, err := api.CapturedRepositories(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("get the Organization's Dispatcher URL: %w", err)
+			return nil, fmt.Errorf("get the Organization's Dispatcher URL: %w%s", err, lastDispatcherURL(env, creds))
 		}
 		switch org := list.Organization; {
 		case org.DispatcherURL == nil:
@@ -666,6 +668,20 @@ func (env Env) dispatcher(ctx context.Context, given string) (*dispatcherapi.Cli
 	}
 	return &dispatcherapi.Client{URL: strings.TrimRight(dispatcherURL, "/"), HTTP: env.HTTP, Tokens: source,
 		Version: env.Version}, nil
+}
+
+// lastDispatcherURL names the Dispatcher URL that the capture kept, so that
+// the person can give it with --dispatcher while EventStore does not answer.
+func lastDispatcherURL(env Env, creds credentials.Credentials) string {
+	if creds.Organization == nil {
+		return ""
+	}
+	list, ok := capture.ReadCachedList(env.ConfigDir, signinName(creds.InstanceURL, creds.IngestURL, creds.Organization.Slug))
+	if !ok || list.DispatcherURL == "" {
+		return ""
+	}
+	return ". The last Dispatcher URL of the Organization was " + list.DispatcherURL + ": give --dispatcher " +
+		list.DispatcherURL + " to use it for one command"
 }
 
 func httpURL(raw string) bool {

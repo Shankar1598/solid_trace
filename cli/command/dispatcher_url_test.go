@@ -176,3 +176,20 @@ func TestADispatcherFlagThatIsNotAnHTTPURLIsRefused(t *testing.T) {
 		t.Errorf("exit %d\nstdout: %s\nstderr: %s\nwant stderr with: %s", code, out, stderr, want)
 	}
 }
+
+func TestWithEventStoreDownTheErrorGivesTheDispatcherURLThatTheCaptureKept(t *testing.T) {
+	organization := newNamedDispatcher(t, "r-organization")
+	org := acme
+	org.DispatcherURL = organization.URL
+	w := newWorld(t, org)
+	w.signIn()
+	w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git")).keepList()
+	w.agent.Set(func(a *fake.AgentAPI) { a.Down = true })
+
+	code, _, stderr := w.runsList()
+	want := ". The last Dispatcher URL of the Organization was " + organization.URL + ": give --dispatcher " +
+		organization.URL + " to use it for one command"
+	if code != 1 || !strings.Contains(stderr, want) {
+		t.Errorf("exit %d\nstderr: %s\nwant stderr with: %s", code, stderr, want)
+	}
+}
