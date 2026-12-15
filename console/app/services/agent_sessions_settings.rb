@@ -40,6 +40,7 @@ class AgentSessionsSettings
     return Result.new(project: project, errors: { forge: [ "must be bitbucket or github" ] }) unless attribute
     return Result.new(project: project, errors: { attribute => [ "can't be blank" ] }) if token.to_s.strip.empty?
 
+    clear_unreadable_token(project, attribute)
     attributes = { attribute => token }
     attributes[:bitbucket_email] = email if forge == "bitbucket"
     save_attributes(project, attributes)
@@ -49,6 +50,7 @@ class AgentSessionsSettings
     attribute = FORGE_TOKENS[forge]
     return Result.new(project: project, errors: { forge: [ "must be bitbucket or github" ] }) unless attribute
 
+    clear_unreadable_token(project, attribute)
     attributes = { attribute => nil }
     attributes[:bitbucket_email] = nil if forge == "bitbucket"
     save_attributes(project, attributes)
@@ -72,6 +74,14 @@ class AgentSessionsSettings
       { user: confirmation.user&.name, at: confirmation.created_at.utc.iso8601, entries: confirmation.entries }
     end
   end
+
+  # A token that no longer decrypts (SECRET_KEY_BASE changed) makes Active
+  # Record raise when it compares the old value with the new one. An Admin
+  # saves such a token again, so it goes first.
+  def self.clear_unreadable_token(project, attribute)
+    project.update_column(attribute, nil) if project.forge_token_status(attribute) == :unreadable
+  end
+  private_class_method :clear_unreadable_token
 
   def self.save_attributes(project, attributes)
     return Result.new(project: project, errors: {}) if project.update(attributes)
