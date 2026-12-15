@@ -180,10 +180,15 @@ func proxyOf(client *http.Client) func(*http.Request) (*url.URL, error) {
 	return nil
 }
 
-func printPlainHTTP(w io.Writer, name, command string) {
+func printPlainHTTP(w io.Writer, name string, commands ...string) {
+	noun := "command"
+	if len(commands) > 1 {
+		noun = "commands"
+	}
 	fmt.Fprintf(w, "The Dispatcher is reached over plain http on another network or through a proxy, so this CLI "+
 		"does not run a command that it got that way. Use an https Dispatcher URL (--dispatcher), or the tailnet "+
-		"with no proxy (NO_PROXY). The %s command:\n  %s\n", name, command)
+		"with no proxy (NO_PROXY). The %s %s:\n", name, noun)
+	printCommands(w, commands)
 }
 
 func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
@@ -196,6 +201,11 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 		printOlderDispatcher(env.Stdout, e)
 		return 0
 	}
+	return attachReady(ctx, env, client, run, e, verb)
+}
+
+func attachReady(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
+	e dispatcherapi.Execution, verb string) int {
 	code, ran := runFromDispatcher(env, client, verb, "attach", "Attaching", e.Attach)
 	if !ran || code != 0 {
 		return code
@@ -256,7 +266,7 @@ func printAfterAttach(ctx context.Context, env Env, client *dispatcherapi.Client
 func attach(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("attach", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	noAttach := noAttachFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -266,7 +276,7 @@ func attach(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace attach: give one RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)
 		return 1

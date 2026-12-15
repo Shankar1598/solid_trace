@@ -22,8 +22,12 @@ const AccessTokenLasts = time.Hour
 const ReuseWindow = 60 * time.Second
 
 type Organization struct {
-	Name         string
-	Slug         string
+	Name          string
+	Slug          string
+	DispatcherURL string
+	// OlderServer leaves dispatcher_url out of the answer, as a server
+	// from before the field does.
+	OlderServer  bool
 	Repositories []string
 	TaskLists    []string
 }
@@ -89,6 +93,7 @@ type OAuth struct {
 	DropRefreshAnswers int
 	TokenEndpoint      string
 	Issuer             string
+	IngestURL          string
 	EditMetadata       func(meta map[string]any)
 
 	Authorizations   []AuthorizeRequest
@@ -204,7 +209,7 @@ func (f *OAuth) issuer() string {
 
 func (f *OAuth) metadata(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	issuer, tokenEndpoint, edit := f.issuer(), f.TokenEndpoint, f.EditMetadata
+	issuer, tokenEndpoint, ingestURL, edit := f.issuer(), f.TokenEndpoint, f.IngestURL, f.EditMetadata
 	f.mu.Unlock()
 	if tokenEndpoint == "" {
 		tokenEndpoint = issuer + "/oauth/token"
@@ -217,6 +222,9 @@ func (f *OAuth) metadata(w http.ResponseWriter, r *http.Request) {
 		"device_authorization_endpoint":                  issuer + "/oauth/device_authorization",
 		"code_challenge_methods_supported":               []string{"S256"},
 		"authorization_response_iss_parameter_supported": true,
+	}
+	if ingestURL != "" {
+		meta["solidtrace_ingest_url"] = ingestURL
 	}
 	if edit != nil {
 		edit(meta)
@@ -563,8 +571,12 @@ func (f *AgentAPI) capturedRepositories(w http.ResponseWriter, r *http.Request) 
 	if taskLists == nil {
 		taskLists = []string{}
 	}
+	organization := map[string]any{"name": org.Name, "slug": org.Slug, "dispatcher_url": org.DispatcherURL}
+	if org.OlderServer {
+		delete(organization, "dispatcher_url")
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"organization":           map[string]any{"name": org.Name, "slug": org.Slug},
+		"organization":           organization,
 		"captured_repositories":  repositories,
 		"task_list_repositories": taskLists,
 	})

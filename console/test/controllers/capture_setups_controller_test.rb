@@ -30,24 +30,22 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
 
     assert_equal "v0.19.0", page["version"]
     assert_equal "curl -fsSL #{RELEASE}/install.sh | sh", page["install_command"]
-    assert_equal "solidtrace login --ingest-url https://solidtrace.example.com:4443 https://solidtrace.example.com",
-                 page["login_command"]
+    assert_equal "solidtrace login https://solidtrace.example.com", page["login_command"]
     assert_equal "solidtrace capture status", page["status_command"]
     assert_equal [ "github.com/acme/shop", "github.com/acme/*" ], page["captured_repositories"]
     assert page["on"]
   end
 
-  test "a member reads the one setup command and the install prompt, with the release's tag and the instance's URLs" do
+  test "a member reads the one setup command and the install prompt, with the release's tag and the Console URL" do
     sign_in_as(@member)
 
     page = setup_page
 
     assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.19.0/cli/setup-claude-code.sh | " \
-                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_VERSION=v0.19.0 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
-                 "SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
+                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_VERSION=v0.19.0 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com sh",
                  page["setup_command"]
     assert_includes page["install_prompt"], "https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.19.0/cli/plugin/INSTALL.md"
-    assert_includes page["install_prompt"], "Console URL https://solidtrace.example.com, Ingest URL https://solidtrace.example.com:4443."
+    assert_includes page["install_prompt"], "Console URL https://solidtrace.example.com."
   end
 
   test "the plugin install commands add the repository's marketplace at the release's tag and install solidtrace@solidtrace" do
@@ -86,20 +84,32 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
     assert_not source.key?("ref")
     assert page["version_note"].present?
     assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | " \
-                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
+                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
+                 "SOLIDTRACE_INGEST_URL=#{page["ingest_url"] || "https://solidtrace.example.com:4443"} sh",
                  page["setup_command"]
     assert_includes page["install_prompt"], "https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/plugin/INSTALL.md"
   end
 
-  test "with an http:// Ingest URL and an https:// Console, the login command, the setup command and the telemetry section use ingest's HTTPS address" do
+  test "a dev Console on localhost, as the e2e stack runs it, keeps its Ingest URL in the setup command, the prompt and the login command" do
+    Rails.application.config.x.solidtrace_version = "dev"
+    InstanceSetting.current.update!(console_url: "http://localhost:3100", ingest_url: "http://localhost:4100")
+    sign_in_as(@member)
+
+    page = setup_page
+
+    assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | " \
+                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_CONSOLE_URL=http://localhost:3100 SOLIDTRACE_INGEST_URL=http://localhost:4100 sh",
+                 page["setup_command"]
+    assert_includes page["install_prompt"], "Console URL http://localhost:3100, Ingest URL http://localhost:4100 "
+    assert_equal "solidtrace login --ingest-url http://localhost:4100 http://localhost:3100", page["login_command"]
+  end
+
+  test "with an http:// Ingest URL and an https:// Console, the telemetry section uses ingest's HTTPS address" do
     InstanceSetting.current.update!(console_url: "https://solidtrace.example.com", ingest_url: "http://solidtrace.example.com:4000")
     create(:project_key, project: turn_on([ "github.com/acme/shop" ]).project)
     sign_in_as(@member)
 
     page = setup_page
-    assert_equal "solidtrace login --ingest-url https://solidtrace.example.com:4443 https://solidtrace.example.com", page["login_command"]
-    assert_includes page["setup_command"], "SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh"
-    assert_includes page["install_prompt"], "Ingest URL https://solidtrace.example.com:4443."
     assert_includes page["telemetry"].to_json, "https://solidtrace.example.com:4443"
   end
 
@@ -107,7 +117,7 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
     InstanceSetting.current.update!(console_url: nil, ingest_url: nil)
     sign_in_as(@member)
 
-    assert_equal "solidtrace login --ingest-url http://www.example.com:4000 http://www.example.com",
+    assert_equal "solidtrace login http://www.example.com",
                  with_env("CONSOLE_URL" => nil, "PUBLIC_INGEST_URL" => nil) { setup_page["login_command"] }
   end
 

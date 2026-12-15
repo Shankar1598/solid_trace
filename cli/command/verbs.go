@@ -18,8 +18,10 @@ func init() {
 			run:      login,
 			help: `solidtrace login [--device] [--ingest-url URL] [Console URL]
     Sign in through SolidTrace in your browser, or with a code (--device)
-    on a machine with no browser. The first sign-in to an instance needs
-    --ingest-url: Console's capture setup page gives the login command.
+    on a machine with no browser. The CLI gets the Ingest URL from
+    Console. --ingest-url sets a different Ingest URL. An older Console
+    does not give the Ingest URL, so the first sign-in to it needs
+    --ingest-url.
 `,
 		},
 		{
@@ -122,9 +124,11 @@ solidtrace capture status [--all]
     reason while the Run is queued. With --no-attach, or when
     stdin or stdout is not a terminal, it waits until the Execution
     runs, and prints the machine and the attach command. When you exit
-    the Agent session, the Run ends as a take-over does. The first
-    Dispatcher verb needs --dispatcher with the Dispatcher's URL, which
-    your operator gives; later verbs use the same URL.
+    the Agent session, the Run ends as a take-over does. Each
+    Dispatcher verb uses the Dispatcher URL of the Organization of the
+    sign-in, which an Instance admin sets in Console, in Settings →
+    Instance. --dispatcher URL uses another Dispatcher for one command
+    only.
 `,
 		},
 		{
@@ -147,13 +151,19 @@ solidtrace capture status [--all]
     it draws these start steps again each second; else it prints one
     line for each change. When you leave the shell (Ctrl-\), the dev
     environment goes on: solidtrace attach RUN_ID attaches you again.
-    When the setup command fails, you still get the shell, and its first
-    line says where the setup command's output is. With --no-attach, or when stdin or stdout is not a terminal, it
-    prints the attach command when the shell is ready, and does not run
-    it. The dev environment ends at a stop (solidtrace stop RUN_ID),
-    after its idle limit with no one
-    attached or logged in (default 1 hour), or at its total limit
-    (default 12 hours), with a warning in the shell 10 minutes before.
+    When the setup command fails, you still get the shell, and its
+    first line says where the setup command's output is. With
+    --no-attach, or when stdin or stdout is not a terminal, it prints
+    the attach command when the shell is ready, and does not run it.
+    When the shell is ready and hc (Herdr) is on PATH, it first does
+    what solidtrace env herdr does: it adds the VM to Herdr and starts
+    claude in the checkout. When a Herdr step fails, it gives the
+    error and the hc commands, and the dev environment runs. With no
+    hc on PATH, it says to run solidtrace env herdr RUN_ID later. The
+    dev environment ends at a stop (solidtrace stop RUN_ID), after its
+    idle limit with no one attached or logged in (default 1 hour), or
+    at its total limit (default 12 hours), with a warning in the shell
+    10 minutes before.
     The checkout, your home and the Docker data are on the dev
     environment's data disk. At the end, the work that you did not
     commit is saved to the Run's WIP ref, the VM is deleted, and the
@@ -182,12 +192,21 @@ solidtrace env shell [--root] [--dispatcher URL] [RUN_ID]
     When stdin or stdout is not a terminal, it does not wait: it
     prints the command at once, and says if the shell is ready.
 solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
-    Add the dev environment's VM to Herdr on this computer, as the
-    machine env-RUN_ID, when its shell is ready. It removes a machine of
-    the same name first (a new VM needs a new command), and the
-    env-<id> machines of dev environments that ended. It prints the
-    command that removes the machine. With no hc on PATH, it prints
-    the command that adds it. With --remove, it removes the machine.
+    Add the dev environment's VM to Herdr on this computer, as a
+    machine with the VM's name (env-<name>-RUN_ID), when its shell is
+    ready, and start claude in the checkout in it (hc run --on <vm>
+    --name claude --no-parent --bg bash -lic claude). claude continues
+    when the terminal that ran the command ends. When claude already
+    runs there, it says so. It removes a machine of the same name first (a
+    new VM needs a new command), the other machines of RUN_ID (an
+    earlier VM), and the env-* machines whose dev environment the
+    Dispatcher gives as done, failed or stopped. Other env-* machines
+    stay, also when the Dispatcher does not know their Run. When
+    gcloud is on PATH, the via of the machine puts the folder of
+    gcloud first on PATH, because the PATH of the Herdr app can lack
+    it. It prints the command that removes the machine. With no hc on
+    PATH, it prints the commands. With --remove, it removes the
+    machines of RUN_ID.
 ` + runPickerHelp(environmentPick("env"), "your dev environments"),
 		},
 		{

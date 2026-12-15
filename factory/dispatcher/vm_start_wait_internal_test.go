@@ -14,7 +14,7 @@ func TestAFailedCreateOfTheVMIsTheReasonOfTheDevEnvironment(t *testing.T) {
 		s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 		at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 		newEnvironment(t, s, "ra", at)
-		create := vmCommand{op: vmCreate, run: "ra", vm: environmentVM("ra"), machineKind: "dev-us-east1"}
+		create := vmCommand{op: vmCreate, run: "ra", vm: environmentVM("ana", "ra"), machineKind: "dev-us-east1"}
 		failed := errors.New("ZONE_RESOURCE_POOL_EXHAUSTED")
 		if before {
 			if err := s.recordVMCommand(create, failed, at); err != nil {
@@ -58,7 +58,7 @@ func TestADevEnvironmentWithNoVMEndsAfterTheStartWait(t *testing.T) {
 	if err := s.markPlaced("erb", at.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "ra", vm: environmentVM("ra"),
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "ra", vm: environmentVM("ana", "ra"),
 		machineKind: "dev-us-east1"}, errors.New("quota exceeded"), at); err != nil {
 		t.Fatal(err)
 	}
@@ -98,11 +98,11 @@ func TestADevEnvironmentWithNoVMOnAReusedDataDiskSaysThatTheDiskMayNotMount(t *t
 		kind: "dev-us-east1", lastUsed: at.Add(-time.Hour)})
 	for _, id := range []string{"ra", "rb"} {
 		newEnvironment(t, s, id, at)
-		choose(t, s, environmentVM(id), at)
+		choose(t, s, environmentVM("ana", id), at)
 		if ok, err := s.addExecution(id, "e"+id, at); !ok || err != nil {
 			t.Fatalf("add: %v %v", ok, err)
 		}
-		if err := s.recordVMCommand(vmCommand{op: vmCreate, run: id, vm: environmentVM(id),
+		if err := s.recordVMCommand(vmCommand{op: vmCreate, run: id, vm: environmentVM("ana", id),
 			machineKind: "dev-us-east1"}, nil, at); err != nil {
 			t.Fatal(err)
 		}

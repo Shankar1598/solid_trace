@@ -9,9 +9,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-const noPersonForgeToken = "a dev environment clones and saves with your Personal Bitbucket token, and you have none: " +
-	"set your Personal Bitbucket token in Settings first (Console, Settings → Account)"
-
 const starterHasNoForgeToken = "the person who started the dev environment has no Personal Bitbucket token: " +
 	"set your Personal Bitbucket token in Settings first (Console, Settings → Account)"
 

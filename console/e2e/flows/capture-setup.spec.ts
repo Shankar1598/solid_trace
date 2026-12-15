@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { ADMIN, ORG } from '../support/data'
+import { INGEST_URL } from '../support/rails'
 import { watchErrors } from '../support/screens'
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
@@ -35,21 +36,20 @@ test('an engineer copies the one setup command, the install prompt and the page 
   await expect(page.getByText('Setup command copied')).toBeVisible()
   const setup = await clipboard(page)
   expect(setup).toMatch(/^curl -fsSL https:\/\/raw\.githubusercontent\.com\/Shankar1598\/solid_trace\/[^/]+\/cli\/setup-claude-code\.sh \| /)
-  expect(setup).toContain(` SOLIDTRACE_CONSOLE_URL=${origin} `)
-  expect(setup).toMatch(/ SOLIDTRACE_INGEST_URL=https?:\/\/\S+ sh$/)
+  expect(setup).toContain(` SOLIDTRACE_CONSOLE_URL=${origin} SOLIDTRACE_INGEST_URL=${INGEST_URL} sh`)
   await expect(command.locator('pre')).toHaveText(setup)
 
   await prompt.getByRole('button', { name: 'Copy prompt' }).click()
   await expect(page.getByText('Install prompt copied')).toBeVisible()
   const text = await clipboard(page)
   expect(text).toMatch(/https:\/\/raw\.githubusercontent\.com\/Shankar1598\/solid_trace\/[^/]+\/cli\/plugin\/INSTALL\.md/)
-  expect(text).toContain(`Console URL ${origin},`)
+  expect(text).toContain(`Console URL ${origin}, Ingest URL ${INGEST_URL} `)
   await expect(prompt.getByText(text)).toBeVisible()
 
   await page.getByRole('button', { name: 'Copy link' }).click()
   expect(await clipboard(page)).toBe(`${origin}/${ORG}/settings/agent_sessions/setup`)
 
-  const login = page.getByText(/^solidtrace login --ingest-url /)
+  const login = page.getByText(`solidtrace login --ingest-url ${INGEST_URL} ${origin}`, { exact: true })
   await expect(login).toBeHidden()
   await page.getByText('Install step by step', { exact: true }).click()
   await expect(login).toBeVisible()

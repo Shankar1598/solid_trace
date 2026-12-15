@@ -13,9 +13,10 @@
 # Environment:
 #   SOLIDTRACE_VERSION      the release, such as v0.24.3 (default: the newest)
 #   SOLIDTRACE_INSTALL_DIR  the folder of solidtrace (default: ~/.local/bin)
-#   SOLIDTRACE_CONSOLE_URL and SOLIDTRACE_INGEST_URL   sign in when this
-#                           machine has no sign-in (Console's Capture setup
-#                           page gives both)
+#   SOLIDTRACE_CONSOLE_URL  sign in to this Console when this machine has no
+#                           sign-in (Console's Capture setup page gives it)
+#   SOLIDTRACE_INGEST_URL   the Ingest URL for the sign-in, only for an older
+#                           Console that does not give it to the CLI
 #   SOLIDTRACE_AUTO_UPDATE=1  turn on auto-update: after each upload, the
 #                           background capture installs the release of your
 #                           SolidTrace instance when it is newer (see
@@ -122,15 +123,16 @@ main() {
   status="$("$ST" capture status 2>&1 || true)"
   if printf '%s\n' "$status" | grep -q "✓ Sign-in"; then
     info "This machine is signed in already"
-  elif [ -n "${SOLIDTRACE_CONSOLE_URL:-}" ] && [ -n "${SOLIDTRACE_INGEST_URL:-}" ]; then
+  elif [ -n "${SOLIDTRACE_CONSOLE_URL:-}" ]; then
     info "Signing in to $SOLIDTRACE_CONSOLE_URL"
+    set -- "$SOLIDTRACE_CONSOLE_URL"
+    [ -z "${SOLIDTRACE_INGEST_URL:-}" ] || set -- --ingest-url "$SOLIDTRACE_INGEST_URL" "$@"
     if [ "$(uname -s)" != Darwin ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-      "$ST" login --device --ingest-url "$SOLIDTRACE_INGEST_URL" "$SOLIDTRACE_CONSOLE_URL" || fail "the sign-in failed"
-    else
-      "$ST" login --ingest-url "$SOLIDTRACE_INGEST_URL" "$SOLIDTRACE_CONSOLE_URL" || fail "the sign-in failed"
+      set -- --device "$@"
     fi
+    "$ST" login "$@" || fail "the sign-in failed"
   else
-    summary "Sign in with the command on Console's Settings → Agent sessions → Capture setup page: $ST login --ingest-url <Ingest URL> <Console URL>"
+    summary "Sign in with the command on Console's Settings → Agent sessions → Capture setup page: $ST login <Console URL>"
   fi
 
   printf '\n'

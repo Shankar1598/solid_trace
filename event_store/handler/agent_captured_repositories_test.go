@@ -32,17 +32,20 @@ func (lockedConsoleSettings) TaskListRepositories(int64) ([]string, error) {
 }
 
 type capturedRepositoriesBody struct {
-	Captured  []string `json:"captured_repositories"`
-	TaskLists []string `json:"task_list_repositories"`
+	Organization map[string]any `json:"organization"`
+	Captured     []string       `json:"captured_repositories"`
+	TaskLists    []string       `json:"task_list_repositories"`
 }
 
-func getCapturedRepositories(t *testing.T, settings AgentSettings) (int, capturedRepositoriesBody) {
+var acme = auth.Organization{ID: 1, Name: "Acme", Slug: "acme"}
+
+func getCapturedRepositories(t *testing.T, settings AgentSettings, org auth.Organization) (int, capturedRepositoriesBody) {
 	t.Helper()
 	logger.Init()
 	h := NewAgentHandler(AgentConfig{Settings: settings})
 	app := fiber.New()
 	app.Get("/captured-repositories", func(c *fiber.Ctx) error {
-		c.Locals(agentTokenKey, auth.Token{Organization: auth.Organization{ID: 1, Name: "Acme", Slug: "acme"}})
+		c.Locals(agentTokenKey, auth.Token{Organization: org})
 		return c.Next()
 	}, h.CapturedRepositories)
 
@@ -59,7 +62,7 @@ func getCapturedRepositories(t *testing.T, settings AgentSettings) (int, capture
 }
 
 func TestCapturedRepositoriesAnswersWithNoTaskListsWhenConsoleHasNone(t *testing.T) {
-	status, body := getCapturedRepositories(t, olderConsoleSettings{})
+	status, body := getCapturedRepositories(t, olderConsoleSettings{}, acme)
 	if status != fiber.StatusOK || len(body.Captured) != 1 || body.Captured[0] != "github.com/acme/shop" ||
 		body.TaskLists == nil || len(body.TaskLists) != 0 {
 		t.Errorf("status %d, body %+v; want 200 with the captured repository and task_list_repositories []",
@@ -68,8 +71,21 @@ func TestCapturedRepositoriesAnswersWithNoTaskListsWhenConsoleHasNone(t *testing
 }
 
 func TestCapturedRepositoriesFailsWhenTheTaskListsCannotBeRead(t *testing.T) {
-	status, body := getCapturedRepositories(t, lockedConsoleSettings{})
+	status, body := getCapturedRepositories(t, lockedConsoleSettings{}, acme)
 	if status != fiber.StatusInternalServerError || body.Captured != nil || body.TaskLists != nil {
 		t.Errorf("status %d, body %+v; want 500 with no lists", status, body)
+	}
+}
+
+func TestCapturedRepositoriesGivesTheOrganizationsDispatcherURL(t *testing.T) {
+	for _, url := range []string{"https://dispatcher.example.com", ""} {
+		org := acme
+		org.DispatcherURL = url
+		status, body := getCapturedRepositories(t, olderConsoleSettings{}, org)
+		got, ok := body.Organization["dispatcher_url"]
+		if status != fiber.StatusOK || !ok || got != url || body.Organization["slug"] != "acme" {
+			t.Errorf("Organization with Dispatcher URL %q: status %d, organization %+v; want 200 with dispatcher_url %q",
+				url, status, body.Organization, url)
+		}
 	}
 }

@@ -2,7 +2,6 @@ package command
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,11 +19,12 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/solidtrace/cli/agentapi"
+	"github.com/solidtrace/cli/capture"
+	"github.com/solidtrace/cli/credentials"
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/cli/internal/axi"
 )
-
-const dispatcherFile = "dispatcher.json"
 
 const takeOverPoll = time.Second
 
@@ -37,7 +37,7 @@ func start(ctx context.Context, args []string, env Env) int {
 	branch := flags.String("branch", "", "the base branch of the Run (default: the Project's default base branch, else the repository's default branch)")
 	interactive := flags.Bool("interactive", false, "start the Run in a terminal that you attach to, with no headless agent first")
 	noAttach := noAttachFlag(flags)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	prompt, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -47,7 +47,7 @@ func start(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace start: give a prompt, and --project PROJECT outside the Project's folder")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
 		return 1
@@ -124,7 +124,7 @@ func noAnswer(err error) bool {
 func stop(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("stop", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -133,7 +133,7 @@ func stop(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace stop: give one RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace stop: %v\n", err)
 		return 1
@@ -154,7 +154,7 @@ func stop(ctx context.Context, args []string, env Env) int {
 func switchAccount(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("switch-account", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -163,7 +163,7 @@ func switchAccount(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace switch-account: give one RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace switch-account: %v\n", err)
 		return 1
@@ -185,7 +185,7 @@ func switchAccount(ctx context.Context, args []string, env Env) int {
 func takeOver(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("take-over", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	noAttach := noAttachFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -195,7 +195,7 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace take-over: give one RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace take-over: %v\n", err)
 		return 1
@@ -228,12 +228,12 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 func handBack(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("hand-back", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", err)
 		return 1
@@ -274,7 +274,7 @@ func printTakenOver(w io.Writer, run dispatcherapi.Run, session string, withAtta
 func message(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("message", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -287,7 +287,7 @@ func message(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace message: give a RUN_ID and the message")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace message: %v\n", err)
 		return 1
@@ -307,12 +307,12 @@ func message(ctx context.Context, args []string, env Env) int {
 func interrupt(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("interrupt", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace interrupt: %v\n", err)
 		return 1
@@ -346,7 +346,7 @@ var runIDShape = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
 func wait(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("wait", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	ids, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -365,7 +365,7 @@ func wait(ctx context.Context, args []string, env Env) int {
 			unique = append(unique, id)
 		}
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace wait: %v\n", err)
 		return 1
@@ -459,7 +459,7 @@ func runs(ctx context.Context, args []string, env Env) int {
 	verb := args[0]
 	flags := flag.NewFlagSet("runs "+verb, flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args[1:])
 	if !ok {
 		return 2
@@ -468,7 +468,7 @@ func runs(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace runs: give list, or get RUN_ID")
 		return 2
 	}
-	client, err := env.dispatcher(*dispatcherURL)
+	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace runs %s: %v\n", verb, err)
 		return 1
@@ -626,49 +626,65 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, bool) {
 	}
 }
 
-func (env Env) dispatcher(given string) (*dispatcherapi.Client, error) {
-	var kept keptDispatcher
-	if given != "" {
-		u, err := url.Parse(given)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return nil, fmt.Errorf("--dispatcher must be an http:// or https:// URL, not %q", given)
-		}
-		kept.URL = strings.TrimRight(given, "/")
-		data, _ := json.Marshal(kept)
-		if err := os.MkdirAll(env.ConfigDir, 0o700); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(filepath.Join(env.ConfigDir, dispatcherFile), append(data, '\n'), 0o600); err != nil {
-			return nil, fmt.Errorf("keep the Dispatcher URL: %w", err)
-		}
-	} else {
-		var err error
-		if kept.URL, err = keptDispatcherURL(env.ConfigDir); err != nil {
-			return nil, err
-		}
+func dispatcherFlag(flags *flag.FlagSet) *string {
+	return flags.String("dispatcher", "", "the Dispatcher's URL for this command only, in place of the Organization's Dispatcher URL")
+}
+
+// legacyDispatcherFile is where an older CLI kept the last --dispatcher URL.
+const legacyDispatcherFile = "dispatcher.json"
+
+// dispatcher gives the client of the Dispatcher at given (--dispatcher), or
+// else at the Organization's Dispatcher URL, which EventStore gives.
+func (env Env) dispatcher(ctx context.Context, given string) (*dispatcherapi.Client, error) {
+	_ = os.Remove(filepath.Join(env.ConfigDir, legacyDispatcherFile))
+	if given != "" && !httpURL(given) {
+		return nil, fmt.Errorf("--dispatcher must be an http:// or https:// URL, not %q", given)
 	}
-	if _, err := env.Source().Credentials(); err != nil {
+	source := env.Source()
+	creds, err := source.Credentials()
+	if err != nil {
 		return nil, err
 	}
-	return &dispatcherapi.Client{URL: kept.URL, HTTP: env.HTTP, Tokens: env.Source(), Version: env.Version}, nil
+	dispatcherURL := given
+	if dispatcherURL == "" {
+		api := &agentapi.Client{IngestURL: creds.IngestURL, HTTP: env.HTTP, Tokens: source, Version: env.Version}
+		list, err := api.CapturedRepositories(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("get the Organization's Dispatcher URL: %w%s", err, lastDispatcherURL(env, creds))
+		}
+		switch org := list.Organization; {
+		case org.DispatcherURL == nil:
+			return nil, errors.New("the SolidTrace server is older than this CLI and does not give the " +
+				"Organization's Dispatcher URL. Give --dispatcher URL on each command until the server is upgraded")
+		case *org.DispatcherURL == "":
+			return nil, fmt.Errorf("the Organization %s has no Dispatcher URL. An Instance admin sets it in Console, "+
+				"in Settings → Instance. Until then, give --dispatcher URL on each command", org.Slug)
+		case !httpURL(*org.DispatcherURL):
+			return nil, fmt.Errorf("the Organization's Dispatcher URL %q is not an http:// or https:// URL. "+
+				"An Instance admin changes it in Console, in Settings → Instance", *org.DispatcherURL)
+		default:
+			dispatcherURL = *org.DispatcherURL
+		}
+	}
+	return &dispatcherapi.Client{URL: strings.TrimRight(dispatcherURL, "/"), HTTP: env.HTTP, Tokens: source,
+		Version: env.Version}, nil
 }
 
-type keptDispatcher struct {
-	URL string `json:"url"`
+// lastDispatcherURL names the Dispatcher URL that the capture kept, so that
+// the person can give it with --dispatcher while EventStore does not answer.
+func lastDispatcherURL(env Env, creds credentials.Credentials) string {
+	if creds.Organization == nil {
+		return ""
+	}
+	list, ok := capture.ReadCachedList(env.ConfigDir, signinName(creds.InstanceURL, creds.IngestURL, creds.Organization.Slug))
+	if !ok || list.DispatcherURL == "" {
+		return ""
+	}
+	return ". The last Dispatcher URL of the Organization was " + list.DispatcherURL + ": give --dispatcher " +
+		list.DispatcherURL + " to use it for one command"
 }
 
-func keptDispatcherURL(configDir string) (string, error) {
-	path := filepath.Join(configDir, dispatcherFile)
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", errors.New("no Dispatcher URL: give --dispatcher URL one time (your operator gives the URL)")
-	}
-	if err != nil {
-		return "", err
-	}
-	var kept keptDispatcher
-	if err := json.Unmarshal(data, &kept); err != nil || kept.URL == "" {
-		return "", fmt.Errorf("%s is not a kept Dispatcher URL: give --dispatcher URL", path)
-	}
-	return kept.URL, nil
+func httpURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }

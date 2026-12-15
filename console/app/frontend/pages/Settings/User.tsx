@@ -150,8 +150,8 @@ const claudeToken: PersonTokenKind = {
     dev environment gets the token when that VM starts: a set or a clear reaches the next VM, not the VM that runs.
     When the token expires, set a new one.
   </>,
-  notSet: 'Not set: claude in your dev environments asks you to sign in.',
-  clearConfirm: 'Clear your Personal Claude token? A dev environment that runs keeps it until its VM ends.',
+  notSet: 'Not set: you cannot start a dev environment.',
+  clearConfirm: 'Clear your Personal Claude token? A dev environment that runs keeps it until its VM ends. You cannot start a dev environment until you set a new one.',
 }
 
 function PersonTokenCard({ kind, state }: { kind: PersonTokenKind; state: PersonTokenState }) {

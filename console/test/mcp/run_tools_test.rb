@@ -669,6 +669,20 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_match "is full (15 of 15): stop one of your environments, or select another region", got.text
   end
 
+  test "start_run gives the Dispatcher's refusal of a dev environment with no Personal token whole, with the Account page" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    refusal = "a dev environment needs your Personal Bitbucket token and your Personal Claude token, and you have none: " \
+              "set them in Settings first (Console, Settings → Account: http://console.test/acme/settings/user)"
+    stub_request(:post, "#{DISPATCHER}/api/v1/runs").to_return(status: 409, headers: { "Content-Type" => "application/json" },
+      body: { error: refusal }.to_json)
+
+    got = call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "dev-us-east1")
+
+    assert got.error?
+    assert_equal refusal.upcase_first, got.text
+    assert_match "no Personal Bitbucket token or no Personal Claude token", McpTools::StartRun.description
+  end
+
   test "start_run gives the Dispatcher's refusal as a tool error, and refuses another Organization's Project with no call" do
     @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").to_return(status: 400, headers: { "Content-Type" => "application/json" },

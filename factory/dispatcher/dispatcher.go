@@ -394,13 +394,14 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 			writeProblem(w, http.StatusConflict, problem)
 			return
 		}
-		hasToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
+		missing, err := d.store.saveCommitterAndFindMissingTokens(p)
 		if err != nil {
-			d.serverError(w, "read your Personal Bitbucket token", err)
+			d.serverError(w, "read your Personal tokens", err)
 			return
 		}
-		if !hasToken {
-			writeProblem(w, http.StatusConflict, noPersonForgeToken)
+		if len(missing) > 0 {
+			writeProblem(w, http.StatusConflict, noStartTokens(missing, d.config.SolidTraceURL+"/"+
+				p.organization.slug+"/settings/user"))
 			return
 		}
 	}

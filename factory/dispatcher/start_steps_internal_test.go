@@ -51,7 +51,7 @@ func TestADevEnvironmentGivesEachStartStepWithTheTimeThatItReachedIt(t *testing.
 		`{"step":"shell ready"}]`)
 
 	w.advance(9 * time.Second)
-	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: environmentVM("r1"),
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: environmentVM("ana", "r1"),
 		machineKind: "dev-us-east1"}, nil, w.clock()); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestALostVMQueuesANewStartOnlyAfterTheWrapperStarted(t *testing.T) {
 			w := stepsWorld(t)
 			s := w.d.store
 			environmentRun(t, s, w.clock(), c.started)
-			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: environmentVM("r1"),
+			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: environmentVM("ana", "r1"),
 				machineKind: "dev-us-east1"}, nil, w.clock()); err != nil {
 				t.Fatal(err)
 			}
@@ -202,7 +202,7 @@ func TestARunThatEndedBeforeShellReadyGivesTheStepsOfItsLastStart(t *testing.T) 
 		t.Fatalf("add the Execution: %v %v", ok, err)
 	}
 	w.advance(10 * time.Second)
-	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: environmentVM("r1"),
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: environmentVM("ana", "r1"),
 		machineKind: "dev-us-east1"}, nil, w.clock()); err != nil {
 		t.Fatal(err)
 	}

@@ -57,7 +57,7 @@ func newRetryWorld(t *testing.T) *retryWorld {
 	if err := s.setFactoryFile("e1", w.file); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, w.at); err != nil {
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-ana-r1"}, nil, w.at); err != nil {
 		t.Fatal(err)
 	}
 	readyShell(t, s, "e1", w.at)

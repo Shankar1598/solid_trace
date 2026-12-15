@@ -300,11 +300,11 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
     runIds.push(viaMcp.id)
     expect(viaMcp.state).toBe('queued')
     expect(viaMcp.reason).toContain('queued to start in a terminal for')
-    await expect.poll(async () => {
+    await expect(async () => {
       const got = await tool('get_run', { run: viaMcp.id })
-      return [got.run.state, ...got.executions.map((e: { form: string; attach: string | null }) => [e.form, Boolean(e.attach)])]
-    }, { message: `get_run gives the take-over Execution of the Run that start_run started\n${flowstackLog()}`, timeout: 60_000 })
-      .toEqual(['taken_over', ['interactive', true]])
+      expect([got.run.state, ...got.executions.map((e: { form: string; attach: string | null }) => [e.form, Boolean(e.attach)])])
+        .toEqual(['taken_over', ['interactive', true]])
+    }, `get_run gives the take-over Execution of the Run that start_run started\n${flowstackLog()}`).toPass({ timeout: 60_000 })
 
     await control('POST', `/terminals/${terminalsBefore + 1}/type`, { line: '!echo mine >person.txt && echo typed', want: 'typed' })
 
@@ -382,7 +382,9 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
   try {
     const refused = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local'])
     expect(refused.code, refused.out + refused.err).not.toBe(0)
-    expect(refused.out + refused.err).toContain('set your Personal Bitbucket token in Settings first')
+    expect(refused.out + refused.err).toContain('a dev environment needs your Personal Bitbucket token and your Personal ' +
+      `Claude token, and you have none: set them in Settings first (Console, Settings → Account: `)
+    expect(refused.out + refused.err).toContain(`/${ORG}/settings/user)`)
 
     const forgeToken = `ATATT-flow-${RUN}`
     await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })
@@ -424,11 +426,11 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     expect(started.kind, 'start_run calls the Run\'s kind run_kind, as get_run does').toBeUndefined()
     expect(started.reason).toContain('queued to start in a terminal for')
 
-    await expect.poll(async () => (await tool('get_run', { run: runId })).ready,
-      { message: `get_run says that the dev environment's shell is ready\n${flowstackLog()}`, timeout: 90_000 }).toBe(true)
+    await expect(async () => expect((await tool('get_run', { run: runId })).ready).toBe(true),
+      `get_run says that the dev environment's shell is ready\n${flowstackLog()}`).toPass({ timeout: 90_000 })
     const got = await tool('get_run', { run: runId })
     expect(Object.keys(got).slice(0, 6)).toEqual(['attach', 'shell', 'root_shell', 'herdr_via', 'ready', 'start_steps'])
-    const vm = `env-${runId.toLowerCase()}`
+    const vm = `env-member-${runId.toLowerCase()}`
     expect([got.run.run_kind, got.run.machine_kind, got.run.vm]).toEqual(['environment', 'dev-local', vm])
     expect(got.attach).toMatch(/ hc attach shell$/)
     expect(got.shell).toMatch(/ -t sudo -n -iu \S+$/)
@@ -443,15 +445,17 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     mkdirSync(herdrDir, { recursive: true })
     writeFileSync(join(herdrDir, 'hc'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n' +
       '[ "$1 $2" = "machine ls" ] && echo \'{"machines":[]}\'\nexit 0\n', { mode: 0o755 })
-    const herdrEnv = { ...member().env, HOME: herdrDir, PATH: `${herdrDir}:${process.env.PATH}` }
+    const herdrEnv = { ...member().env, HOME: herdrDir, PATH: herdrDir }
     const herdrRun = (args: string[]) => {
       const r = spawnSync(flow.cli, ['env', 'herdr', '--dispatcher', stack().dispatcher_url, ...args, runId], { env: herdrEnv, timeout: 60_000 })
       return { code: r.status, out: r.stdout.toString(), err: r.stderr.toString() }
     }
     const added = herdrRun([])
     expect(added.code, added.out + added.err).toBe(0)
-    expect(added.out).toContain(`Added the Herdr machine env-${runId} for dev environment ${runId}`)
-    expect(readFileSync(join(herdrDir, 'calls'), 'utf8')).toBe(`machine ls --json\nmachine add --name env-${runId} --via ${got.herdr_via}\n`)
+    expect(added.out).toContain(`Added the Herdr machine ${vm} for dev environment ${runId}.\n` +
+      `Started claude in the checkout, in the Herdr machine ${vm} (terminal ${vm}/claude).\n`)
+    expect(readFileSync(join(herdrDir, 'calls'), 'utf8'), 'with no gcloud on PATH, the via is the Dispatcher\'s').toBe(
+      `machine ls --json\nmachine add --name ${vm} --via ${got.herdr_via}\nrun --on ${vm} --name claude --no-parent --bg bash -lic claude\n`)
     expect(got.start_steps.map((s: { name: string }) => s.name)).toEqual(['queued', 'VM ready', 'cloned', 'setup returned', 'shell ready'])
 
     const listed = await tool('list_runs', {})
@@ -573,8 +577,11 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
   const memberPage = await signedInPage(browser, MEMBER)
   const errors = watchErrors(memberPage)
   const started: string[] = []
+  const noHerdr = join(work, 'no-herdr')
+  mkdirSync(noHerdr, { recursive: true })
   const start = (...args: string[]) => {
-    const got = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local', ...args])
+    const got = solidtrace({ ...member(), env: { ...member().env, PATH: noHerdr } },
+      ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local', ...args])
     expect(got.code, got.out + got.err).toBe(0)
     const id = got.out.match(/^Dev environment (\S+) is ready on /m)![1]
     started.push(id)
@@ -611,6 +618,11 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
     await card.getByRole('textbox', { name: /Personal Bitbucket token/ }).fill(forgeToken)
     await card.locator('[data-action="set-forge-token"]').click()
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
+    // A dev environment start needs both Personal tokens.
+    const claudeCard = memberPage.locator('[data-section="claude-token"]')
+    await claudeCard.getByLabel('Personal Claude token', { exact: true }).fill(`sk-ant-oat01-restore-${RUN}`)
+    await claudeCard.locator('[data-action="set-claude-token"]').click()
+    await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Set on')
 
     const first = start('--fresh')
     await showsDisk(first, disk(first), 'new: this Run made it')

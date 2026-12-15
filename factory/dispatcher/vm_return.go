@@ -291,7 +291,7 @@ func (s *store) replaceVM(runID string, wait time.Duration, at time.Time) (repla
 			return r, err
 		}
 	}
-	r.vm = fmt.Sprintf("%s-%d", environmentVM(runID), n+1)
+	r.vm = replacementVM(r.old, runID, n+1)
 	if err := setRunVM(tx, runID, r.vm); err != nil {
 		return r, err
 	}

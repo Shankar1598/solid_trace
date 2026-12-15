@@ -4,7 +4,7 @@ You are Claude Code, on the machine of a person who wants to record their Agent 
 
 ## The values
 
-The prompt that sent you here gives three values. Use them where this guide shows:
+The prompt that sent you here gives two values. Use them where this guide shows:
 
 - `<version>`: the SolidTrace release, such as `v0.28.0`. If the prompt says "the newest release", find its tag with this command. The tag is the last part of the URL that it prints:
 
@@ -13,7 +13,6 @@ The prompt that sent you here gives three values. Use them where this guide show
   ```
 
 - `<console-url>`: the Console URL, such as `https://solidtrace.example.com`.
-- `<ingest-url>`: the Ingest URL, such as `https://solidtrace.example.com:4443`.
 
 ## Rules
 
@@ -24,7 +23,7 @@ The prompt that sent you here gives three values. Use them where this guide show
 
 ## 1. Run the setup script
 
-The script installs or upgrades the CLI and the plugin, and installs the pstack plugin when it is not there. When it runs in Claude Code, it asks no questions. Do not give it the two URLs: the sign-in waits for the person, so step 3 does it.
+The script installs or upgrades the CLI and the plugin, and installs the pstack plugin when it is not there. When it runs in Claude Code, it asks no questions. Do not give it the Console URL: the sign-in waits for the person, so step 3 does it.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/<version>/cli/setup-claude-code.sh | SOLIDTRACE_VERSION=<version> sh
@@ -134,13 +133,13 @@ Steps 3 and 4 use the full path of the CLI, `~/.local/bin/solidtrace`, also in t
 `solidtrace login` waits until the person approves the sign-in in Console, so do not run it yourself. Ask the person to type this line in Claude Code. The `!` runs it in this session, and the person sees its output:
 
 ```
-! ~/.local/bin/solidtrace login --ingest-url <ingest-url> <console-url>
+! ~/.local/bin/solidtrace login <console-url>
 ```
 
 On a machine with no browser (for example, a dev VM over SSH), add `--device`. The command then shows a code, and the person types it on Console's device page on another device:
 
 ```
-! ~/.local/bin/solidtrace login --device --ingest-url <ingest-url> <console-url>
+! ~/.local/bin/solidtrace login --device <console-url>
 ```
 
 The approval page tells the person which repositories upload, and that each member of the Organization can read them. The person decides. Do not approve for them.
