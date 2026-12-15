@@ -6,7 +6,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -126,16 +128,18 @@ func envHerdr(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	if !runsAttachFrom(client.URL, proxyOf(client.HTTP)) {
-		printPlainHTTP(env.Stdout, "Herdr", m.addCommand())
+		printPlainHTTP(env.Stdout, "Herdr", m.commands()...)
 		return 0
 	}
 	hc, err := exec.LookPath("hc")
 	if err != nil {
-		fmt.Fprintf(env.Stdout, "hc (Herdr) is not on PATH. Add the dev environment with:\n  %s\n", m.addCommand())
+		fmt.Fprintln(env.Stdout, "hc (Herdr) is not on PATH. Add the dev environment, and start claude in it, with:")
+		printCommands(env.Stdout, m.commands())
 		return 0
 	}
 	if err := addToHerdr(ctx, env, client, hc, run.ID, m); err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n  %s\n", err, m.addCommand())
+		fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\nThe commands:\n", err)
+		printCommands(env.Stderr, m.commands())
 		return 1
 	}
 	axi.Help(env.Stdout, "Run `hc machine rm "+m.name+"` to remove it")
@@ -152,17 +156,48 @@ func herdrMachineOf(e dispatcherapi.Execution) (herdrMachine, bool) {
 	if e.VM == "" || e.HerdrVia == "" {
 		return herdrMachine{}, false
 	}
-	return herdrMachine{name: e.VM, via: e.HerdrVia}, true
+	return herdrMachine{name: e.VM, via: withGcloudPath(e.HerdrVia)}, true
 }
 
-func (m herdrMachine) addCommand() string {
-	return "hc machine add --name " + m.name + " --via " + shellQuote(m.via)
+// withGcloudPath puts the folder of gcloud on this computer's PATH in front
+// of the PATH of via. Herdr runs a via as an sh line with the PATH of its
+// core, and the core that the Herdr app starts can have a PATH with no
+// gcloud.
+func withGcloudPath(via string) string {
+	gcloud, err := exec.LookPath("gcloud")
+	if err != nil {
+		return via
+	}
+	return "PATH=" + shellQuote(filepath.Dir(gcloud)) + `:"$PATH" ` + via
+}
+
+// startClaude are the arguments of hc that start claude in a new terminal
+// of the machine. hc starts it in the home of the run user, and bash -lic
+// reads the run user's profile, which goes to the checkout and sets the
+// tokens.
+func (m herdrMachine) startClaude() []string {
+	return []string{"run", "--on", m.name, "--name", "claude", "--bg", "bash", "-lic", "claude"}
+}
+
+// commands are the hc commands that add m and start claude in it, for the
+// person to run.
+func (m herdrMachine) commands() []string {
+	return []string{"hc machine add --name " + m.name + " --via " + shellQuote(m.via),
+		"hc " + strings.Join(m.startClaude(), " ")}
+}
+
+func printCommands(w io.Writer, commands []string) {
+	for _, c := range commands {
+		fmt.Fprintf(w, "  %s\n", c)
+	}
 }
 
 // addToHerdr adds m, the machine of dev environment runID, to Herdr on this
-// computer. First it removes the machines that no dev environment needs
-// (removable), and m itself when Herdr has it, because a new VM of the dev
-// environment needs a new via. It prints a line for each step.
+// computer, and starts claude in it. First it removes the machines that no
+// dev environment needs (removable), and m itself when Herdr has it, because
+// a new VM of the dev environment needs a new via. It prints a line for each
+// step. When claude already runs in m, it says so: a second run gives the
+// same end.
 func addToHerdr(ctx context.Context, env Env, client *dispatcherapi.Client, hc, runID string, m herdrMachine) error {
 	machines, err := herdrMachines(ctx, hc)
 	if err != nil {
@@ -187,6 +222,16 @@ func addToHerdr(ctx context.Context, env Env, client *dispatcherapi.Client, hc, 
 		return err
 	}
 	fmt.Fprintf(env.Stdout, "Added the Herdr machine %s for dev environment %s.\n", m.name, runID)
+	_, err = runHC(ctx, hc, m.startClaude()...)
+	if failed, ok := errors.AsType[*hcError](err); ok && failed.kind == "name_taken" {
+		fmt.Fprintf(env.Stdout, "claude already runs in the Herdr machine %s (terminal %s/claude).\n", m.name, m.name)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(env.Stdout, "Started claude in the checkout, in the Herdr machine %s (terminal %s/claude).\n", m.name,
+		m.name)
 	return nil
 }
 
@@ -308,18 +353,55 @@ func runHC(ctx context.Context, hc string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, hc, args...)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
-	call := "hc " + strings.Join(args[:min(len(args), 2)], " ")
+	words := args
+	if i := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") }); i >= 0 {
+		words = args[:i]
+	}
+	call := "hc " + strings.Join(words[:min(len(words), 2)], " ")
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, fmt.Errorf("%s: no answer in %s", call, hcTimeout)
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return nil, fmt.Errorf("%s: %v: %s", call, err, strings.TrimSpace(string(exit.Stderr)))
+		return nil, newHCError(call, exit, out)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", call, err)
 	}
 	return out, nil
 }
+
+// hcError is a call of hc that exited with an error. hc gives the error as
+// JSON, {"error":{"kind":...,"message":...,"hint":...}}: hc 0.1.21 on
+// stderr, and the CLI also reads it on stdout.
+type hcError struct {
+	call string
+	exit error
+	kind string
+	text string
+}
+
+func newHCError(call string, exit *exec.ExitError, stdout []byte) *hcError {
+	e := &hcError{call: call, exit: exit, text: strings.TrimSpace(string(exit.Stderr))}
+	if e.text == "" {
+		e.text = strings.TrimSpace(string(stdout))
+	}
+	for _, out := range [][]byte{exit.Stderr, stdout} {
+		var answer struct {
+			Error struct{ Kind, Message, Hint string } `json:"error"`
+		}
+		if json.Unmarshal(out, &answer) != nil || answer.Error.Kind == "" {
+			continue
+		}
+		e.kind, e.text = answer.Error.Kind, answer.Error.Message
+		if answer.Error.Hint != "" {
+			e.text += " (" + answer.Error.Hint + ")"
+		}
+		break
+	}
+	return e
+}
+
+func (e *hcError) Error() string { return fmt.Sprintf("%s: %v: %s", e.call, e.exit, e.text) }
 
 func readEnvironment(ctx context.Context, env Env, verb, dispatcherURL string,
 	positional []string) (*dispatcherapi.Client, dispatcherapi.Run, int) {

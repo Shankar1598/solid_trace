@@ -180,10 +180,15 @@ func proxyOf(client *http.Client) func(*http.Request) (*url.URL, error) {
 	return nil
 }
 
-func printPlainHTTP(w io.Writer, name, command string) {
+func printPlainHTTP(w io.Writer, name string, commands ...string) {
+	noun := "command"
+	if len(commands) > 1 {
+		noun = "commands"
+	}
 	fmt.Fprintf(w, "The Dispatcher is reached over plain http on another network or through a proxy, so this CLI "+
 		"does not run a command that it got that way. Use an https Dispatcher URL (--dispatcher), or the tailnet "+
-		"with no proxy (NO_PROXY). The %s command:\n  %s\n", name, command)
+		"with no proxy (NO_PROXY). The %s %s:\n", name, noun)
+	printCommands(w, commands)
 }
 
 func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,

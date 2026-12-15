@@ -194,7 +194,8 @@ func TestEnvHerdrRemovesTheMachinesThatNoDevEnvironmentNeedsAndAddsTheVMAsAMachi
 
 	want := []string{"machine|ls|--json", "machine|rm|env-alice-r1", "machine|rm|env-r1", "machine|rm|env-bob-oldrun",
 		"machine|rm|env-carol-donerun-3", "machine|rm|env-failedrun", "machine|rm|env-unknown",
-		"machine|rm|env-alice-r1-2", "machine|add|--name|env-alice-r1-2|--via|" + envHerdrVia}
+		"machine|rm|env-alice-r1-2", "machine|add|--name|env-alice-r1-2|--via|" + envHerdrVia,
+		"run|--on|env-alice-r1-2|--name|claude|--bg|bash|-lic|claude"}
 	if got.code != 0 || joined(h.calls()) != joined(want) || got.reads != 2 {
 		t.Fatalf("exit %d after %d reads of r1, hc calls:\n%s\nwant 2 reads and:\n%s\nstderr:\n%s", got.code,
 			got.reads, joined(h.calls()), joined(want), got.stderr)
@@ -207,6 +208,7 @@ func TestEnvHerdrRemovesTheMachinesThatNoDevEnvironmentNeedsAndAddsTheVMAsAMachi
 		"Removed the Herdr machine env-failedrun: its dev environment is failed.\n",
 		"Removed the Herdr machine env-unknown: the Dispatcher has no dev environment unknown.\n",
 		"Added the Herdr machine env-alice-r1-2 for dev environment r1.\n",
+		"Started claude in the checkout, in the Herdr machine env-alice-r1-2 (terminal env-alice-r1-2/claude).\n",
 		"Run `hc machine rm env-alice-r1-2` to remove it"} {
 		if !strings.Contains(got.stdout, line) {
 			t.Errorf("stdout has no %q:\n%s", line, got.stdout)
@@ -221,10 +223,74 @@ func TestEnvHerdrWithNoHcPrintsTheAddCommand(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	got := fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, exitCode(0), "env", "herdr", "r1")
 
-	want := "hc (Herdr) is not on PATH. Add the dev environment with:\n  hc machine add --name env-alice-r1 --via '" +
-		envHerdrVia + "'\n"
+	want := "hc (Herdr) is not on PATH. Add the dev environment, and start claude in it, with:\n" +
+		"  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n" +
+		"  hc run --on env-alice-r1 --name claude --bg bash -lic claude\n"
 	if got.code != 0 || !strings.HasSuffix(got.stdout, want) {
 		t.Errorf("exit %d, stdout:\n%s\nwant the end:\n%s\nstderr:\n%s", got.code, got.stdout, want, got.stderr)
+	}
+}
+
+// fakeGcloud puts a fake gcloud on PATH, in a folder with a space in its
+// name, and gives that folder.
+func fakeGcloud(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "google cloud", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "gcloud"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+func TestEnvHerdrPutsTheFolderOfGcloudInFrontOfThePathOfTheVia(t *testing.T) {
+	h := fakeHC(t)
+	gcloud := fakeGcloud(t)
+	got := fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, exitCode(0), "env", "herdr", "r1")
+
+	via := "PATH='" + gcloud + `':"$PATH" ` + envHerdrVia
+	want := []string{"machine|ls|--json", "machine|add|--name|env-alice-r1|--via|" + via,
+		"run|--on|env-alice-r1|--name|claude|--bg|bash|-lic|claude"}
+	if got.code != 0 || joined(h.calls()) != joined(want) {
+		t.Errorf("exit %d, hc calls:\n%s\nwant:\n%s\nstderr:\n%s", got.code, joined(h.calls()), joined(want), got.stderr)
+	}
+
+	t.Setenv("PATH", gcloud)
+	got = fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, exitCode(0), "env", "herdr", "r1")
+	add := "  hc machine add --name env-alice-r1 --via 'PATH='\\''" + gcloud + `'\'':"$PATH" ` + envHerdrVia + "'\n"
+	if got.code != 0 || !strings.Contains(got.stdout, add) {
+		t.Errorf("with no hc: exit %d, stdout:\n%s\nwant the line:\n%s", got.code, got.stdout, add)
+	}
+}
+
+func TestEnvHerdrSaysThatClaudeAlreadyRunsWhenHcSaysThatTheNameIsTaken(t *testing.T) {
+	for _, stream := range []string{"stderr", "stdout"} {
+		h := fakeHC(t, "env-alice-r1")
+		h.fails(t, "run", "name_taken", stream)
+		got := fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, exitCode(0), "env", "herdr", "r1")
+
+		want := "Added the Herdr machine env-alice-r1 for dev environment r1.\n" +
+			"claude already runs in the Herdr machine env-alice-r1 (terminal env-alice-r1/claude).\n"
+		if got.code != 0 || !strings.Contains(got.stdout, want) || got.stderr != "" || len(h.calls()) != 4 {
+			t.Errorf("name_taken on %s: exit %d, hc calls %q, stdout:\n%s\nwant:\n%s\nstderr:\n%s", stream, got.code,
+				h.calls(), got.stdout, want, got.stderr)
+		}
+	}
+}
+
+func TestEnvHerdrThatHcRefusesGivesHcsErrorAndTheCommands(t *testing.T) {
+	h := fakeHC(t)
+	h.fails(t, "run", "machine_unknown", "stderr")
+	got := fakeRun{reads: []dispatcherapi.Run{environment(true)}}.run(t, exitCode(0), "env", "herdr", "r1")
+
+	want := "solidtrace env herdr: hc run: exit status 1: the machine_unknown message (a hint)\nThe commands:\n" +
+		"  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n" +
+		"  hc run --on env-alice-r1 --name claude --bg bash -lic claude\n"
+	if got.code != 1 || got.stderr != want {
+		t.Errorf("exit %d, stderr:\n%s\nwant exit 1 and:\n%s", got.code, got.stderr, want)
 	}
 }
 
@@ -250,7 +316,8 @@ func TestEnvHerdrOverPlainHTTPToAnotherNetworkPrintsTheAddCommandAndRunsNoHc(t *
 	f := fakeRun{reads: []dispatcherapi.Run{environment(true)}, dispatcherURL: "http://203.0.113.5:7600"}
 	got := f.run(t, exitCode(0), "env", "herdr", "r1")
 
-	want := "The Herdr command:\n  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n"
+	want := "The Herdr commands:\n  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n" +
+		"  hc run --on env-alice-r1 --name claude --bg bash -lic claude\n"
 	if got.code != 0 || len(h.calls()) != 0 || !strings.HasSuffix(got.stdout, want) {
 		t.Errorf("exit %d, hc calls %q, stdout:\n%s\nwant the end:\n%s", got.code, h.calls(), got.stdout, want)
 	}
