@@ -1,0 +1,75 @@
+package wrapper_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/factorytest"
+)
+
+// harnessArgs runs a Run of prompt, and gives the harness's arguments
+// and the first message of its transcript.
+func harnessArgs(t *testing.T, env *factorytest.Env, ana *factorytest.Person, prompt string) ([]string, string) {
+	t.Helper()
+	args := filepath.Join(t.TempDir(), "args")
+	env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+args),
+		reportStep("--outcome", "done", "--summary", "Done"), reply, result, waitForEnd)
+	id := start(t, env, ana, prompt)
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	b, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatalf("the agent kept no arguments of the harness: %v", err)
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00"), firstUserText(t, uploadedTranscript(t, env))
+}
+
+func TestTheHarnessGetsTheNoteInItsSystemPromptAndTheModelAndTheEffortOfTheFactoryFile(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): "model = \"opus\"\neffort = \"xhigh\"\n"},
+		"Name the model")
+	prompt := "/solidtrace:autobuild Fix the cart total"
+	args, first := harnessArgs(t, env, ana, prompt)
+	for flag, want := range map[string]string{"--append-system-prompt": dispatcherapi.CommandsNote(false),
+		"--model": "opus", "--effort": "xhigh"} {
+		if got := flagValue(args, flag); got != want {
+			t.Errorf("the harness got %s %q, want %q", flag, got, want)
+		}
+	}
+	if first != prompt {
+		t.Errorf("the first message is %q, want the prompt as it is, so that its slash command runs", first)
+	}
+}
+
+func TestWithNoModelAndNoEffortInTheFactoryFileTheHarnessGetsNeitherFlag(t *testing.T) {
+	env, ana := newEnv(t)
+	args, _ := harnessArgs(t, env, ana, "Fix the cart total")
+	if slices.Contains(args, "--model") || slices.Contains(args, "--effort") {
+		t.Errorf("the harness got %q, want no --model and no --effort: the account's default", args)
+	}
+	if got := flagValue(args, "--append-system-prompt"); got != dispatcherapi.CommandsNote(false) {
+		t.Errorf("the harness got --append-system-prompt %q, want the note", got)
+	}
+}
+
+func firstUserText(t *testing.T, transcript []byte) string {
+	t.Helper()
+	for line := range strings.SplitSeq(string(transcript), "\n") {
+		var l struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content any `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &l) == nil && l.Type == "user" {
+			text, _ := l.Message.Content.(string)
+			return text
+		}
+	}
+	t.Fatalf("the transcript has no user message:\n%.2000s", transcript)
+	return ""
+}

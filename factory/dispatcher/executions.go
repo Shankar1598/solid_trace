@@ -303,6 +303,8 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Setup:               setup,
 		Checks:              file.Checks,
 		SaveExclude:         file.SaveExclude,
+		Model:               file.Model,
+		Effort:              file.Effort,
 		WIPRef:              wipRef,
 		CheckpointSeconds:   int64(d.config.CheckpointInterval / time.Second),
 		Messages:            run.messages,

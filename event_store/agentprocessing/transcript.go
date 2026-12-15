@@ -500,25 +500,31 @@ var factoryNoteStarts = []string{
 	"A message from the factory: the take-over of this Run by ",
 }
 
+// runTask is the task of a Run's first message, with no note of the
+// factory. Since v0.33.0 the wrapper puts the factory's commands in the
+// system prompt, and the first message is the task, with a note of the
+// factory after it when the Run's last Execution was lost. A wrapper from
+// before put the commands, then "The task:", before the task: an older
+// Agent session has that form.
 func runTask(text string) string {
 	for _, start := range factoryNoteStarts {
 		if strings.HasPrefix(text, start) {
 			return ""
 		}
 	}
-	if !strings.HasPrefix(text, "You work in a SolidTrace factory Run.") {
-		return text
-	}
-	_, task, ok := strings.Cut(text, "\nThe task:\n\n")
-	if !ok {
-		return text
+	if strings.HasPrefix(text, "You work in a SolidTrace factory Run.") {
+		_, task, ok := strings.Cut(text, "\nThe task:\n\n")
+		if !ok {
+			return text
+		}
+		text = task
 	}
 	for _, start := range factoryNoteStarts {
-		if i := strings.LastIndex(task, "\n\n"+start); i >= 0 {
-			task = task[:i]
+		if i := strings.LastIndex(text, "\n\n"+start); i >= 0 {
+			text = text[:i]
 		}
 	}
-	return task
+	return text
 }
 
 func isInterruption(text string) bool {

@@ -91,7 +91,7 @@ func (e *execution) interactiveArgs() []string {
 	if e.hasMCP() {
 		args = append(args, "--mcp-config", e.cfg.mcpConfig())
 	}
-	args = append(args, e.pluginArgs()...)
+	args = append(append(args, e.pluginArgs()...), e.runArgs()...)
 	if _, err := e.uploads.root().Stat(e.task.SessionID + ".jsonl"); err == nil {
 		return append(args, "--resume", e.task.SessionID)
 	}
@@ -99,7 +99,7 @@ func (e *execution) interactiveArgs() []string {
 	if e.task.Prompt != "" {
 		// One argument: with a prompt of 64 KiB, it is below Linux's limit
 		// of 128 KiB for an argument.
-		args = append(args, "--", dispatcherapi.CommandsNote(e.task.TaskList)+e.task.Prompt)
+		args = append(args, "--", e.task.Prompt)
 	}
 	return args
 }

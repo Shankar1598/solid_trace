@@ -285,22 +285,17 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 			return run, err
 		}
 		details := map[string]any{"execution.id": id, "execution.account": account}
-		if run.prompt != "" {
-			details["message.id"] = dispatcherapi.TaskMessageID(id)
-			details["message.sha256"] = dispatcherapi.TextSHA256(run.prompt)
-		}
 		if interactive {
 			details = actor{kind: actorPerson, id: takenOverByID, name: takenOverByName}.details()
 			details["execution.id"] = id
-			if run.prompt != "" {
-				text := run.prompt
-				if run.cause.any() {
-					text = run.cause.withStandingTask(text)
-				}
-				text = dispatcherapi.CommandsNote(run.taskList) + text
-				details["message.id"] = dispatcherapi.TaskMessageID(id)
-				details["message.sha256"] = dispatcherapi.TextSHA256(text)
+		}
+		if run.prompt != "" {
+			text := run.prompt
+			if run.cause.any() {
+				text = run.cause.withStandingTask(text)
 			}
+			details["message.id"] = dispatcherapi.TaskMessageID(id)
+			details["message.sha256"] = dispatcherapi.TextSHA256(text)
 		}
 		if logs.project != "" {
 			details["logs.project"] = logs.project

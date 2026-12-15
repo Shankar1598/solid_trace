@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,18 +23,33 @@ func setTaskList(t *testing.T, env *factorytest.Env, on bool) {
 	}
 }
 
-func startsWithNote(transcript []byte, taskList bool) bool {
-	note, _ := json.Marshal(dispatcherapi.CommandsNote(taskList))
-	return bytes.Contains(transcript, append([]byte(`"content":`), note[:len(note)-1]...))
+func wantNote(t *testing.T, env *factorytest.Env, args string, taskList bool, prompt string) {
+	t.Helper()
+	b, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatalf("the agent kept no arguments of the harness: %v", err)
+	}
+	if got := flagValue(strings.Split(string(b), "\x00"), "--append-system-prompt"); got != dispatcherapi.CommandsNote(taskList) {
+		t.Errorf("the harness got --append-system-prompt %q, want the note with the task list %v", got, taskList)
+	}
+	transcript := uploadedTranscript(t, env)
+	if !bytes.Contains(transcript, []byte(`"content":`+quoteJSON(prompt))) || bytes.Contains(transcript, []byte("SolidTrace factory Run")) {
+		t.Errorf("the first message is not the prompt %q as it is:\n%.3000s", prompt, transcript)
+	}
 }
 
-func wantNote(t *testing.T, env *factorytest.Env, taskList bool) {
-	t.Helper()
-	transcript := uploadedTranscript(t, env)
-	if !startsWithNote(transcript, taskList) ||
-		bytes.Contains(transcript, []byte("Keep a task list")) != taskList {
-		t.Errorf("the first message does not have the note with the task list %v:\n%.3000s", taskList, transcript)
+func flagValue(args []string, flag string) string {
+	for i, a := range args {
+		if a == flag && i+1 < len(args) {
+			return args[i+1]
+		}
 	}
+	return ""
+}
+
+func quoteJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }
 
 var runStarts = map[string]func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string{
@@ -69,25 +87,28 @@ var runStarts = map[string]func(t *testing.T, env *factorytest.Env, ana *factory
 	},
 }
 
-func TestTheFirstMessageTellsTheAgentToKeepATaskListOnlyWhenTheProjectHasItOn(t *testing.T) {
-	agent := func(env *factorytest.Env) {
-		env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, result,
-			waitForEnd)
+func TestTheSystemPromptTellsTheAgentToKeepATaskListOnlyWhenTheProjectHasItOn(t *testing.T) {
+	agent := func(t *testing.T, env *factorytest.Env) string {
+		args := filepath.Join(t.TempDir(), "args")
+		env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+args), initLine(t),
+			reportStep("--outcome", "done", "--summary", "Fixed"), reply, result, waitForEnd)
+		return args
 	}
 	for name, startRun := range runStarts {
 		t.Run(name, func(t *testing.T) {
 			env, ana := newEnv(t)
 			setTaskList(t, env, true)
-			agent(env)
-			waitFor(t, env, ana, startRun(t, env, ana), dispatcherapi.StateDone)
-			wantNote(t, env, true)
+			args := agent(t, env)
+			id := startRun(t, env, ana)
+			run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
+			wantNote(t, env, args, true, run.Prompt)
 		})
 	}
 	t.Run("a person, with the task list off", func(t *testing.T) {
 		env, ana := newEnv(t)
-		agent(env)
+		args := agent(t, env)
 		waitFor(t, env, ana, start(t, env, ana, "Fix the cart total"), dispatcherapi.StateDone)
-		wantNote(t, env, false)
+		wantNote(t, env, args, false, "Fix the cart total")
 	})
 }
 
@@ -108,15 +129,16 @@ func TestAnInteractiveStartGivesTheTaskListInstructionWhenTheProjectHasItOn(t *t
 	if err != nil {
 		t.Fatalf("the agent did not answer the prompt: %v", err)
 	}
+	if got := screenInit(t, env.Runner.TakeOver.Screen(terminal))["append_system_prompt"]; got != dispatcherapi.CommandsNote(true) {
+		t.Errorf("the take-over's harness got --append-system-prompt %q, want the note with the task list", got)
+	}
 	leave(t, env, terminal)
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 
-	text := dispatcherapi.CommandsNote(true) + "Fix the cart total"
 	transcript := env.SolidTrace.Stored(sessionOf(t, env, id), sessionOf(t, env, id)+".jsonl")
-	content, _ := json.Marshal(text)
-	if !bytes.Contains(transcript, append([]byte(`"content":`), content...)) {
-		t.Errorf("the first message is not the note with the task list and the prompt:\n%.3000s", transcript)
+	if !bytes.Contains(transcript, []byte(`"content":`+quoteJSON("Fix the cart total"))) {
+		t.Errorf("the first message is not the prompt as it is:\n%.3000s", transcript)
 	}
 	checkFields(t, eventsOf(env, id, "execution_started")[0], map[string]any{
-		"message.sha256": dispatcherapi.TextSHA256(text)})
+		"message.sha256": dispatcherapi.TextSHA256("Fix the cart total")})
 }

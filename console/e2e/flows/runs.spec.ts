@@ -653,7 +653,7 @@ test('an Admin turns the task list off; the first message of a Run that starts a
     lines: [
       JSON.stringify({ fake: 'await_message' }),
       JSON.stringify({ type: 'system', subtype: 'init', session_id: '', uuid: '', cwd: '', permissionMode: '', model: 'claude-haiku-5-5', tools: ['Bash', 'Read'] }),
-      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
+      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept} && cat /proc/$PPID/cmdline > ${kept}.args`] }),
       JSON.stringify({ fake: 'run', args: ['solidtrace', 'report', '--outcome', 'done', '--summary', 'No list'] }),
       JSON.stringify({ fake: 'await_message' }),
     ],
@@ -671,9 +671,12 @@ test('an Admin turns the task list off; the first message of a Run that starts a
       return ids[0]
     })()
     const transcript = readFileSync(join(kept, `${session}.jsonl`), 'utf8')
-    expect(transcript).toContain('You work in a SolidTrace factory Run.')
     expect(transcript).toContain(`Fix the labels ${RUN}`)
-    expect(transcript).not.toContain('Keep a task list')
+    expect(transcript).not.toContain('You work in a SolidTrace factory Run.')
+    const systemPrompt = readFileSync(`${kept}.args`, 'utf8').split('\0')
+    const note = systemPrompt[systemPrompt.indexOf('--append-system-prompt') + 1]
+    expect(note).toContain('You work in a SolidTrace factory Run.')
+    expect(note).not.toContain('Keep a task list')
   } finally {
     solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
   }

@@ -106,13 +106,15 @@ func TextSHA256(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// CommandsNote starts the first message of each Agent session that an
-// Execution starts (not of a resume, which has it): the factory's commands
-// that the agent uses in each Run, from the CLI, a ticket, a schedule or a
-// webhook. With taskList (the Run's Task.TaskList), it also has the
-// instruction to keep the Agent tasks. EventStore reads its first sentence
-// and its end, which are the same in both forms, so that the title and the
-// current step of the Agent session show the task (runTask).
+// CommandsNote is the factory's commands that the agent uses in each Run,
+// from the CLI, a ticket, a schedule or a webhook. The wrapper appends it to
+// the system prompt (--append-system-prompt) of each harness that it
+// starts, headless, take-over or resume, so that the first message is the
+// Run's prompt as it is, and a slash command at its start runs as a
+// person's. With taskList (the Run's Task.TaskList), it also has the
+// instruction to keep the Agent tasks. A wrapper from before v0.33.0 put
+// the note, then "The task:", at the start of the first message:
+// EventStore still reads that form (runTask).
 func CommandsNote(taskList bool) string {
 	note := "You work in a SolidTrace factory Run. Use these commands:\n" +
 		"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
@@ -124,7 +126,7 @@ func CommandsNote(taskList bool) string {
 	if taskList {
 		note += agenttask.Instruction + "\n"
 	}
-	return note + "The task:\n\n"
+	return note + "The first user message is the Run's task.\n"
 }
 
 // ActorTracker is the kind of a Run's starter that is a tracker user.
@@ -518,6 +520,11 @@ type Task struct {
 	// SaveExclude are more patterns (gitignore syntax) that a
 	// work-in-progress save leaves out.
 	SaveExclude []string `json:"save_exclude,omitempty"`
+	// Model and Effort are the factory file's model and effort: the
+	// wrapper gives them to the harness as --model and --effort ("": the
+	// flag is not given, and the account's default applies).
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 	// WIPRef is the Run's work-in-progress ref, from the Dispatcher's
 	// Forge: refs/agent-wip/<run id>, or refs/heads/agent-wip/<run id>
 	// for a forge that refuses refs outside refs/heads ("" is the first).
@@ -551,7 +558,7 @@ type Task struct {
 	// Run: it does not say it.
 	LostMachine *LostMachine `json:"lost_machine,omitempty"`
 	// TaskList is the Run's value of the Project's switch of the same
-	// name: the first message tells the agent to keep its Agent tasks
+	// name: the system prompt tells the agent to keep its Agent tasks
 	// (CommandsNote).
 	TaskList bool `json:"task_list,omitempty"`
 }

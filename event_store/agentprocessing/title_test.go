@@ -294,6 +294,12 @@ func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 		{"the first message of a Run after a lost machine gives its task, with no note", []string{
 			person("You work in a SolidTrace factory Run. Use these commands:\n\nThe task:\n\nFix the cart\n\n" + lostNote),
 		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"the first message of a Run after a lost machine, with the commands in the system prompt, gives its task", []string{
+			person("Fix the cart\n\n" + lostNote),
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"the first message of a Run after a take-over, with the commands in the system prompt, gives its task", []string{
+			person("/solidtrace:autobuild Fix the cart\n\nA message from the factory: the take-over of this Run by Ada ended at 2026-11-20T10:00:00Z."),
+		}, storage.CurrentStep{PersonMessage: "/solidtrace:autobuild Fix the cart", LastLineKind: "user"}},
 		{"the note of a lost machine is not a person message", []string{person("Fix the cart"), person(lostNote)},
 			storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
 		{"the note of a take-over is not a person message", []string{person("Fix the cart"), person("A message from the factory: the take-over of this Run by Ada ended at 2026-11-20T10:00:00Z. This is a new Execution.")},

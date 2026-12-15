@@ -71,12 +71,12 @@ func TestAnInteractiveStartRunsTheFirstExecutionInATerminalWithTheCommandsAndThe
 		t.Errorf("after the take-over the Run waits on a person with %q", run.Reason)
 	}
 	transcript := env.SolidTrace.Stored(sessionOf(t, env, id), sessionOf(t, env, id)+".jsonl")
-	content, _ := json.Marshal(dispatcherapi.CommandsNote(false) + prompt)
+	content, _ := json.Marshal(prompt)
 	if !strings.Contains(string(transcript), `"content":`+string(content)) {
-		t.Errorf("the transcript's first message is not the factory's commands and the prompt:\n%.2000s", transcript)
+		t.Errorf("the transcript's first message is not the prompt as it is:\n%.2000s", transcript)
 	}
 	checkFields(t, eventsOf(env, id, "execution_started")[0], map[string]any{
-		"message.sha256": dispatcherapi.TextSHA256(dispatcherapi.CommandsNote(false) + prompt)})
+		"message.sha256": dispatcherapi.TextSHA256(prompt)})
 }
 
 func TestAfterAnInteractiveStartAHeadlessExecutionResumesTheSessionWithTheWorkAndOpensThePR(t *testing.T) {

@@ -541,11 +541,12 @@ func TestALostMachineRestartsTheRunFromTheLastCheckpoint(t *testing.T) {
 	}
 }
 
-func TestTheFirstMessageAfterALostMachineWithNoUploadNamesTheFactorysCommands(t *testing.T) {
+func TestAfterALostMachineWithNoUploadTheFirstMessageIsTheTaskThenTheNoteAndTheSystemPromptHasTheCommands(t *testing.T) {
 	env, ana := newEnv(t)
+	args := filepath.Join(t.TempDir(), "args")
 	env.Runner.Agent(takeTask, initLine(t), waitForever(t, env))
-	env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply,
-		result, waitForEnd)
+	env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+args), initLine(t),
+		reportStep("--outcome", "done", "--summary", "Fixed"), reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
 	if err := env.Runner.Fake.LoseMachine(runningExecution(t, ana, id, 1)); err != nil {
 		t.Fatal(err)
@@ -553,14 +554,16 @@ func TestTheFirstMessageAfterALostMachineWithNoUploadNamesTheFactorysCommands(t 
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
 	session := sessionOf(t, env, id)
-	transcript := string(env.SolidTrace.Stored(session, session+".jsonl"))
-	if n := strings.Count(transcript, "solidtrace pr --title"); n != 1 {
-		t.Fatalf("the transcript names 'solidtrace pr --title' %d times, want 1:\n%s", n, transcript)
+	first := firstUserText(t, env.SolidTrace.Stored(session, session+".jsonl"))
+	if !strings.HasPrefix(first, "Fix the cart\n\nA message from the factory: ") || !strings.Contains(first, "was lost with no notice") {
+		t.Errorf("want the task, then the note of the lost machine, in the first message: %q", first)
 	}
-	tools, task, lost := strings.Index(transcript, "solidtrace pr --title"), strings.Index(transcript, "Fix the cart"),
-		strings.Index(transcript, "was lost with no notice")
-	if tools > task || lost < task {
-		t.Errorf("want the commands, then the task, then the note of the lost machine:\n%s", transcript)
+	b, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatalf("the agent kept no arguments of the harness: %v", err)
+	}
+	if got := flagValue(strings.Split(string(b), "\x00"), "--append-system-prompt"); got != dispatcherapi.CommandsNote(false) {
+		t.Errorf("the second harness got --append-system-prompt %q, want the factory's commands", got)
 	}
 }
 

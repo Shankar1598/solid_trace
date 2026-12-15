@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -364,25 +365,39 @@ func TestWithNoAgentSessionInSolidTraceTheRunKeepsItsAgentSession(t *testing.T) 
 	}
 }
 
-func TestTheFirstMessageOfARunsAgentSessionNamesTheFactorysCommands(t *testing.T) {
+func TestEachHarnessOfARunAlsoTheResumeHasTheFactorysCommandsInItsSystemPromptAndNotInTheTranscript(t *testing.T) {
 	env, ana := newEnv(t)
-	env.Runner.Agent(takeTask, initLine(t), done("First"), reply, result, waitForEnd)
-	env.Runner.Agent(takeTask, done("Second"), reply, result, waitForEnd)
+	dir := t.TempDir()
+	env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+filepath.Join(dir, "1")), initLine(t), done("First"),
+		reply, result, waitForEnd)
+	env.Runner.Agent(takeTask, shell(`cat /proc/$PPID/cmdline >`+filepath.Join(dir, "2")), done("Second"), reply,
+		result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 	sendContinued(t, env, ana, id, "Also fix the tax")
 	waitForExecutions(t, env, ana, id, 2)
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	session := sessionOf(t, env, id)
-	transcript := string(env.SolidTrace.Stored(session, session+".jsonl"))
-	for _, command := range []string{"solidtrace check COMMAND", "solidtrace pr --title", "solidtrace report --outcome"} {
-		if n := strings.Count(transcript, command); n != 1 {
-			t.Errorf("the transcript names %q %d times, want 1 (in the first message):\n%s", command, n, transcript)
+	for _, n := range []string{"1", "2"} {
+		b, err := os.ReadFile(filepath.Join(dir, n))
+		if err != nil {
+			t.Fatalf("the agent of Execution %s kept no arguments of the harness: %v", n, err)
+		}
+		args := strings.Split(string(b), "\x00")
+		if got := flagValue(args, "--append-system-prompt"); got != dispatcherapi.CommandsNote(false) {
+			t.Errorf("the harness of Execution %s got --append-system-prompt %q, want the factory's commands", n, got)
+		}
+		if resumed := slices.Contains(args, "--resume"); resumed != (n == "2") {
+			t.Errorf("the harness of Execution %s resumes %v", n, resumed)
 		}
 	}
-	if tools, task := strings.Index(transcript, "solidtrace pr"), strings.Index(transcript, "Fix the cart"); task < tools {
-		t.Errorf("the commands do not come before the task:\n%s", transcript)
+	session := sessionOf(t, env, id)
+	transcript := env.SolidTrace.Stored(session, session+".jsonl")
+	if first := firstUserText(t, transcript); first != "Fix the cart" {
+		t.Errorf("the first message is %q, want the task as it is", first)
+	}
+	if n := strings.Count(string(transcript), "solidtrace pr --title"); n != 0 {
+		t.Errorf("the transcript names the factory's commands %d times, want 0:\n%s", n, transcript)
 	}
 }
 

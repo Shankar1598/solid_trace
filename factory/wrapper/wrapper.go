@@ -702,11 +702,25 @@ func (e *execution) headless() []string {
 	if e.hasMCP() {
 		args = append(args, "--mcp-config", e.cfg.mcpConfig())
 	}
-	args = append(args, e.pluginArgs()...)
+	args = append(append(args, e.pluginArgs()...), e.runArgs()...)
 	if e.resumed {
 		return append(args, "--resume", e.task.SessionID)
 	}
 	return append(args, "--session-id", e.task.SessionID)
+}
+
+// runArgs are the harness's flags of the Run, headless or take-over, and
+// also on a resume: Claude Code renders the system prompt again after a
+// compaction.
+func (e *execution) runArgs() []string {
+	args := []string{"--append-system-prompt", dispatcherapi.CommandsNote(e.task.TaskList)}
+	if e.task.Model != "" {
+		args = append(args, "--model", e.task.Model)
+	}
+	if e.task.Effort != "" {
+		args = append(args, "--effort", e.task.Effort)
+	}
+	return args
 }
 
 func (e *execution) runHarness(environ []string) dispatcherapi.ExecutionEnd {
@@ -779,13 +793,10 @@ func (e *execution) runHarness(environ []string) dispatcherapi.ExecutionEnd {
 func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherapi.ExecutionEnd {
 	taskUUID := e.task.MessageID
 	text := e.task.Prompt
-	if !e.resumed {
-		text = dispatcherapi.CommandsNote(e.task.TaskList) + text
-	}
 	if e.lostNote != "" {
 		text = e.lostNote
 		if !e.resumed {
-			text = dispatcherapi.CommandsNote(e.task.TaskList) + e.task.Prompt + "\n\n" + e.lostNote
+			text = e.task.Prompt + "\n\n" + e.lostNote
 		}
 	}
 	message, _ := json.Marshal(map[string]any{"type": "user", "uuid": taskUUID, "session_id": "",
