@@ -22,10 +22,11 @@ const AccessTokenLasts = time.Hour
 const ReuseWindow = 60 * time.Second
 
 type Organization struct {
-	Name         string
-	Slug         string
-	Repositories []string
-	TaskLists    []string
+	Name          string
+	Slug          string
+	DispatcherURL string
+	Repositories  []string
+	TaskLists     []string
 }
 
 type AuthorizeRequest struct {
@@ -568,7 +569,7 @@ func (f *AgentAPI) capturedRepositories(w http.ResponseWriter, r *http.Request) 
 		taskLists = []string{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"organization":           map[string]any{"name": org.Name, "slug": org.Slug},
+		"organization":           map[string]any{"name": org.Name, "slug": org.Slug, "dispatcher_url": org.DispatcherURL},
 		"captured_repositories":  repositories,
 		"task_list_repositories": taskLists,
 	})
