@@ -195,8 +195,9 @@ solidtrace env herdr [--remove] [--dispatcher URL] [RUN_ID]
     Add the dev environment's VM to Herdr on this computer, as a
     machine with the VM's name (env-<name>-RUN_ID), when its shell is
     ready, and start claude in the checkout in it (hc run --on <vm>
-    --name claude --bg bash -lic claude). When claude already runs
-    there, it says so. It removes a machine of the same name first (a
+    --name claude --no-parent --bg bash -lic claude). claude continues
+    when the terminal that ran the command ends. When claude already
+    runs there, it says so. It removes a machine of the same name first (a
     new VM needs a new command), the other machines of RUN_ID (an
     earlier VM), and the env-* machines whose dev environment the
     Dispatcher gives as done, failed or stopped. Other env-* machines

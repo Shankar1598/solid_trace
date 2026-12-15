@@ -46,8 +46,9 @@ func TestTheVMOfADevEnvironmentHasTheFirstNameOfItsStarter(t *testing.T) {
 		{"Alice Smith", "asmith@example.com", id, "env-alice-" + id},
 		{"José", "jose@example.com", id, "env-jos-" + id},
 		{"  Ana\tLima", "ana@example.com", id, "env-ana-" + id},
-		{"Bartholomew Jones", "bj@example.com", id, "env-bartholome-" + id},
-		{"Иван Петров", "Ivan.Petrov+dev@example.com", id, "env-ivanpetrov-" + id},
+		{"Bartholomew Jones", "bj@example.com", id, "env-bartholo-" + id},
+		{"Christophe Martin", "cm@example.com", id, "env-christop-" + id},
+		{"Иван Петров", "Ivan.Petrov+dev@example.com", id, "env-ivanpetr-" + id},
 		{"Иван", "иван@example.com", id, "env-" + id},
 		{"", "", id, "env-" + id},
 		{"Alice", "alice@example.com", strings.Repeat("a", 70), "env-alice-" + strings.Repeat("a", 53)},
@@ -61,6 +62,18 @@ func TestTheVMOfADevEnvironmentHasTheFirstNameOfItsStarter(t *testing.T) {
 		if len(run.vm) > 63 || !shellSafe.MatchString(run.vm) {
 			t.Errorf("the VM %q is not a valid instance name", run.vm)
 		}
+	}
+}
+
+func TestTheLongestVMNameIsAValidHerdrMachineName(t *testing.T) {
+	const id = "abcdefgh234567qr"
+	run := storedRun{Run: dispatcherapi.Run{ID: id}}
+	run.asEnvironment(MachineKind{Name: "dev-us-east1", Purpose: PurposeEnvironment},
+		person{id: "1", name: "Maximiliano Christophersen", email: "max@example.com"}, false)
+	vm := replacementVM(run.vm, id, 99)
+	if vm != "env-maximili-"+id+"-99" || len(vm) > 32 {
+		t.Errorf("the 99th VM is %q (%d characters), want env-maximili-%s-99, at most 32 characters, as hc takes",
+			vm, len(vm), id)
 	}
 }
 

@@ -5,7 +5,10 @@ require "test_helper"
 class OauthDiscoveryTest < ActionDispatch::IntegrationTest
   ISSUER = "https://console.example.com"
 
-  teardown { ENV.delete("CONSOLE_URL") }
+  teardown do
+    ENV.delete("CONSOLE_URL")
+    ENV.delete("PUBLIC_INGEST_URL")
+  end
 
   test "the protected resource metadata names the Console URL's MCP server, on whatever host the request came" do
     InstanceSetting.current.update!(console_url: ISSUER)
@@ -93,6 +96,17 @@ class OauthDiscoveryTest < ActionDispatch::IntegrationTest
     get "/.well-known/oauth-authorization-server"
 
     assert_equal "https://ingest.example.com:4443", response.parsed_body["solidtrace_ingest_url"]
+  end
+
+  test "with an Ingest URL that is not a URL, the metadata leaves out the CLI's Ingest URL and still answers" do
+    InstanceSetting.current.update!(console_url: ISSUER, ingest_url: nil)
+    ENV["PUBLIC_INGEST_URL"] = "https://ingest example.com:4443"
+
+    get "/.well-known/oauth-authorization-server"
+
+    assert_response :success
+    assert_equal "#{ISSUER}/oauth/token", response.parsed_body["token_endpoint"]
+    assert_not response.parsed_body.key?("solidtrace_ingest_url")
   end
 
   test "POST /mcp with no token gets a 401 that points to the protected resource metadata, and the API token hint" do

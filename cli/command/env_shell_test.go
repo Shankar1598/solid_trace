@@ -197,7 +197,7 @@ func TestEnvHerdrRemovesTheMachinesThatNoDevEnvironmentNeedsAndAddsTheVMAsAMachi
 
 	want := []string{"machine|ls|--json", "machine|rm|env-alice-r1", "machine|rm|env-r1", "machine|rm|env-bob-oldrun",
 		"machine|rm|env-carol-donerun-3", "machine|rm|env-failedrun", "machine|rm|env-alice-r1-2", "machine|add|--name|env-alice-r1-2|--via|" + envHerdrVia,
-		"run|--on|env-alice-r1-2|--name|claude|--bg|bash|-lic|claude"}
+		"run|--on|env-alice-r1-2|--name|claude|--no-parent|--bg|bash|-lic|claude"}
 	if got.code != 0 || joined(h.calls()) != joined(want) || got.reads != 2 {
 		t.Fatalf("exit %d after %d reads of r1, hc calls:\n%s\nwant 2 reads and:\n%s\nstderr:\n%s", got.code,
 			got.reads, joined(h.calls()), joined(want), got.stderr)
@@ -231,7 +231,7 @@ func TestEnvHerdrWithNoHcPrintsTheAddCommand(t *testing.T) {
 
 	want := "hc (Herdr) is not on PATH. Add the dev environment, and start claude in it, with:\n" +
 		"  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n" +
-		"  hc run --on env-alice-r1 --name claude --bg bash -lic claude\n"
+		"  hc run --on env-alice-r1 --name claude --no-parent --bg bash -lic claude\n"
 	if got.code != 0 || !strings.HasSuffix(got.stdout, want) {
 		t.Errorf("exit %d, stdout:\n%s\nwant the end:\n%s\nstderr:\n%s", got.code, got.stdout, want, got.stderr)
 	}
@@ -257,7 +257,7 @@ func TestEnvHerdrPutsTheFolderOfGcloudInFrontOfThePathOfTheVia(t *testing.T) {
 
 	via := "PATH='" + gcloud + `':"$PATH" ` + envHerdrVia
 	want := []string{"machine|ls|--json", "machine|add|--name|env-alice-r1|--via|" + via,
-		"run|--on|env-alice-r1|--name|claude|--bg|bash|-lic|claude"}
+		"run|--on|env-alice-r1|--name|claude|--no-parent|--bg|bash|-lic|claude"}
 	if got.code != 0 || joined(h.calls()) != joined(want) {
 		t.Errorf("exit %d, hc calls:\n%s\nwant:\n%s\nstderr:\n%s", got.code, joined(h.calls()), joined(want), got.stderr)
 	}
@@ -292,7 +292,7 @@ func TestEnvHerdrThatHcRefusesGivesHcsErrorAndTheCommands(t *testing.T) {
 
 	want := "solidtrace env herdr: hc run: exit status 1: the machine_unknown message (a hint)\nThe commands:\n" +
 		"  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n" +
-		"  hc run --on env-alice-r1 --name claude --bg bash -lic claude\n"
+		"  hc run --on env-alice-r1 --name claude --no-parent --bg bash -lic claude\n"
 	if got.code != 1 || got.stderr != want {
 		t.Errorf("exit %d, stderr:\n%s\nwant exit 1 and:\n%s", got.code, got.stderr, want)
 	}
@@ -334,7 +334,7 @@ func TestEnvHerdrOverPlainHTTPToAnotherNetworkPrintsTheAddCommandAndRunsNoHc(t *
 	got := f.run(t, exitCode(0), "env", "herdr", "r1")
 
 	want := "The Herdr commands:\n  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n" +
-		"  hc run --on env-alice-r1 --name claude --bg bash -lic claude\n"
+		"  hc run --on env-alice-r1 --name claude --no-parent --bg bash -lic claude\n"
 	if got.code != 0 || len(h.calls()) != 0 || !strings.HasSuffix(got.stdout, want) {
 		t.Errorf("exit %d, hc calls %q, stdout:\n%s\nwant the end:\n%s", got.code, h.calls(), got.stdout, want)
 	}
@@ -391,7 +391,7 @@ func TestEnvStartAddsTheVMToHerdrAndStartsClaudeBeforeItAttaches(t *testing.T) {
 
 		want := []string{"machine|ls|--json", "machine|rm|env-bob-oldrun",
 			"machine|add|--name|env-alice-r1|--via|" + envHerdrVia,
-			"run|--on|env-alice-r1|--name|claude|--bg|bash|-lic|claude"}
+			"run|--on|env-alice-r1|--name|claude|--no-parent|--bg|bash|-lic|claude"}
 		// One wait: the shell is ready at the second read, before the
 		// attach, or with --no-attach at the last read.
 		waited := got.reads == 2 && len(got.ran) == 0
@@ -419,7 +419,7 @@ func TestEnvStartOverPlainHTTPToAnotherNetworkPrintsTheHerdrCommandsAndRunsNoHc(
 		got := startEnvironment(t, fakeRun{dispatcherURL: "http://203.0.113.5:7600"}, noAttach)
 
 		want := "The Herdr commands:\n  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n" +
-			"  hc run --on env-alice-r1 --name claude --bg bash -lic claude\n"
+			"  hc run --on env-alice-r1 --name claude --no-parent --bg bash -lic claude\n"
 		if got.code != 0 || len(h.calls()) != 0 || len(got.ran) != 0 || !strings.Contains(got.stdout, want) {
 			t.Errorf("--no-attach %v: exit %d, hc calls %q, ran %q, stdout:\n%s\nwant exit 0, no hc call, and:\n%s\n"+
 				"stderr:\n%s", noAttach, got.code, h.calls(), got.ran, got.stdout, want, got.stderr)
@@ -450,7 +450,7 @@ func TestEnvStartWhenHerdrFailsSaysThatTheDevEnvironmentRunsAndExitsAsWithoutHer
 		want := "solidtrace env start: hc machine add: exit status 1: the already_added message (a hint)\n" +
 			"The dev environment runs, but it is not in Herdr, or claude did not start in it. Run `solidtrace env " +
 			"herdr r1` to try again, or run:\n  hc machine add --name env-alice-r1 --via '" + envHerdrVia + "'\n" +
-			"  hc run --on env-alice-r1 --name claude --bg bash -lic claude\n"
+			"  hc run --on env-alice-r1 --name claude --no-parent --bg bash -lic claude\n"
 		if got.code != 0 || got.stderr != want || !strings.Contains(got.stdout, lastLine(noAttach)) || len(h.calls()) != 2 {
 			t.Errorf("--no-attach %v: exit %d, hc calls %q, stdout:\n%s\nstderr:\n%s\nwant exit 0, the last line, and "+
 				"the stderr:\n%s", noAttach, got.code, h.calls(), got.stdout, got.stderr, want)

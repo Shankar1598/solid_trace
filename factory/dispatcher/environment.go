@@ -270,7 +270,10 @@ func (run *storedRun) asEnvironment(k MachineKind, p person, fresh bool) {
 // or disk name.
 const maxVMName = 63
 
-const maxVMNamePart = 10
+// maxVMNamePart keeps env-<name part>-<run id>-<n> at most 32 characters,
+// the limit of a Herdr machine name, for a 16-character Run id and n up to
+// 99.
+const maxVMNamePart = 8
 
 // vmNamePart is the part of a dev environment's VM name that names its
 // starter: the first word of their name, else the local part of their

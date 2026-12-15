@@ -454,7 +454,7 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     expect(added.out).toContain(`Added the Herdr machine ${vm} for dev environment ${runId}.\n` +
       `Started claude in the checkout, in the Herdr machine ${vm} (terminal ${vm}/claude).\n`)
     expect(readFileSync(join(herdrDir, 'calls'), 'utf8'), 'with no gcloud on PATH, the via is the Dispatcher\'s').toBe(
-      `machine ls --json\nmachine add --name ${vm} --via ${got.herdr_via}\nrun --on ${vm} --name claude --bg bash -lic claude\n`)
+      `machine ls --json\nmachine add --name ${vm} --via ${got.herdr_via}\nrun --on ${vm} --name claude --no-parent --bg bash -lic claude\n`)
     expect(got.start_steps.map((s: { name: string }) => s.name)).toEqual(['queued', 'VM ready', 'cloned', 'setup returned', 'shell ready'])
 
     const listed = await tool('list_runs', {})

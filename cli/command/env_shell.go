@@ -174,9 +174,11 @@ func withGcloudPath(via string) string {
 // startClaude are the arguments of hc that start claude in a new terminal
 // of the machine. hc starts it in the home of the run user, and bash -lic
 // reads the run user's profile, which goes to the checkout and sets the
-// tokens.
+// tokens. --no-parent keeps claude running when the local terminal that ran
+// the CLI ends: in a Herdr terminal, hc otherwise makes it that terminal's
+// child, which ends with it.
 func (m herdrMachine) startClaude() []string {
-	return []string{"run", "--on", m.name, "--name", claudeTerminal, "--bg", "bash", "-lic", "claude"}
+	return []string{"run", "--on", m.name, "--name", claudeTerminal, "--no-parent", "--bg", "bash", "-lic", "claude"}
 }
 
 const claudeTerminal = "claude"
