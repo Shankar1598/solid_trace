@@ -278,12 +278,6 @@ func cutText(s string, n int) string {
 	return s
 }
 
-// pstackLookup is how a skill finds pstack: the plugin's script, by its name
-// on the Bash tool's PATH, which reads the wrapper's --plugin-dir list
-// first. A factory Run's plugins are not in the plugin cache, so a skill
-// that only lists the cache does not find pstack there. A path with
-// ${CLAUDE_SKILL_DIR} does not work in a file that an agent reads with the
-// Read tool, such as same-page/video.md.
 const pstackLookup = "`solidtrace-pstack`"
 
 func TestEachSkillFindsPstackWithThePluginsLookup(t *testing.T) {

@@ -37,9 +37,6 @@ func (d *Dispatcher) pluginsEvent(w http.ResponseWriter, r *http.Request, e stor
 	}
 }
 
-// harnessLoadedEvent records what Claude Code loaded in a headless
-// Execution: the model, the effort that the wrapper gave, and the names of
-// the plugins (with their versions), the skills and the agents.
 func (d *Dispatcher) harnessLoadedEvent(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var ev dispatcherapi.HarnessLoaded
 	if !decode(w, r, &ev, "the body must be a JSON object with model, effort, plugins, skills, agents and at") {

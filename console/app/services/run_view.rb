@@ -221,8 +221,6 @@ class RunView
     [ loaded && "loaded #{loaded}", failed && "failed #{failed}" ].compact.join("; ").presence
   end
 
-  # What Claude Code loaded in a headless Execution. The effort is the one
-  # that the wrapper gave: with none, the Claude account's default applies.
   def harness_loaded(attributes)
     model, effort, plugins, skills, agents =
       attributes.values_at("harness.model", "harness.effort", "harness.plugins", "harness.skills", "harness.agents").map(&:presence)

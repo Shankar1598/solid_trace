@@ -500,30 +500,32 @@ var factoryNoteStarts = []string{
 	"A message from the factory: the take-over of this Run by ",
 }
 
-// runTask is the task of a Run's first message, with no note of the
-// factory. Since v0.33.0 the wrapper puts the factory's commands in the
-// system prompt, and the first message is the task, with a note of the
-// factory after it when the Run's last Execution was lost. A wrapper from
-// before put the commands, then "The task:", before the task: an older
-// Agent session has that form. In a slash command, the note is in the
-// command's arguments, and personText removes it there.
 func runTask(text string) string {
 	for _, start := range factoryNoteStarts {
 		if strings.HasPrefix(text, start) {
 			return ""
 		}
 	}
-	if strings.HasPrefix(text, "You work in a SolidTrace factory Run.") {
-		_, task, ok := strings.Cut(text, "\nThe task:\n\n")
-		if !ok {
-			return text
-		}
-		text = task
-	}
-	if _, ok := tagText(text, "command-name"); ok {
+	text = withoutPreV033CommandsNote(text)
+	if isSlashCommand(text) {
 		return text
 	}
 	return withoutFactoryNote(text)
+}
+
+func withoutPreV033CommandsNote(text string) string {
+	if !strings.HasPrefix(text, "You work in a SolidTrace factory Run.") {
+		return text
+	}
+	if _, task, ok := strings.Cut(text, "\nThe task:\n\n"); ok {
+		return task
+	}
+	return text
+}
+
+func isSlashCommand(text string) bool {
+	_, ok := tagText(text, "command-name")
+	return ok
 }
 
 func withoutFactoryNote(text string) string {

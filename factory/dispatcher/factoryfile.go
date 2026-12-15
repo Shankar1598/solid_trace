@@ -36,10 +36,8 @@ type factoryFile struct {
 	// Logs.Key is the Run secret's reference, ${NAME}, not its value.
 	Logs        *dispatcherapi.TaskLogs `json:"logs,omitempty"`
 	Environment environmentFile         `json:"environment"`
-	// Model and Effort go to the harness of each task Run as --model and
-	// --effort ("": the account's default).
-	Model  string `json:"model,omitempty"`
-	Effort string `json:"effort,omitempty"`
+	Model       string                  `json:"model,omitempty"`
+	Effort      string                  `json:"effort,omitempty"`
 }
 
 type environmentFile struct {
@@ -174,7 +172,6 @@ var checkName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 // read it as a flag.
 var modelName = regexp.MustCompile(`^[A-Za-z0-9][!-~]{0,199}$`)
 
-// efforts are the values of claude --effort.
 var efforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {

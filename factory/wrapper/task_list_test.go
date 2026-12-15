@@ -125,7 +125,7 @@ func TestAnInteractiveStartGivesTheTaskListInstructionAndTheModelAndTheEffortOfT
 	if err != nil {
 		t.Fatalf("the agent did not answer the prompt: %v", err)
 	}
-	init := screenInit(t, env.Runner.TakeOver.Screen(terminal))
+	init, _ := screenInit(t, env.Runner.TakeOver.Screen(terminal))["fake_flags"].(map[string]any)
 	if got := init["append_system_prompt"]; got != dispatcherapi.CommandsNote(true) {
 		t.Errorf("the take-over's harness got --append-system-prompt %q, want the note with the task list", got)
 	}

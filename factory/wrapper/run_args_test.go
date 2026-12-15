@@ -12,10 +12,8 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// keepArgs is an agent step that keeps the harness's arguments in path.
 func keepArgs(path string) string { return shell(`cat /proc/$PPID/cmdline >` + path) }
 
-// readArgs gives the harness's arguments that keepArgs kept in path.
 func readArgs(t *testing.T, path string) []string {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -25,8 +23,6 @@ func readArgs(t *testing.T, path string) []string {
 	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
 }
 
-// harnessArgs runs a Run of prompt, and gives the harness's arguments
-// and the first message of its transcript.
 func harnessArgs(t *testing.T, env *factorytest.Env, ana *factorytest.Person, prompt string) ([]string, string) {
 	t.Helper()
 	args := filepath.Join(t.TempDir(), "args")

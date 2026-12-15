@@ -709,9 +709,6 @@ func (e *execution) headless() []string {
 	return append(args, "--session-id", e.task.SessionID)
 }
 
-// runArgs are the harness's flags of the Run, headless or take-over, and
-// also on a resume: Claude Code renders the system prompt again after a
-// compaction.
 func (e *execution) runArgs() []string {
 	args := []string{"--append-system-prompt", dispatcherapi.CommandsNote(e.task.TaskList)}
 	if e.task.Model != "" {
@@ -836,10 +833,8 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	// Claude Code sends an init event at each turn, and again after a
 	// resume: the Run records only the first one of the Execution.
 	var loadedSent bool
-	// The harness call runs beside the loop, and the end call waits for it,
-	// so that the Dispatcher gets it before the Execution ends.
-	var loadedCall sync.WaitGroup
-	defer loadedCall.Wait()
+	var harnessCallBeforeEnd sync.WaitGroup
+	defer harnessCallBeforeEnd.Wait()
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	tryEnd := func() {
@@ -955,7 +950,7 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 				if !loadedSent {
 					loadedSent = true
 					loaded := e.harnessLoaded(ev)
-					loadedCall.Go(func() { e.sendHarnessLoaded(loaded) })
+					harnessCallBeforeEnd.Go(func() { e.sendHarnessLoaded(loaded) })
 				}
 				newTurn(false)
 			case ev["type"] == "rate_limit_event" || (ev["type"] == "assistant" && ev["error"] != nil):

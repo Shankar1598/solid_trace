@@ -20,8 +20,6 @@ set -euo pipefail
 image="${1:-factory-local/agent-machine:dev}"
 docker run --rm -i --network none -u agent -w /tmp "$image" bash -s <<'EOF'
 set -euo pipefail
-# The container has no network (--network none), and the local stack's proxy
-# (squid) is not there.
 unset HTTPS_PROXY HTTP_PROXY https_proxy http_proxy
 fail() { echo "FAIL: $*" >&2; exit 1; }
 work=$(mktemp -d)
