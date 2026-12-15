@@ -8,8 +8,8 @@ module McpTools
     private
 
     # An API token that no Organization limits reaches the install's
-    # settings, and so does the CLI's sign-in through Console's own
-    # settings endpoint. A sign-in of one Organization on the MCP server
+    # settings, and so does an instance admin's own CLI sign-in through
+    # Console's settings endpoint. A sign-in of one Organization on the MCP server
     # does not, as for the other instance tools.
     def registry
       @registry ||= SettingsRegistry.new(user: user, organization: organization,

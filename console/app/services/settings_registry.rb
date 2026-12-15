@@ -153,10 +153,12 @@ class SettingsRegistry
   def coerce_integer(entry, value)
     text = value.is_a?(String) ? value.strip : value
     return Coerced.new(nil, nil) if entry.nullable && (text.nil? || text.to_s.casecmp?("null") || text.to_s.casecmp?("none") || text == "")
-    return Coerced.new(text, nil) if text.is_a?(Integer)
-    return Coerced.new(text.to_i, nil) if text.is_a?(String) && text.match?(/\A-?\d+\z/)
+    number = text if text.is_a?(Integer)
+    number = text.to_i if text.is_a?(String) && text.match?(/\A-?\d+\z/)
+    return Coerced.new(nil, "must be a whole number#{" or null" if entry.nullable}") if number.nil?
+    return Coerced.new(nil, "is too large: use a whole number below 2147483648") unless number.abs < 2**31
 
-    Coerced.new(nil, "must be a whole number#{" or null" if entry.nullable}")
+    Coerced.new(number, nil)
   end
 
   def coerce_boolean(value)

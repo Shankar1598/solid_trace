@@ -296,4 +296,35 @@ class SettingsRegistryTest < ActiveSupport::TestCase
     assert_nil @acme.reload.dispatcher_url
     assert_raises(SettingsRegistry::Refused) { root.get("instance.dispatchers.nowhere.dispatcher_url") }
   end
+
+  test "an unreadable SMTP password is written again or removed, not raised on" do
+    root = registry(@root, instance: true)
+    root.write("instance.mail_from", "alerts@example.com")
+    root.write("instance.smtp_username", "apikey")
+    other_key = ActiveRecord::Encryption::DerivedSecretKeyProvider.new("another secret")
+    ActiveRecord::Encryption.with_encryption_context(key_provider: other_key) { InstanceSetting.current.update!(smtp_password: "old") }
+    assert_equal "unreadable", root.get("instance.smtp_password")[:secret_state]
+
+    assert root.write("instance.smtp_password", "new").done?
+    assert_equal [ "set", "new" ], [ root.get("instance.smtp_password")[:secret_state], InstanceSetting.current.smtp_password ]
+
+    ActiveRecord::Encryption.with_encryption_context(key_provider: other_key) { InstanceSetting.current.update_column(:smtp_password, InstanceSetting.new(smtp_password: "old").smtp_password_before_type_cast) }
+    assert root.write("instance.smtp_password", nil).done?
+    assert_equal "unset", root.get("instance.smtp_password")[:secret_state]
+  end
+
+  test "an integer too large for the column is a refusal, not an exception" do
+    root = registry(@root, instance: true)
+
+    assert_equal [ "is too large: use a whole number below 2147483648" ],
+      root.write("instance.default_log_retention_days", "99999999999999999999999").errors["instance.default_log_retention_days"]
+  end
+
+  test "the log filter hides the value of a setting, which can be a secret" do
+    filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+
+    assert_equal({ "key" => "instance.smtp_password", "value" => "[FILTERED]" },
+      filter.filter({ "key" => "instance.smtp_password", "value" => "hunter2" }))
+    assert_equal "[FILTERED]", filter.filter({ "params" => { "arguments" => { "value" => "hunter2" } } }).dig("params", "arguments", "value")
+  end
 end

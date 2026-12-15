@@ -146,6 +146,18 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
     assert_response :unauthorized
   end
 
+  test "the CLI's sign-in of an instance admin reaches the install's settings, and a limited token does not" do
+    @user.update!(instance_admin: true)
+    @acme.organization_users.find_by!(user: @user).update!(role: :admin)
+    token = cli_tokens(scope: "sessions:write sessions:download factory", resource: FACTORY)["access_token"]
+
+    post "/api/settings/update", params: { key: "instance.logs_read_threads", value: 6 }.to_json,
+      headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{token}" }
+
+    assert_equal false, response.parsed_body["error"], response.parsed_body["text"]
+    assert_equal 6, InstanceSetting.current.logs_read_threads
+  end
+
   test "the CLI's sign-in of a member can read the settings but not change them" do
     token = cli_tokens(scope: "sessions:write sessions:download factory", resource: FACTORY)["access_token"]
     headers = { "Content-Type" => "application/json", "Authorization" => "Bearer #{token}" }

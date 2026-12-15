@@ -75,6 +75,10 @@ class BearerToken
     scopes.include?(Oauth::Scopes::MCP_READ) && !scopes.include?(Oauth::Scopes::MCP)
   end
 
+  def first_party_sign_in?
+    oauth? && @record.client.first_party? && limits.blank?
+  end
+
   def api_token
     @record if api_token?
   end

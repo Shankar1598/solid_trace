@@ -3,8 +3,9 @@
 # The CLI's way to the settings tools. The MCP server takes only the mcp
 # scope, and the CLI's sign-in is for the factory resource, so the CLI calls
 # the same tools here, with the factory scope that it has. An instance
-# admin's sign-in also reaches the install's settings here, as the person
-# runs each command in their own terminal.
+# admin's own CLI sign-in (not a Console token, an API token or another
+# client) also reaches the install's settings here, as the person runs each
+# command in their own terminal.
 class SettingsApiController < ActionController::API
   TOOLS = {
     "list" => McpTools::ListSettings,
@@ -29,8 +30,8 @@ class SettingsApiController < ActionController::API
     arguments = JSON.parse(request.raw_post.presence || "{}")
     return render json: { error: "invalid_request", error_description: "Send a JSON object." }, status: :bad_request unless arguments.is_a?(Hash)
 
-    context = { user: @bearer.user, request_url: request.base_url, organization: @bearer.organization, instance_reach: true }
-    answer = tool.call(server_context: context, **arguments.symbolize_keys).to_h
+    context = { user: @bearer.user, request_url: request.base_url, organization: @bearer.organization, instance_reach: @bearer.first_party_sign_in? }
+    answer = tool.call(server_context: context, **arguments.symbolize_keys.except(:server_context)).to_h
     render json: { error: answer[:isError] == true, text: answer[:content].map { |part| part[:text] }.join("\n") }
   rescue JSON::ParserError
     render json: { error: "invalid_request", error_description: "Send a JSON object." }, status: :bad_request
@@ -45,7 +46,7 @@ class SettingsApiController < ActionController::API
       response.set_header("WWW-Authenticate", %(Bearer error="invalid_token"))
       return render json: { error: "invalid_token", error_description: UNAUTHORIZED }, status: :unauthorized
     end
-    unless @bearer.scopes.include?("factory") && @bearer.organization && @bearer.project.nil?
+    unless @bearer.scopes.include?("factory") && @bearer.organization && @bearer.project.nil? && @bearer.limits.blank?
       response.set_header("WWW-Authenticate", %(Bearer error="insufficient_scope", scope="factory"))
       return render json: { error: "insufficient_scope", scope: "factory", error_description: NO_SCOPE }, status: :forbidden
     end

@@ -57,14 +57,21 @@ class SettingsApiTest < ActionDispatch::IntegrationTest
     assert_equal [ true, "Only an Organization admin can change organization.name." ], answer.values_at("error", "text")
   end
 
-  test "an instance admin's sign-in reaches the install's settings, and an admin's does not" do
-    call_settings("update", token_of(@root), key: "instance.logs_read_threads", value: 6)
-    assert_equal false, answer["error"], answer["text"]
-    assert_equal 6, InstanceSetting.current.logs_read_threads
+  test "an instance admin's API token or Console token does not reach the install's settings through the endpoint" do
+    [ token_of(@root), Oauth::ConsoleToken.issue(user: @root, organization: @acme) ].each do |token|
+      call_settings("update", token, key: "instance.logs_read_threads", value: 6)
 
-    call_settings("update", token_of(@admin), key: "instance.logs_read_threads", value: 7)
-    assert_equal true, answer["error"]
-    assert_equal 6, InstanceSetting.current.logs_read_threads
+      assert_equal true, answer["error"]
+      assert_equal "No setting instance.logs_read_threads. list_settings lists them.", answer["text"]
+    end
+    assert_equal 0, InstanceSetting.current.logs_read_threads
+  end
+
+  test "a body key that names the tool's context does not replace it" do
+    call_settings("list", token_of(@admin), server_context: { user: nil }, scope: "organization")
+
+    assert_response :ok
+    assert_equal false, answer["error"], answer["text"]
   end
 
   test "a token for another Organization acts in its own" do

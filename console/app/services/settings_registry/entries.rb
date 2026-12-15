@@ -333,6 +333,8 @@ class SettingsRegistry
 
     def save_email(attribute, value)
       settings = InstanceSetting.current
+      settings.update_column(:smtp_password, nil) if attribute == :smtp_password && settings.persisted? &&
+        settings.smtp_password_saved? && !settings.smtp_password_readable?
       saved = if attribute == :smtp_password && value.nil?
         settings.update_email({}, clear_password: true)
       else
