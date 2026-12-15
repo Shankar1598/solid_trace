@@ -612,6 +612,11 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
     await card.getByRole('textbox', { name: /Personal Bitbucket token/ }).fill(forgeToken)
     await card.locator('[data-action="set-forge-token"]').click()
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
+    // A dev environment start needs both Personal tokens.
+    const claudeCard = memberPage.locator('[data-section="claude-token"]')
+    await claudeCard.getByLabel('Personal Claude token', { exact: true }).fill(`sk-ant-oat01-restore-${RUN}`)
+    await claudeCard.locator('[data-action="set-claude-token"]').click()
+    await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Set on')
 
     const first = start('--fresh')
     await showsDisk(first, disk(first), 'new: this Run made it')
