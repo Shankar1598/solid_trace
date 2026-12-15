@@ -103,7 +103,7 @@ func printNoShellCommand(env Env, run dispatcherapi.Run, name string) {
 func envHerdr(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("env herdr", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
-	remove := flags.Bool("remove", false, "remove the dev environment's Herdr machine")
+	remove := flags.Bool("remove", false, "remove the dev environment's Herdr machines")
 	dispatcherURL := dispatcherFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -113,73 +113,122 @@ func envHerdr(ctx context.Context, args []string, env Env) int {
 	if client == nil {
 		return code
 	}
-	name := herdrMachine(run.ID)
-	hc, lookErr := exec.LookPath("hc")
 	if *remove {
-		if lookErr != nil {
-			fmt.Fprintf(env.Stdout, "hc (Herdr) is not on PATH. Remove the machine with:\n  hc machine rm %s\n", name)
-			return 0
-		}
-		return removeHerdrMachine(ctx, env, hc, name)
+		return removeHerdrMachines(ctx, env, run)
 	}
 	run, e, ok := waitForTerminal(ctx, env, client, run, "env herdr")
 	if !ok {
 		return 1
 	}
-	if e.HerdrVia == "" {
+	m, ok := herdrMachineOf(e)
+	if !ok {
 		fmt.Fprintln(env.Stderr, "solidtrace env herdr: the Dispatcher is older than this CLI and gives no Herdr command.")
 		return 1
 	}
-	add := "hc machine add --name " + name + " --via " + shellQuote(e.HerdrVia)
 	if !runsAttachFrom(client.URL, proxyOf(client.HTTP)) {
-		printPlainHTTP(env.Stdout, "Herdr", add)
+		printPlainHTTP(env.Stdout, "Herdr", m.addCommand())
 		return 0
 	}
-	if lookErr != nil {
-		fmt.Fprintf(env.Stdout, "hc (Herdr) is not on PATH. Add the dev environment with:\n  %s\n", add)
-		return 0
-	}
-	machines, err := herdrMachines(ctx, hc)
+	hc, err := exec.LookPath("hc")
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n", err)
+		fmt.Fprintf(env.Stdout, "hc (Herdr) is not on PATH. Add the dev environment with:\n  %s\n", m.addCommand())
+		return 0
+	}
+	if err := addToHerdr(ctx, env, client, hc, run.ID, m); err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n  %s\n", err, m.addCommand())
 		return 1
 	}
-	for _, m := range machines {
-		id, ok := runOfHerdrMachine(m)
-		if !ok || m == name {
-			continue
-		}
-		other, err := client.Get(ctx, id)
-		if err != nil || !runEnded(other.State) {
-			continue
-		}
-		if _, err := runHC(ctx, hc, "machine", "rm", m); err != nil {
-			fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n", err)
-			return 1
-		}
-		fmt.Fprintf(env.Stdout, "Removed the Herdr machine %s: its dev environment is %s.\n", m, other.State)
-	}
-	if slices.Contains(machines, name) {
-		if _, err := runHC(ctx, hc, "machine", "rm", name); err != nil {
-			fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n", err)
-			return 1
-		}
-	}
-	if _, err := runHC(ctx, hc, "machine", "add", "--name", name, "--via", e.HerdrVia); err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n  %s\n", err, add)
-		return 1
-	}
-	fmt.Fprintf(env.Stdout, "Added the Herdr machine %s for dev environment %s on %s.\n", name, run.ID, e.VM)
-	axi.Help(env.Stdout, "Run `hc machine rm "+name+"` to remove it")
+	axi.Help(env.Stdout, "Run `hc machine rm "+m.name+"` to remove it")
 	return 0
 }
 
-const herdrMachinePrefix = "env-"
+// herdrMachine is a dev environment's VM as a machine of Herdr. Its name is
+// the VM's name, so the cleanup reads the Run from it (runOfHerdrMachine).
+type herdrMachine struct {
+	name, via string
+}
 
-func herdrMachine(runID string) string { return herdrMachinePrefix + runID }
+func herdrMachineOf(e dispatcherapi.Execution) (herdrMachine, bool) {
+	if e.VM == "" || e.HerdrVia == "" {
+		return herdrMachine{}, false
+	}
+	return herdrMachine{name: e.VM, via: e.HerdrVia}, true
+}
 
+func (m herdrMachine) addCommand() string {
+	return "hc machine add --name " + m.name + " --via " + shellQuote(m.via)
+}
+
+// addToHerdr adds m, the machine of dev environment runID, to Herdr on this
+// computer. First it removes the machines that no dev environment needs
+// (removable), and m itself when Herdr has it, because a new VM of the dev
+// environment needs a new via. It prints a line for each step.
+func addToHerdr(ctx context.Context, env Env, client *dispatcherapi.Client, hc, runID string, m herdrMachine) error {
+	machines, err := herdrMachines(ctx, hc)
+	if err != nil {
+		return err
+	}
+	for _, other := range machines {
+		why, ok := removable(ctx, client, runID, m.name, other)
+		if !ok {
+			continue
+		}
+		if _, err := runHC(ctx, hc, "machine", "rm", other); err != nil {
+			return err
+		}
+		fmt.Fprintf(env.Stdout, "Removed the Herdr machine %s: %s.\n", other, why)
+	}
+	if slices.Contains(machines, m.name) {
+		if _, err := runHC(ctx, hc, "machine", "rm", m.name); err != nil {
+			return err
+		}
+	}
+	if _, err := runHC(ctx, hc, "machine", "add", "--name", m.name, "--via", m.via); err != nil {
+		return err
+	}
+	fmt.Fprintf(env.Stdout, "Added the Herdr machine %s for dev environment %s.\n", m.name, runID)
+	return nil
+}
+
+// removable tells why the Herdr machine other can go when the CLI adds the
+// machine keep of dev environment runID: it is another machine of runID (a
+// VM that a new VM replaced, or the name of an older CLI), or its dev
+// environment ended, or the Dispatcher has no such Run. A machine that is
+// not a dev environment's stays, and so does one whose Run the CLI could not
+// read.
+func removable(ctx context.Context, client *dispatcherapi.Client, runID, keep, other string) (string, bool) {
+	id, ok := runOfHerdrMachine(other)
+	switch {
+	case !ok || other == keep:
+		return "", false
+	case id == runID:
+		return "dev environment " + runID + " now has the machine " + keep, true
+	}
+	run, err := client.Get(ctx, id)
+	switch {
+	case isNotFound(err):
+		return "the Dispatcher has no dev environment " + id, true
+	case err == nil && runEnded(run.State):
+		return "its dev environment is " + run.State, true
+	}
+	return "", false
+}
+
+// runOfHerdrMachine gives the Run id in the name of a dev environment's
+// Herdr machine, which is the name of its VM: env-<run id> or env-<name
+// part>-<run id>, with -<n> at the end for a VM that replaced a lost one.
+// The name part has no -.
 func runOfHerdrMachine(machine string) (string, bool) {
-	return strings.CutPrefix(machine, herdrMachinePrefix)
+	rest, ok := strings.CutPrefix(machine, "env-")
+	if !ok {
+		return "", false
+	}
+	parts := strings.Split(rest, "-")
+	if n := len(parts); n > 1 && parts[n-1] != "" && strings.Trim(parts[n-1], "0123456789") == "" {
+		parts = parts[:n-1]
+	}
+	id := parts[len(parts)-1]
+	return id, id != ""
 }
 
 func runEnded(state string) bool {
@@ -190,21 +239,41 @@ func runEnded(state string) bool {
 	return false
 }
 
-func removeHerdrMachine(ctx context.Context, env Env, hc, name string) int {
+// removeHerdrMachines removes each Herdr machine of the dev environment run.
+func removeHerdrMachines(ctx context.Context, env Env, run dispatcherapi.Run) int {
+	hc, err := exec.LookPath("hc")
+	if err != nil {
+		vm := ""
+		if n := len(run.Executions); n > 0 {
+			vm = run.Executions[n-1].VM
+		}
+		if vm == "" {
+			fmt.Fprintf(env.Stdout, "Dev environment %s has no VM, so Herdr has no machine of it.\n", run.ID)
+			return 0
+		}
+		fmt.Fprintf(env.Stdout, "hc (Herdr) is not on PATH. Remove the machine with:\n  hc machine rm %s\n", vm)
+		return 0
+	}
 	machines, err := herdrMachines(ctx, hc)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n", err)
 		return 1
 	}
-	if !slices.Contains(machines, name) {
-		fmt.Fprintf(env.Stdout, "Herdr has no machine %s.\n", name)
-		return 0
+	removed := false
+	for _, m := range machines {
+		if id, ok := runOfHerdrMachine(m); !ok || id != run.ID {
+			continue
+		}
+		if _, err := runHC(ctx, hc, "machine", "rm", m); err != nil {
+			fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(env.Stdout, "Removed the Herdr machine %s.\n", m)
+		removed = true
 	}
-	if _, err := runHC(ctx, hc, "machine", "rm", name); err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace env herdr: %v\n", err)
-		return 1
+	if !removed {
+		fmt.Fprintf(env.Stdout, "Herdr has no machine of dev environment %s.\n", run.ID)
 	}
-	fmt.Fprintf(env.Stdout, "Removed the Herdr machine %s.\n", name)
 	return 0
 }
 
