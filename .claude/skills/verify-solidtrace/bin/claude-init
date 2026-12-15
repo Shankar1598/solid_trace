@@ -18,9 +18,10 @@
 set -euo pipefail
 
 image="${1:-factory-local/agent-machine:dev}"
-docker run --rm -i -u agent -w /tmp "$image" bash -s <<'EOF'
+docker run --rm -i --network none -u agent -w /tmp "$image" bash -s <<'EOF'
 set -euo pipefail
-# The local stack's proxy (squid) is not there: no request leaves the container.
+# The container has no network (--network none), and the local stack's proxy
+# (squid) is not there.
 unset HTTPS_PROXY HTTP_PROXY https_proxy http_proxy
 fail() { echo "FAIL: $*" >&2; exit 1; }
 work=$(mktemp -d)
@@ -31,7 +32,7 @@ cd "$work/repo"
 
 found=$(factory-wrapper repo-plugins "$(command -v claude)" "$work/repo" "$work/cache" /opt/solidtrace/marketplace)
 echo "repo-plugins: $found"
-dirs=$(printf '%s' "$found" | grep -o '"dir": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
+dirs=$(printf '%s' "$found" | grep -o '"dir": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' || true)
 [ -n "$dirs" ] || fail "repo-plugins found no plugin folder"
 args=()
 for d in $dirs; do args+=(--plugin-dir "$d"); done
@@ -43,7 +44,7 @@ printf '%s\n' '{"type":"user","message":{"role":"user","content":"/solidtrace:au
     --append-system-prompt "You work in a SolidTrace factory Run." "${args[@]}" --session-id "$session" \
     >"$work/out.jsonl" 2>"$work/err.txt" || true
 
-init=$(grep '"subtype":"init"' "$work/out.jsonl" | head -1)
+init=$(grep '"subtype":"init"' "$work/out.jsonl" | head -1 || true)
 [ -n "$init" ] || { cat "$work/err.txt" >&2; fail "no system/init event"; }
 echo "init model: $(printf '%s' "$init" | grep -o '"model":"[^"]*"')"
 echo "init plugins: $(printf '%s' "$init" | grep -o '"plugins":\[[^]]*\]')"
@@ -52,7 +53,7 @@ printf '%s' "$init" | grep -q '"name":"solidtrace"[^}]*"version":"' || fail "the
 printf '%s' "$init" | grep -q '"solidtrace:autobuild"' || fail "the init skills have no solidtrace:autobuild"
 printf '%s' "$init" | grep -q '"agents":\[' || fail "the init event has no agents"
 
-transcript=$(find "$CLAUDE_CONFIG_DIR/projects" -name "$session.jsonl" | head -1)
+transcript=$(find "$CLAUDE_CONFIG_DIR/projects" -name "$session.jsonl" 2>/dev/null | head -1 || true)
 [ -n "$transcript" ] || fail "no transcript"
 grep -q '<command-name>/solidtrace:autobuild</command-name>' "$transcript" ||
   fail "the first message did not expand as a slash command"

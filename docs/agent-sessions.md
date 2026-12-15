@@ -814,13 +814,26 @@ Each Execution gets one subscription account of the pool: the free account with 
 
 ## The system prompt and the first message of a Run
 
-The wrapper adds the factory's commands to the system prompt (`claude --append-system-prompt`) of each harness that an Execution starts, for each Run and in both forms (headless and in a terminal), also on a resume: `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. When the Project's **Agent task list** is on, the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list) comes after the commands. Claude Code keeps the system prompt of the conversation's first request, and a resume uses it again until a compaction.
+The wrapper adds the factory's commands to the system prompt of each harness (`claude --append-system-prompt`). It does this for each Run, headless and in a terminal, and also on a resume. The commands are:
 
-The first message is the Run's prompt as it is. So a prompt that starts with a slash command runs it as when a person types it, for example `/solidtrace:autobuild <spec>`, also a skill that only a person can start. An Issue or a Monitor Run gets its standing task before the prompt, and the first message after a lost machine or a take-over has the factory's note after the prompt. A wrapper from before v0.33.0 put the commands, then "The task:", at the start of the first message. The title of such an Agent session still shows only the task.
+- `solidtrace check`: the checks of the factory file, or `solidtrace check COMMAND`.
+- `solidtrace pr --title TEXT --description TEXT`: push the Run's branch and open its PR.
+- `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`.
 
-The skills of the solidtrace plugin find pstack with `solidtrace-pstack`, in the plugin's `bin/` folder. A Run loads its plugins with `--plugin-dir`, and Claude Code does not copy them to its plugin cache, so the wrapper gives the agent the `--plugin-dir` folders in `SOLIDTRACE_PLUGIN_DIRS` (separated by `:`). `solidtrace-pstack` reads that list first, then the newest pstack in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache`.
+When the Project's **Agent task list** is on, the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list) comes after the commands. Claude Code keeps the system prompt of the first request of the conversation. A resume uses it again until a compaction.
 
-The model and the effort of the agent are the `model` and `effort` of the [factory file](factory.md#the-model-and-the-effort-of-runs), else the Claude account's default. The `harness_loaded` run event of each headless Execution shows what Claude Code loaded: the model, the effort that the wrapper gave, each plugin with its version, and the names of the skills and the agents. The Run page shows it, and `get_run` gives it in the event's details.
+The first message is the Run's prompt as it is. So a slash command at the start of the prompt runs as when a person types it, for example `/solidtrace:autobuild <spec>`. This is also true for a skill that only a person can start. An Issue or a Monitor Run gets its standing task before the prompt. After a lost machine or a take-over, the factory's note comes after the prompt. A wrapper from before v0.33.0 put the commands, then "The task:", at the start of the first message. The title of such an Agent session still shows only the task.
+
+The skills of the solidtrace plugin find pstack with `solidtrace-pstack`, in the plugin's `bin/` folder. A Run loads its plugins with `--plugin-dir`, and Claude Code does not copy them to its plugin cache. So the wrapper gives the agent the `--plugin-dir` folders in `SOLIDTRACE_PLUGIN_DIRS`, separated by `:`. `solidtrace-pstack` reads that list first. Then it reads the newest pstack in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache`.
+
+The model and the effort of the agent are the `model` and `effort` of the [factory file](factory.md#the-model-and-the-effort-of-runs). With none, the agent uses the default of the Claude account. The `harness_loaded` run event of each headless Execution shows what Claude Code loaded:
+
+- the model,
+- the effort that the wrapper gave,
+- each plugin with its version,
+- the names of the skills and the agents.
+
+The Run page shows it, and `get_run` gives it in the event's details.
 
 ## When a Run's agent stops
 

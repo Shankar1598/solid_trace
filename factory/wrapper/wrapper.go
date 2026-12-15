@@ -833,7 +833,13 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	compareDone := make(chan compared, 1)
 	var interruptBy time.Time
 	var limit usageLimit
+	// Claude Code sends an init event at each turn, and again after a
+	// resume: the Run records only the first one of the Execution.
 	var loadedSent bool
+	// The harness call runs beside the loop, and the end call waits for it,
+	// so that the Dispatcher gets it before the Execution ends.
+	var loadedCall sync.WaitGroup
+	defer loadedCall.Wait()
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	tryEnd := func() {
@@ -948,7 +954,8 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 			case ev["type"] == "system" && ev["subtype"] == "init":
 				if !loadedSent {
 					loadedSent = true
-					go e.sendHarnessLoaded(e.harnessLoaded(ev))
+					loaded := e.harnessLoaded(ev)
+					loadedCall.Go(func() { e.sendHarnessLoaded(loaded) })
 				}
 				newTurn(false)
 			case ev["type"] == "rate_limit_event" || (ev["type"] == "assistant" && ev["error"] != nil):

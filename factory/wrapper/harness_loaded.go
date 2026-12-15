@@ -14,8 +14,8 @@ func (e *execution) harnessLoaded(init map[string]any) dispatcherapi.HarnessLoad
 		Skills: stringList(init["skills"]), Agents: stringList(init["agents"]), At: e.cfg.clock().UTC()}
 	h.Model, _ = init["model"].(string)
 	plugins, _ := init["plugins"].([]any)
-	for _, p := range plugins {
-		p, _ := p.(map[string]any)
+	for _, entry := range plugins {
+		p, _ := entry.(map[string]any)
 		name, _ := p["name"].(string)
 		version, _ := p["version"].(string)
 		if name != "" {
@@ -36,8 +36,9 @@ func stringList(v any) []string {
 	return out
 }
 
-// sendHarnessLoaded sends the harness call. A failure does not fail the
-// Run: the Run only has no harness_loaded event.
+// sendHarnessLoaded sends the harness call, with up to 3 tries in
+// logsCallWait. A failure does not fail the Run: the Run only has no
+// harness_loaded event.
 func (e *execution) sendHarnessLoaded(h dispatcherapi.HarnessLoaded) {
 	call, cancel := context.WithTimeout(context.Background(), logsCallWait)
 	defer cancel()
