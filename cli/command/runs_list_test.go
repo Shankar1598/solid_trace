@@ -149,3 +149,50 @@ func TestStartKeepsItsFirstLineAndGivesTheNextSteps(t *testing.T) {
 		t.Errorf("exit %d\nstdout:\n%s\nstderr: %s", code, out, stderr)
 	}
 }
+
+func startBodies(t *testing.T, args ...string) (int, string, []map[string]any) {
+	t.Helper()
+	var bodies []map[string]any
+	code, _, stderr := dispatcherCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(dispatcherapi.Run{ID: "r9", State: dispatcherapi.StateQueued})
+	}, append([]string{"start", "--project", "shop"}, args...)...)
+	return code, stderr, bodies
+}
+
+func TestStartSendsTheModelAndTheEffortOfItsFlags(t *testing.T) {
+	code, stderr, bodies := startBodies(t, "--model", "sonnet", "--effort", "high", "Fix the cart")
+	if code != 0 || len(bodies) != 1 || bodies[0]["model"] != "sonnet" || bodies[0]["effort"] != "high" {
+		t.Errorf("exit %d, stderr %q, bodies %v; want one start with model sonnet and effort high", code, stderr, bodies)
+	}
+}
+
+func TestStartWithNoModelAndNoEffortSendsNeitherField(t *testing.T) {
+	code, stderr, bodies := startBodies(t, "Fix the cart")
+	if code != 0 || len(bodies) != 1 {
+		t.Fatalf("exit %d, stderr %q, bodies %v; want one start", code, stderr, bodies)
+	}
+	for _, key := range []string{"model", "effort"} {
+		if _, ok := bodies[0][key]; ok {
+			t.Errorf("the start body %v has %q: a Dispatcher from before the choice refuses it", bodies[0], key)
+		}
+	}
+}
+
+func TestStartRefusesABadModelOrEffortBeforeItCallsTheDispatcher(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--effort", "huge"}, `effort must be one of low, medium, high, xhigh, max, not "huge"`},
+		{[]string{"--model", "-p"}, `model must be a model alias, such as opus, or a model id, such as claude-opus-5-5, not "-p"`},
+	} {
+		code, stderr, bodies := startBodies(t, append(c.args, "Fix the cart")...)
+		if code != 2 || !strings.HasPrefix(stderr, "solidtrace start: "+c.want+"\n") || len(bodies) != 0 {
+			t.Errorf("%v: exit %d, stderr %q, %d calls; want exit 2, %q and no call", c.args, code, stderr, len(bodies), c.want)
+		}
+	}
+}

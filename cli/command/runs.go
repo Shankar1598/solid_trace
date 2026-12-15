@@ -36,6 +36,8 @@ func start(ctx context.Context, args []string, env Env) int {
 	project := flags.String("project", "", "the Project whose Factory settings the Run uses")
 	branch := flags.String("branch", "", "the base branch of the Run (default: the Project's default base branch, else the repository's default branch)")
 	interactive := flags.Bool("interactive", false, "start the Run in a terminal that you attach to, with no headless agent first")
+	model := flags.String("model", "", "the model of each Execution of the Run, such as sonnet (default: the factory file's)")
+	effort := flags.String("effort", "", "the effort of each Execution of the Run, such as high (default: the factory file's)")
 	noAttach := noAttachFlag(flags)
 	dispatcherURL := dispatcherFlag(flags)
 	prompt, ok := parseInterspersed(flags, args)
@@ -46,6 +48,19 @@ func start(ctx context.Context, args []string, env Env) int {
 	if text == "" {
 		fmt.Fprintln(env.Stderr, "solidtrace start: give a prompt, and --project PROJECT outside the Project's folder")
 		return 2
+	}
+	*model, *effort = strings.TrimSpace(*model), strings.TrimSpace(*effort)
+	if *model != "" {
+		if problem := dispatcherapi.ModelProblem(*model); problem != "" {
+			fmt.Fprintf(env.Stderr, "solidtrace start: %s\n", problem)
+			return 2
+		}
+	}
+	if *effort != "" {
+		if problem := dispatcherapi.EffortProblem(*effort); problem != "" {
+			fmt.Fprintf(env.Stderr, "solidtrace start: %s\n", problem)
+			return 2
+		}
 	}
 	client, err := env.dispatcher(ctx, *dispatcherURL)
 	if err != nil {
@@ -63,7 +78,7 @@ func start(ctx context.Context, args []string, env Env) int {
 			strings.TrimSuffix(found.Repository+"/"+found.Folder, "/"))
 	}
 	run, err := client.Start(ctx, dispatcherapi.StartRun{Project: *project, Prompt: text, Branch: *branch,
-		Interactive: *interactive})
+		Interactive: *interactive, Model: *model, Effort: *effort})
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
 		return 1

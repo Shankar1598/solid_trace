@@ -328,6 +328,8 @@ effort = "xhigh" # low, medium, high, xhigh or max
 
 The Dispatcher gives them to the wrapper in the Task. The wrapper starts the harness with `--model` and `--effort`: headless, in a take-over and on a resume. A key that is not there gives no flag. The Dispatcher refuses a `model` with a space, a `model` that starts with `-`, and an `effort` that is not one of the five. The `harness_loaded` Run event shows the model that Claude Code used.
 
+**The choice of one Run.** `solidtrace start --model sonnet --effort high PROMPT`, and the `model` and `effort` arguments of the MCP tool `start_run`, select the model and the effort of one task Run. The Run keeps its choice for each of its Executions: headless, in a take-over, after a hand-back or a message, and after a lost VM. The Run's choice has priority over the factory file, for each key separately. Thus with `--model sonnet` only, the Run uses the factory file's `effort`. The Dispatcher checks the values as it checks the keys of the factory file. A dev environment takes no model and no effort. A Dispatcher from before this change refuses a start with a model or an effort, so upgrade the Dispatcher first.
+
 **Upgrade first.** A Dispatcher from before v0.33.0 refuses a factory file with these keys, so each Run of the repository fails. A wrapper from before v0.33.0 ignores them, so its Runs use the default model with no warning. Add the keys only after you upgrade the Dispatcher and bake the agent image of v0.33.0. After a repository has the keys, do not roll the Dispatcher back to a version before v0.33.0.
 
 ## Run Logs
