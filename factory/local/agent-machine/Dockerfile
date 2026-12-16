@@ -19,8 +19,7 @@ ENV HTTPS_PROXY=http://squid:3128 \
     https_proxy=http://squid:3128 \
     http_proxy=http://squid:3128 \
     NO_PROXY=localhost,127.0.0.1,169.254.169.254,metadata.google.internal,dispatcher \
-    no_proxy=localhost,127.0.0.1,169.254.169.254,metadata.google.internal,dispatcher \
-    DISABLE_AUTOUPDATER=1
+    no_proxy=localhost,127.0.0.1,169.254.169.254,metadata.google.internal,dispatcher
 
 CMD ["/bin/bash"]
 
