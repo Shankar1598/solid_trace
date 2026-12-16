@@ -344,24 +344,6 @@ func (e *execution) tell(r *dispatcherapi.Restore, src saveSource, back, line st
 	}
 }
 
-func (e *execution) noteRunBranch(ctx context.Context, environ []string) {
-	remote := "origin/" + e.task.Branch
-	tip, _, err := e.git(ctx, environ, e.checkout, "rev-parse", "--verify", "--quiet",
-		"refs/remotes/"+remote+"^{commit}")
-	if err != nil {
-		return
-	}
-	if _, code, _ := e.git(ctx, environ, e.checkout, "merge-base", "--is-ancestor", strings.TrimSpace(tip),
-		"HEAD"); code != 1 {
-		return
-	}
-	line := fmt.Sprintf("did not check out the Run's branch %s: it has commits that this checkout does not have. "+
-		"A dev environment starts from %s and its last save, because an agent can push to the Run's branch. "+
-		"Look at the commits with: git log HEAD..%s", e.task.Branch, cmp.Or(e.task.BaseBranch, "the default branch"),
-		remote)
-	e.addShellNote(line)
-}
-
 func (e *execution) wipRefOf(own, runID string) (string, error) {
 	if runID == e.task.RunID {
 		return own, nil

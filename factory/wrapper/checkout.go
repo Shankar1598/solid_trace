@@ -141,9 +141,6 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	if err := e.restoreWork(ctx, environ, pushed); err != nil {
 		return err
 	}
-	if e.environment() {
-		e.noteRunBranch(ctx, environ)
-	}
 	e.workDir = filepath.Join(checkout, folder)
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("the repository %s has no folder %s, the Project's folder", e.task.Repository, folder)
