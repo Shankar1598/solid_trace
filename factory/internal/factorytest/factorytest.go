@@ -647,17 +647,6 @@ func (p *Person) SetForgeToken() {
 	}
 }
 
-func (p *Person) SetClaudeToken(token string) {
-	p.env.t.Helper()
-	method, body := "PUT", any(dispatcherapi.SetPersonToken{Token: token})
-	if token == "" {
-		method, body = "DELETE", nil
-	}
-	if a := p.ConsoleAPI(method, dispatcherapi.Path+dispatcherapi.PersonClaudeTokenPath, body); a.Status != http.StatusOK {
-		p.env.t.Fatalf("set the Claude token of %s: %d %s", p.Answer.Username, a.Status, a.Body)
-	}
-}
-
 func (p *Person) SetSignIn(on bool) string {
 	p.env.t.Helper()
 	token := "st_sign_in_of_" + p.Answer.Sub

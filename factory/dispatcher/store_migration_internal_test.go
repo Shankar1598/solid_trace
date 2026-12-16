@@ -372,3 +372,26 @@ func TestThePersonCommittersStepKeepsEachCommitterAndToken(t *testing.T) {
 		t.Errorf("Ana's committer after the step: %+v %v", c, err)
 	}
 }
+
+func TestTheStepThatDropsThePersonalClaudeTokensKeepsTheSignInTokens(t *testing.T) {
+	db, path, _ := databaseBefore(t, "DROP TABLE person_claude_tokens")
+	for _, table := range []string{"person_claude_tokens", "person_sign_in_tokens"} {
+		if _, err := db.Exec(`INSERT INTO ` + table + ` (organization_id, person_id, token, set_at)
+			VALUES ('7', '1', x'00', 1)`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s := testStore(t, path)
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name = 'person_claude_tokens'`).Scan(&n); err != nil ||
+		n != 0 {
+		t.Errorf("the database still has the table of the Personal Claude tokens: %d %v", n, err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM person_sign_in_tokens`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("the sign-in tokens after the step: %d %v, want the one from before", n, err)
+	}
+}

@@ -147,7 +147,7 @@ func runProgram(task dispatcherapi.Task) string {
 // and the tokens that the agent's processes can write in a Log. The
 // harness gives the account token to each process that the agent starts.
 func maskedInLogs(task dispatcherapi.Task) []string {
-	values := append(slices.Clone(task.Secrets), task.AccountToken, task.ForgeToken, task.ClaudeToken)
+	values := append(slices.Clone(task.Secrets), task.AccountToken, task.ForgeToken)
 	if task.MCP != nil {
 		values = append(values, task.MCP.Token)
 	}

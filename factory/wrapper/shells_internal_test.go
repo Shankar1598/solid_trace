@@ -90,34 +90,6 @@ func TestAnInteractiveShellInTheHomeGoesToTheProjectsFolderAndANonInteractiveShe
 	}
 }
 
-func TestAShellGetsTheClaudeTokenOnlyWhenItCanReadItsFile(t *testing.T) {
-	h := newShellHome(t)
-	h.start(t)
-	if got := h.shell(t, h.home, "${CLAUDE_CODE_OAUTH_TOKEN-unset}", "-il"); got != "unset" {
-		t.Errorf("a shell with no token file has CLAUDE_CODE_OAUTH_TOKEN %q", got)
-	}
-	if err := os.MkdirAll(h.e.cfg.secrets(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(h.e.cfg.claudeToken(), []byte("sk-ant-oat01-ana"), 0o400); err != nil {
-		t.Fatal(err)
-	}
-	for _, flags := range []string{"-il", "-i", "-l"} {
-		if got := h.shell(t, h.home, "$CLAUDE_CODE_OAUTH_TOKEN", flags); got != "sk-ant-oat01-ana" {
-			t.Errorf("bash %s has CLAUDE_CODE_OAUTH_TOKEN %q, want the token of the file", flags, got)
-		}
-	}
-	if os.Getuid() == 0 {
-		return
-	}
-	if err := os.Chmod(h.e.cfg.claudeToken(), 0); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.shell(t, h.home, "${CLAUDE_CODE_OAUTH_TOKEN-unset}", "-il"); got != "unset" {
-		t.Errorf("a shell that cannot read the token file has CLAUDE_CODE_OAUTH_TOKEN %q", got)
-	}
-}
-
 func TestTheStartsWriteTheIncludeLineOneTime(t *testing.T) {
 	h := newShellHome(t)
 	h.start(t)

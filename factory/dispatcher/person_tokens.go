@@ -21,49 +21,10 @@ var (
 	forgeToken = personTokenKind{name: "Personal Bitbucket token", path: dispatcherapi.PersonForgeTokenPath,
 		table: "person_forge_tokens", purpose: "person forge token",
 		copyAgain: "copy it again from your Atlassian account"}
-	claudeToken = personTokenKind{name: "Personal Claude token", path: dispatcherapi.PersonClaudeTokenPath,
-		table: "person_claude_tokens", purpose: "person claude token",
-		copyAgain: "paste only the token that claude setup-token prints"}
 	signInToken = personTokenKind{name: "Dev environment sign-in token", path: dispatcherapi.PersonSignInTokenPath,
 		table: "person_sign_in_tokens", purpose: "person sign-in token",
 		copyAgain: "turn Sign in my Dev environments off and on again in Console"}
 )
-
-// saveCommitterAndFindMissingTokens gives the Personal tokens that a dev
-// environment needs and that p has not set. When p has a Personal Bitbucket
-// token, it also saves p's name and email as the committer of p's dev
-// environments.
-func (s *store) saveCommitterAndFindMissingTokens(p person) ([]personTokenKind, error) {
-	var missing []personTokenKind
-	hasForgeToken, err := s.setStarterCommitter(p.organization.id, p.id, p.committer())
-	if err != nil {
-		return nil, err
-	}
-	if !hasForgeToken {
-		missing = append(missing, forgeToken)
-	}
-	claudeSetAt, err := s.personTokenSetAt(claudeToken, p.organization.id, p.id)
-	if err != nil {
-		return nil, err
-	}
-	if claudeSetAt == nil {
-		missing = append(missing, claudeToken)
-	}
-	return missing, nil
-}
-
-func noStartTokens(missing []personTokenKind, accountURL string) string {
-	names := make([]string, len(missing))
-	for i, k := range missing {
-		names[i] = "your " + k.name
-	}
-	them := "it"
-	if len(missing) > 1 {
-		them = "them"
-	}
-	return "a dev environment needs " + strings.Join(names, " and ") + ", and you have none: set " + them +
-		" in Settings first (Console, Settings → Account: " + accountURL + ")"
-}
 
 func (k personTokenKind) purposeOf(organizationID, personID string) string {
 	return k.purpose + " " + organizationID + "/" + personID

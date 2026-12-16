@@ -33,7 +33,6 @@ func environmentEnv(t *testing.T, factoryFile string, options ...factorytest.Opt
 	env.Forge.Push("example/shop", "main", map[string]string{".solidtrace/factory.toml": factoryFile}, "The factory file")
 	ana := env.Member("Ana")
 	ana.SetForgeToken()
-	ana.SetClaudeToken("sk-ant-oat01-ana")
 	return env, ana
 }
 

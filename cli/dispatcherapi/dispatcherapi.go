@@ -468,10 +468,6 @@ type Task struct {
 	// Execution got (from 'claude setup-token'). Only the harness gets it,
 	// as CLAUDE_CODE_OAUTH_TOKEN.
 	AccountToken string `json:"account_token"`
-	// ClaudeToken is the Personal Claude token of the person who started a
-	// dev environment ("": the person has none). The person's shells get it
-	// as CLAUDE_CODE_OAUTH_TOKEN. A task Run never gets it.
-	ClaudeToken string `json:"claude_token,omitempty"`
 	// DevEnvironmentToken is the Dev environment token of the person who
 	// started a dev environment (nil: the person's switch is off). A task
 	// Run never gets it.
@@ -1430,12 +1426,6 @@ type Committer struct {
 // dev environments have the name and the email that SolidTrace gives for
 // the person at each start.
 const PersonForgeTokenPath = "/me/forge-token"
-
-// PersonClaudeTokenPath is the person's own Claude token, under Path, with
-// the same methods and rules as PersonForgeTokenPath. The token is the
-// output of 'claude setup-token' on the person's computer. The shells of
-// the person's dev environments get it as CLAUDE_CODE_OAUTH_TOKEN.
-const PersonClaudeTokenPath = "/me/claude-token"
 
 // PersonSignInTokenPath is the person's Dev environment sign-in token,
 // under Path, with the same methods and rules as PersonForgeTokenPath. It

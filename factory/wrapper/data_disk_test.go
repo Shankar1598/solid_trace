@@ -13,7 +13,6 @@ import (
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
-	"github.com/solidtrace/factory/wrapper"
 )
 
 func dataDiskEnv(t *testing.T, factoryFile string, options ...factorytest.Option) (*factorytest.Env,
@@ -106,29 +105,6 @@ func TestTheNextDevEnvironmentOfTheBranchKeepsTheCheckoutAndTheHomeOnItsDataDisk
 	}
 }
 
-func expectClaudeToken(t *testing.T, env *factorytest.Env, p *factorytest.Person, id, terminal, want string, n int) {
-	t.Helper()
-	execution := getRun(t, p, id).Executions[0].ID
-	path := filepath.Join(filepath.Dir(env.Runner.Socket(execution)), "secrets", "claude-token")
-	b, err := os.ReadFile(path)
-	if want == "" {
-		if !os.IsNotExist(err) {
-			t.Errorf("the dev environment %s has a Claude token file: %v", id, err)
-		}
-	} else if info, statErr := os.Stat(path); err != nil || statErr != nil || string(b) != want ||
-		info.Mode().Perm() != 0o440 {
-		t.Errorf("the Claude token file of %s: %v %v, the token is the person's: %v, want mode 0440", id, err, statErr,
-			string(b) == want)
-	}
-	done := fmt.Sprintf("token-%d", n)
-	screen := typeLine(t, env, terminal, `bash -lic 'echo "${CLAUDE_CODE_OAUTH_TOKEN:-none}"' 2>/dev/null; `+
-		fmt.Sprintf("echo token-$((%d+1))", n-1), done)
-	if got := cmp.Or(want, "none") + "\n" + done; !strings.Contains(screen, got) {
-		t.Errorf("a login shell of %s does not have CLAUDE_CODE_OAUTH_TOKEN %q:\n%s", id, want, screen)
-	}
-	expectCoreLikeTheShell(t, env, terminal, wrapper.EnvAccountToken, want)
-}
-
 // expectCoreLikeTheShell checks that a program that Herdr starts in a new
 // terminal with no folder (hc run claude) gets the folder of the shell, and
 // the value of name ("" for none) that the shell file gives.
@@ -150,29 +126,6 @@ func expectCoreLikeTheShell(t *testing.T, env *factorytest.Env, terminal, name, 
 	}
 }
 
-func TestADevEnvironmentsShellsGetTheStartersClaudeTokenAlsoOnAKeptDataDisk(t *testing.T) {
-	env, ana := dataDiskEnv(t, "")
-	ana.SetClaudeToken("sk-ant-oat01-first")
-	first, terminal := startEnvironment(t, env, ana)
-	expectClaudeToken(t, env, ana, first, terminal, "sk-ant-oat01-first", 1)
-	disk := stopAndFreeDisk(t, env, ana, first)
-
-	ana.SetClaudeToken("sk-ant-oat01-second")
-	second, terminal := startNthEnvironment(t, env, ana, 2)
-	expectDisk(t, ana, second, disk, true)
-	expectClaudeToken(t, env, ana, second, terminal, "sk-ant-oat01-second", 2)
-	ana.SetClaudeToken("")
-	expectClaudeToken(t, env, ana, second, terminal, "sk-ant-oat01-second", 3)
-	disk = stopAndFreeDisk(t, env, ana, second)
-
-	ana.SetClaudeToken("sk-ant-oat01-third")
-	third, terminal := startNthEnvironment(t, env, ana, 3)
-	expectDisk(t, ana, third, disk, true)
-	expectClaudeToken(t, env, ana, third, terminal, "sk-ant-oat01-third", 4)
-	if output := env.Runner.Fake.Output(getRun(t, ana, second).Executions[0].ID); strings.Contains(output, "sk-ant-oat01") {
-		t.Errorf("the wrapper's log holds Ana's Claude token:\n%s", output)
-	}
-}
 
 func TestACheckoutWithNoMarkOfARunIsMovedAsideAndTheHomeStays(t *testing.T) {
 	for name, unmark := range map[string]string{

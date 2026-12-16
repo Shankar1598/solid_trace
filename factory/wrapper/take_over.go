@@ -238,14 +238,11 @@ func (e *execution) terminalEnded(code *int, reason, why string) dispatcherapi.E
 // A terminal that a person starts in Herdr with no folder (hc run claude)
 // gets the folder and the environment of the core, not of a login shell.
 // So the core of a dev environment starts in the shell's folder, with the
-// person's tokens that the shell file gives. A take-over's core has none.
+// sign-in token file that the shell file gives. A take-over's core has none.
 func (e *execution) startCore(environ []string) error {
 	e.coreEnv, e.coreDir = coreEnv(e.gitEnv(environ, "")), "/"
 	if e.environment() {
 		e.coreDir = e.terminalDir()
-		if e.task.ClaudeToken != "" {
-			e.coreEnv = append(e.coreEnv, EnvAccountToken+"="+e.task.ClaudeToken)
-		}
 		if e.task.DevEnvironmentToken != nil {
 			e.coreEnv = append(e.coreEnv, dispatcherapi.EnvTokenFile+"="+e.cfg.tokenFile())
 		}

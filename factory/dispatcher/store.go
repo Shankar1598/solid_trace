@@ -489,6 +489,8 @@ var migrations = []string{
 
 	`ALTER TABLE runs ADD COLUMN model TEXT NOT NULL DEFAULT '';
 	ALTER TABLE runs ADD COLUMN effort TEXT NOT NULL DEFAULT '';`,
+
+	`DROP TABLE person_claude_tokens;`,
 }
 
 type store struct {

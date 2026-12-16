@@ -20,11 +20,8 @@ const shellInclude = `[ -r ~/` + shellFileName + ` ] && . ~/` + shellFileName
 
 func (e *execution) shellFile() string {
 	dir := shellQuote(e.workDir)
-	claudeToken, tokenFile := shellQuote(e.cfg.claudeToken()), shellQuote(e.cfg.tokenFile())
+	tokenFile := shellQuote(e.cfg.tokenFile())
 	return "# SolidTrace writes this file at each start of the dev environment. The next start replaces it.\n" +
-		"if [ -r " + claudeToken + " ]; then\n" +
-		"\tCLAUDE_CODE_OAUTH_TOKEN=$(cat " + claudeToken + ") && export CLAUDE_CODE_OAUTH_TOKEN\n" +
-		"fi\n" +
 		"if [ -r " + tokenFile + " ]; then export " + dispatcherapi.EnvTokenFile + "=" + tokenFile + "; fi\n" +
 		"export CLAUDE_CONFIG_DIR=" + shellQuote(e.cfg.claudeConfig) + "\n" +
 		"case $- in\n" +

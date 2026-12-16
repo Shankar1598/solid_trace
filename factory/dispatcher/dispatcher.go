@@ -160,7 +160,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/environments", d.person(d.listEnvironments))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/active-runs", d.person(d.listActiveRuns))
-	for _, k := range []personTokenKind{forgeToken, claudeToken, signInToken} {
+	for _, k := range []personTokenKind{forgeToken, signInToken} {
 		mux.HandleFunc("GET "+dispatcherapi.Path+k.path, d.person(d.getPersonToken(k)))
 		mux.HandleFunc("PUT "+dispatcherapi.Path+k.path, d.person(d.setPersonToken(k)))
 		mux.HandleFunc("DELETE "+dispatcherapi.Path+k.path, d.person(d.clearPersonToken(k)))
@@ -395,14 +395,15 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 			writeProblem(w, http.StatusConflict, problem)
 			return
 		}
-		missing, err := d.store.saveCommitterAndFindMissingTokens(p)
+		hasForgeToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
 		if err != nil {
-			d.serverError(w, "read your Personal tokens", err)
+			d.serverError(w, "read your "+forgeToken.name, err)
 			return
 		}
-		if len(missing) > 0 {
-			writeProblem(w, http.StatusConflict, noStartTokens(missing, d.config.SolidTraceURL+"/"+
-				p.organization.slug+"/settings/user"))
+		if !hasForgeToken {
+			writeProblem(w, http.StatusConflict, "a dev environment needs your "+forgeToken.name+", and you have "+
+				"none: set it in Settings first (Console, Settings → Account: "+d.config.SolidTraceURL+"/"+
+				p.organization.slug+"/settings/user)")
 			return
 		}
 	}

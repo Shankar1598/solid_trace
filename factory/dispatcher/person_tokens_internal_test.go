@@ -3,7 +3,6 @@ package dispatcher
 import (
 	"bytes"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -118,14 +117,10 @@ func TestEachPersonTokenOpensOnlyWithItsOwnPurposeAndPerson(t *testing.T) {
 	if got := opens(forgeToken); got != "ATATT-ana" {
 		t.Errorf("a Personal Bitbucket token sealed with \"person forge token 7/1\" opens as %q, want it", got)
 	}
-	put("person_claude_tokens", "1", "person claude token 7/1", "sk-ant-ana")
-	if got := opens(claudeToken); got != "sk-ant-ana" {
-		t.Errorf("a Personal Claude token sealed with \"person claude token 7/1\" opens as %q, want it", got)
-	}
-	for _, purpose := range []string{"person forge token 7/1", "person claude token 7/2", "person claude token 8/1"} {
-		put("person_claude_tokens", "1", purpose, "sk-ant-other")
-		if got := opens(claudeToken); got != "" {
-			t.Errorf("a Personal Claude token sealed with %q opens as Ana's: %q", purpose, got)
+	for _, purpose := range []string{"person sign-in token 7/1", "person forge token 7/2", "person forge token 8/1"} {
+		put("person_forge_tokens", "1", purpose, "ATATT-other")
+		if got := opens(forgeToken); got != "" {
+			t.Errorf("a Personal Bitbucket token sealed with %q opens as Ana's: %q", purpose, got)
 		}
 	}
 }
@@ -163,74 +158,6 @@ func saveBitbucketProject(t *testing.T, d *Dispatcher, now time.Time) {
 	if err := d.store.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
 		Repository: "bitbucket.org/example/shop", Connection: "bitbucket"}, connectionID, nil, dana, now); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestOnlyTheStartersDevEnvironmentsGetThePersonsClaudeToken(t *testing.T) {
-	w := newAdminWorld(t)
-	d, now := w.d, w.clock()
-	saveBitbucketProject(t, d, now)
-	for _, id := range []string{"1", "2"} {
-		setForgeToken(t, d.store, id, "ATATT-"+id, dispatcherapi.Committer{Name: id, Email: id}, now)
-	}
-	if err := d.store.setPersonToken(claudeToken, "7", "1", "sk-ant-oat01-ana-secret", now); err != nil {
-		t.Fatal(err)
-	}
-	var sealed []byte
-	if err := d.store.db.QueryRow(`SELECT token FROM person_claude_tokens WHERE person_id = '1'`).Scan(&sealed); err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(sealed, []byte("ana-secret")) {
-		t.Fatal("the database holds the Claude token in plain text")
-	}
-	insertStartedRun(t, d.store, "envana", dispatcherapi.RunEnvironment, now)
-	insertStartedRun(t, d.store, "taskana", dispatcherapi.RunTask, now)
-	insertStartedRun(t, d.store, "envben", dispatcherapi.RunEnvironment, now)
-	if _, err := d.store.db.Exec(`UPDATE runs SET started_by_id = '2' WHERE id = 'envben'`); err != nil {
-		t.Fatal(err)
-	}
-
-	if rec, task := taskOf(t, d, "envana", "e-env-ana", now); rec.Code != http.StatusOK || task.ClaudeToken != "sk-ant-oat01-ana-secret" {
-		t.Errorf("Ana's dev environment: %d, has her Claude token: %v", rec.Code, task.ClaudeToken == "sk-ant-oat01-ana-secret")
-	}
-	if rec, _ := taskOf(t, d, "taskana", "e-task-ana", now); rec.Code != http.StatusOK ||
-		bytes.Contains(rec.Body.Bytes(), []byte("ana-secret")) || bytes.Contains(rec.Body.Bytes(), []byte("claude_token")) {
-		t.Errorf("Ana's task Run: %d, its task has a Claude token", rec.Code)
-	}
-	if rec, _ := taskOf(t, d, "envben", "e-env-ben", now); rec.Code != http.StatusOK ||
-		bytes.Contains(rec.Body.Bytes(), []byte("ana-secret")) {
-		t.Errorf("Ben's dev environment: %d, its task has Ana's Claude token", rec.Code)
-	}
-
-	if err := d.store.clearPersonToken(claudeToken, "7", "1"); err != nil {
-		t.Fatal(err)
-	}
-	insertStartedRun(t, d.store, "envana2", dispatcherapi.RunEnvironment, now)
-	if rec, task := taskOf(t, d, "envana2", "e-env-ana2", now); rec.Code != http.StatusOK || task.ClaudeToken != "" {
-		t.Errorf("Ana's dev environment after her clear: %d, has a Claude token: %v", rec.Code, task.ClaudeToken != "")
-	}
-}
-
-func TestADevEnvironmentStartsWhenThePersonsClaudeTokenDoesNotOpen(t *testing.T) {
-	w := newAdminWorld(t)
-	d, now := w.d, w.clock()
-	var log bytes.Buffer
-	d.log = slog.New(slog.NewTextHandler(&log, nil))
-	saveBitbucketProject(t, d, now)
-	setForgeToken(t, d.store, "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now)
-	if _, err := d.store.db.Exec(`INSERT INTO person_claude_tokens (organization_id, person_id, token, set_at)
-		VALUES ('7', '1', ?, 0)`, d.store.sealer.seal("person claude token 7/2", []byte("sk-ant-oat01-ana-secret"))); err != nil {
-		t.Fatal(err)
-	}
-	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
-
-	rec, task := taskOf(t, d, "env1", "e-env", now)
-	if rec.Code != http.StatusOK || task.ClaudeToken != "" || task.ForgeToken != "ATATT-ana" {
-		t.Errorf("the task with a Claude token that does not open: %d %s, want 200 with no Claude token", rec.Code, rec.Body)
-	}
-	if !strings.Contains(log.String(), "a dev environment starts with no Personal Claude token") ||
-		!strings.Contains(log.String(), "e-env") || strings.Contains(log.String(), "ana-secret") {
-		t.Errorf("the Dispatcher's log is %q, want the Execution with no token value", log.String())
 	}
 }
 

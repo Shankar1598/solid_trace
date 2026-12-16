@@ -129,7 +129,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "open the Execution's forge token", err)
 		return
 	}
-	var accountToken, starterClaudeToken string
+	var accountToken string
 	if e.kind != dispatcherapi.RunEnvironment {
 		accountToken, err = d.store.accountToken(e.account)
 		if errors.Is(err, errNotFound) {
@@ -155,8 +155,6 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			d.serverError(w, "open the account's token", err)
 			return
 		}
-	} else if starterClaudeToken, err = d.store.starterToken(claudeToken, e.runID); err != nil && !errors.Is(err, errNotFound) {
-		d.log.Warn("a dev environment starts with no Personal Claude token", "execution", e.id, "error", err)
 	}
 	file, err := d.store.factoryFile(e.id)
 	if err != nil {
@@ -287,7 +285,6 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		ForgeToken:          access.token,
 		Committer:           access.committer,
 		AccountToken:        accountToken,
-		ClaudeToken:         starterClaudeToken,
 		DevEnvironmentToken: devEnvironmentToken,
 		SignInError:         signInError,
 		SessionID:           run.sessionID,

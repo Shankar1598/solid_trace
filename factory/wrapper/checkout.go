@@ -552,11 +552,6 @@ func (e *execution) makeSecrets() error {
 	if err := e.runUser.share(secrets, 0o750); err != nil {
 		return err
 	}
-	if e.task.ClaudeToken != "" {
-		if err := writeSecret(e.cfg.claudeToken(), []byte(e.task.ClaudeToken), 0o440, e.runUser.share); err != nil {
-			return err
-		}
-	}
 	if e.task.DevEnvironmentToken == nil {
 		return nil
 	}
