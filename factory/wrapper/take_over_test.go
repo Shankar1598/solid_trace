@@ -327,6 +327,9 @@ func TestTheTakeOversHarnessEnvironmentFileIsForTheRunUserOnly(t *testing.T) {
 	if got := info.Mode().Perm(); got != 0o440 {
 		t.Errorf("harness-env has mode %o, want 440", got)
 	}
+	if b, err := os.ReadFile(path); err != nil || !strings.Contains("\x00"+string(b)+"\x00", "\x00DISABLE_AUTOUPDATER=1\x00") {
+		t.Errorf("the take-over's harness-env has no DISABLE_AUTOUPDATER=1, so its pinned claude can update: %v", err)
+	}
 	leave(t, env, terminal)
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 }

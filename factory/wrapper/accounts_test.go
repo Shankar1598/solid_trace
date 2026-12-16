@@ -156,7 +156,7 @@ func TestTheAccountTokenReachesTheHarnessAndNoOtherProcess(t *testing.T) {
 	env.Runner.PathFirst(dir)
 	env.Runner.Agent(takeTask, initLine(t),
 		shell(`test "$CLAUDE_CODE_OAUTH_TOKEN" = `+factorytest.DefaultAccountToken+` && test -z "$ANTHROPIC_API_KEY" && `+
-			`solidtrace report --outcome done --summary "The token is here"`),
+			`test "$DISABLE_AUTOUPDATER" = 1 && solidtrace report --outcome done --summary "The token is here"`),
 		reply, result, waitForEnd)
 
 	id := start(t, env, ana, "Fix the cart")

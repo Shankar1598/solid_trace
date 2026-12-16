@@ -116,7 +116,8 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 		return failed(err)
 	}
 	harnessEnv := append(append(append(coreEnv(e.gitEnv(environ, e.cfg.socket())), e.uploads.claudeEnv(e.cfg)...),
-		e.mcpEnv()...), append(e.pluginEnv(), EnvAccountToken+"="+e.task.AccountToken, EnvSubprocessScrub+"=0")...)
+		e.mcpEnv()...), append(e.pluginEnv(), EnvAccountToken+"="+e.task.AccountToken, envNoAutoUpdater,
+		EnvSubprocessScrub+"=0")...)
 	envFile := filepath.Join(e.cfg.secrets(), "harness-env")
 	if err := writeSecret(envFile, []byte(strings.Join(harnessEnv, "\x00")), 0o440, e.runUser.share); err != nil {
 		return failed(err)

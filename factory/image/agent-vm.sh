@@ -163,8 +163,9 @@ sudoers() {
 # Claude Code's first-run dialogs, accepted in files that root owns. The wrapper deletes
 # the run user's home after each Execution and sets CLAUDE_CONFIG_DIR, so files in the
 # home do not apply to a Run.
-# - The managed settings, which the run user cannot change: no bypass-mode warning, and
-#   no auto-updater, so that the pinned version stays.
+# - The managed settings, which the run user cannot change: no bypass-mode warning. The
+#   wrapper turns the auto-updater off for each task Run, so that the pinned version stays;
+#   the native claude of a dev environment updates itself.
 # - The template of the run user's .claude.json. For each Execution the wrapper copies
 #   it to $CLAUDE_CONFIG_DIR/.claude.json and adds projects["<checkout>"].hasTrustDialogAccepted
 #   for its checkout: Claude Code trusts a checkout only at its exact path.
@@ -200,10 +201,11 @@ proxy() {
   } >"$tmp"
   put "$tmp" /etc/factory/proxy.env 644
   rm -f "$tmp"
-  # Logins (ssh, su) read /etc/environment through PAM: replace the recipe's lines.
+  # Logins (ssh, su) read /etc/environment through PAM: replace the recipe's lines. An older
+  # recipe also put DISABLE_AUTOUPDATER there: remove it.
   touch /etc/environment
   grep -v -E '^(HTTPS?_PROXY|https?_proxy|NO_PROXY|no_proxy|DISABLE_AUTOUPDATER)=' /etc/environment >/etc/environment.new || true
-  { grep -v '^#' /etc/factory/proxy.env; echo DISABLE_AUTOUPDATER=1; } >>/etc/environment.new
+  grep -v '^#' /etc/factory/proxy.env >>/etc/environment.new
   chmod 644 /etc/environment.new
   mv /etc/environment.new /etc/environment
   for unit in docker nomad; do

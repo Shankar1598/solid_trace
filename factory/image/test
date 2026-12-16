@@ -300,7 +300,7 @@ check "sudo refuses each other command, user and option" take_over_rule_refuses_
 dialogs_are_accepted_in_roots_files() {
   local settings_file=/etc/claude-code/managed-settings.json
   as root grep -q '"skipDangerousModePermissionPrompt": true' "$settings_file" || want "no bypass-mode warning in the managed settings"
-  as root grep -q '"DISABLE_AUTOUPDATER": "1"' "$settings_file" || want "no auto-updater in the managed settings"
+  ! as root grep -q DISABLE_AUTOUPDATER "$settings_file" || want "the auto-updater on in the managed settings: the native claude of a dev environment updates itself"
   as root grep -q '"hasCompletedOnboarding": true' /etc/factory/claude.json || want "the onboarding done in the template"
   as root grep -q '"theme": "dark"' /etc/factory/claude.json || want "the dark theme in the template"
 }
@@ -321,6 +321,7 @@ no_proxy=localhost,127.0.0.1,169.254.169.254,metadata.google.internal,10.100.0.3
   while IFS= read -r line; do
     grep -q -x -F -- "$line" <<<"$got" || want "$line in a login of the run user"
   done <<<"$want_env"
+  ! grep -q '^DISABLE_AUTOUPDATER=' <<<"$got" || want "no DISABLE_AUTOUPDATER in a login of the run user"
   for unit in docker nomad; do
     got="$(as root cat "/etc/systemd/system/$unit.service.d/factory-proxy.conf" | grep -v '^#')"
     [ "$got" = "$(printf '[Service]\nEnvironmentFile=/etc/factory/proxy.env')" ] || want "the proxy file for $unit.service, got: $got"

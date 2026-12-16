@@ -518,6 +518,11 @@ const EnvSubprocessScrub = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"
 
 const EnvAccountToken = "CLAUDE_CODE_OAUTH_TOKEN"
 
+// envNoAutoUpdater turns Claude Code's auto-updater off in the harness of
+// each task Run and each take-over, so that the image's pinned version
+// stays. The native claude of a dev environment updates itself.
+const envNoAutoUpdater = "DISABLE_AUTOUPDATER=1"
+
 // credentialNames are the names of Claude credentials that no process of
 // the wrapper gets from the machine's environment. An API key would win
 // over the account's token in Claude Code, and a Run never uses API
@@ -727,6 +732,7 @@ func (e *execution) runHarness(environ []string) dispatcherapi.ExecutionEnd {
 		e.pluginEnv()...),
 		EnvRunState+"="+e.cfg.runState(),
 		EnvAccountToken+"="+e.task.AccountToken,
+		envNoAutoUpdater,
 		EnvSubprocessScrub+"=0")
 	e.runUser.start(cmd)
 	cmd.Stderr = e.log
