@@ -120,6 +120,42 @@ func TestALaterExecutionChecksOutTheRunsBranchThatIsOnTheRemote(t *testing.T) {
 	}
 }
 
+func TestADevEnvironmentChecksOutItsBranchFromTheRemoteElseMakesItFromTheBaseBranch(t *testing.T) {
+	const branch = "dev/ana"
+	for _, onRemote := range []bool{true, false} {
+		dir := t.TempDir()
+		remote, seed := seedRemote(t, dir)
+		want := gitRun(t, "-C", seed, "rev-parse", "HEAD")
+		if onRemote {
+			gitRun(t, "-C", seed, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q",
+				"--allow-empty", "-m", "Pushed from another dev environment")
+			want = gitRun(t, "-C", seed, "rev-parse", "HEAD")
+			gitRun(t, "-C", seed, "push", "-q", remote, "HEAD:refs/heads/"+branch)
+		}
+		cfg := testConfig(dir)
+		repository := "bitbucket.org/example/shop"
+		var log bytes.Buffer
+		e := setupExecution(t, cfg, &log, dispatcherapi.Task{RunID: "r-1", Repository: repository, CloneURL: remote,
+			Branch: branch, BaseBranch: "main", Kind: dispatcherapi.RunEnvironment})
+		if err := e.setup(context.Background(), os.Environ()); err != nil {
+			t.Fatalf("on the remote %v: setup: %v\n%s", onRemote, err, log.String())
+		}
+		checkout := cfg.checkout(repository)
+		if got := gitRun(t, "-C", checkout, "rev-parse", "--abbrev-ref", "HEAD"); got != branch {
+			t.Errorf("on the remote %v: the checkout is on %s, not on %s", onRemote, got, branch)
+		}
+		if got := gitRun(t, "-C", checkout, "rev-parse", "HEAD"); got != want {
+			t.Errorf("on the remote %v: the checkout starts at %s, want %s", onRemote, got, want)
+		}
+		upstream := gitRun(t, "-C", checkout, "config", "branch."+branch+".remote") + " " +
+			gitRun(t, "-C", checkout, "config", "branch."+branch+".merge")
+		if upstream != "origin refs/heads/"+branch {
+			t.Errorf("on the remote %v: the upstream of %s is %q, want origin refs/heads/%s", onRemote, branch,
+				upstream, branch)
+		}
+	}
+}
+
 func TestARepositoryOrFolderThatIsNotAPlainPathIsRefused(t *testing.T) {
 	for _, r := range []string{"bitbucket.org/example", "bitbucket.org/example/..", "../example/shop",
 		"bitbucket.org/./shop", "bitbucket.org//shop", "bitbucket.org/example/sh\\op", "bitbucket.org/example/sh\nop",

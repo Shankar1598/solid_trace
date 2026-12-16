@@ -100,14 +100,11 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 		return err
 	}
 	branch := e.task.Branch
-	pushed := false
-	if !e.environment() {
-		_, code, err := e.git(ctx, environ, "", "ls-remote", "--exit-code", "--heads", "--", e.task.CloneURL,
-			"refs/heads/"+branch)
-		pushed = err == nil
-		if err != nil && code != 2 {
-			return fmt.Errorf("clone %s: find the Run's branch %s: %w", e.task.Repository, branch, err)
-		}
+	_, code, err := e.git(ctx, environ, "", "ls-remote", "--exit-code", "--heads", "--", e.task.CloneURL,
+		"refs/heads/"+branch)
+	pushed := err == nil
+	if err != nil && code != 2 {
+		return fmt.Errorf("clone %s: find the Run's branch %s: %w", e.task.Repository, branch, err)
 	}
 	clone := []string{"clone", "--quiet", "--recurse-submodules"}
 	switch {

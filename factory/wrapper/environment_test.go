@@ -125,6 +125,7 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	}
 
 	typeLine(t, env, terminal, "echo hello-$((40+2))", "hello-42")
+	typeLine(t, env, terminal, "echo on-$(git rev-parse --abbrev-ref HEAD)", "on-dev/ana")
 	typeLine(t, env, terminal, `(cd && bash -il -c 'echo "new-shell-in-${PWD##*/}"' 2>/dev/null)`, "new-shell-in-shop")
 	typeLine(t, env, terminal, "echo changed > vendor/lib/lib.rb && echo top > app.txt && echo done-1", "done-1")
 
@@ -147,8 +148,8 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	} else if reason := wipReason(t, env, commit, id, execution); reason != "dev environment ended" {
 		t.Errorf("the save's reason is %q, want dev environment ended", reason)
 	}
-	if _, ok := env.Forge.Ref("example/shop", "refs/heads/"+dispatcherapi.RunBranch(id)); ok {
-		t.Error("the end pushed the Run's branch: a dev environment pushes only its WIP save")
+	if _, ok := env.Forge.Ref("example/shop", "refs/heads/dev/ana"); ok {
+		t.Error("the end pushed the branch dev/ana: a dev environment pushes only its WIP save")
 	}
 	output := env.Runner.Fake.Output(execution)
 	for _, refused := range []string{"dev environment:", "account token"} {

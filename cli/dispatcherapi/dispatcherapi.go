@@ -446,8 +446,11 @@ type Task struct {
 	// BaseBranch is the branch that the Run's branch starts from ("" is
 	// the repository's default branch).
 	BaseBranch string `json:"base_branch"`
-	// Branch is the Run's branch, agent/<run id> (RunBranch). The first
-	// Execution makes it from BaseBranch; later Executions check it out.
+	// Branch is the Run's branch: agent/<run id> (RunBranch) for a task
+	// Run, and dev/<name> for a dev environment, with <name> from the
+	// starter's email (agent/<run id> when the email gives no name). When
+	// the branch is on the remote, the wrapper checks it out; else it makes
+	// it from BaseBranch, with origin/<branch> as its upstream.
 	Branch string `json:"branch"`
 	// GitURL is the base of the forge's HTTPS clone URLs. The wrapper
 	// rewrites git over ssh to it, for submodules and private gems too.

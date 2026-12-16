@@ -173,15 +173,15 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 
 	rec, task := taskOf(t, d, "env1", "e-env", now)
 	if rec.Code != http.StatusOK || task.ForgeToken != "ATATT-ana-secret" || task.ForgeUsername != forge.BitbucketAPITokenUser ||
-		task.Committer == nil || *task.Committer != ana {
-		t.Errorf("the dev environment's task: %d, user %q, committer %+v, token is Ana's: %v",
-			rec.Code, task.ForgeUsername, task.Committer, task.ForgeToken == "ATATT-ana-secret")
+		task.Committer == nil || *task.Committer != ana || task.Branch != "dev/ana" {
+		t.Errorf("the dev environment's task: %d, user %q, committer %+v, branch %q, token is Ana's: %v",
+			rec.Code, task.ForgeUsername, task.Committer, task.Branch, task.ForgeToken == "ATATT-ana-secret")
 	}
 	rec, task = taskOf(t, d, "task1", "e-task", now)
 	if rec.Code != http.StatusOK || task.ForgeToken != "connection-secret" || task.ForgeUsername != forge.BitbucketTokenUser ||
-		task.Committer != nil {
-		t.Errorf("the task Run's task: %d, user %q, committer %+v, token is the connection's: %v",
-			rec.Code, task.ForgeUsername, task.Committer, task.ForgeToken == "connection-secret")
+		task.Committer != nil || task.Branch != "agent/task1" {
+		t.Errorf("the task Run's task: %d, user %q, committer %+v, branch %q, token is the connection's: %v",
+			rec.Code, task.ForgeUsername, task.Committer, task.Branch, task.ForgeToken == "connection-secret")
 	}
 
 	if _, err := d.store.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: "ATATT-bot-secret", email: "bot@example.com"}, dana, now); err != nil {
@@ -239,5 +239,26 @@ func TestTheCommitNameIsThePersonsNameMadeSafeElseTheEmail(t *testing.T) {
 	p := person{email: "ana@example.com", name: "Ana\tLima"}
 	if got := p.committer(); got != (dispatcherapi.Committer{Name: "AnaLima", Email: "ana@example.com"}) {
 		t.Errorf("the committer of %+v is %+v", p, got)
+	}
+}
+
+func TestADevEnvironmentsBranchIsDevAndTheLocalPartOfTheEmail(t *testing.T) {
+	for _, c := range []struct{ email, want string }{
+		{"ana@example.com", "dev/ana"},
+		{"Ana.Lima@example.com", "dev/ana.lima"},
+		{"ana+shop@example.com", "dev/anashop"},
+		{"a_n-a@example.com", "dev/a_n-a"},
+		{"ana..lima@example.com", "dev/ana.lima"},
+		{".ana.@example.com", "dev/ana"},
+		{"ana.lock@example.com", "dev/ana"},
+		{"\"a@b\"@example.com", "dev/ab"},
+		{"Анна@example.com", "agent/r1"},
+		{"+@example.com", "agent/r1"},
+		{"..@example.com", "agent/r1"},
+		{"", "agent/r1"},
+	} {
+		if got := environmentBranch(c.email, "r1"); got != c.want {
+			t.Errorf("environmentBranch(%q) = %q, want %q", c.email, got, c.want)
+		}
 	}
 }

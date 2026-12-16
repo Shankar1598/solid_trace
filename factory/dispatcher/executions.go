@@ -268,6 +268,10 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			}
 		}
 	}
+	branch := dispatcherapi.RunBranch(e.runID)
+	if e.kind == dispatcherapi.RunEnvironment && access.committer != nil {
+		branch = environmentBranch(access.committer.Email, e.runID)
+	}
 	writeJSON(w, http.StatusOK, dispatcherapi.Task{
 		RunID:               e.runID,
 		ExecutionID:         e.id,
@@ -277,7 +281,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		CloneURL:            cloneURL,
 		BaseBranch:          run.baseBranch,
 		TaskList:            run.taskList,
-		Branch:              dispatcherapi.RunBranch(e.runID),
+		Branch:              branch,
 		GitURL:              f.GitBaseURL(),
 		Project:             run.project,
 		Folder:              run.folder,
