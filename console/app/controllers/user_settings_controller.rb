@@ -20,7 +20,6 @@ class UserSettingsController < ApplicationController
       signed_in_clients: current_user.oauth_grants.signed_in_clients.map { |grant| signed_in_client(grant) },
       return_organization: return_organization&.then { |organization| { name: organization.name, slug: organization.slug } },
       forge_token: person_token_prop("forge_token"),
-      claude_token: person_token_prop("claude_token"),
       dev_environment_sign_in: dev_environment_sign_in_prop,
     }
   end
@@ -52,12 +51,8 @@ class UserSettingsController < ApplicationController
     return nil unless Dispatcher.on?(@current_org)
 
     path = public_send(:"user_#{kind}_path", org_slug: @current_org.slug)
-    raise @dispatcher_unavailable if @dispatcher_unavailable
-
     { set_at: PersonToken.new(kind: kind, user: current_user, organization: @current_org).set_at, path: path, error: nil }
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e
-    # A Dispatcher that did not answer the first token's call would make the page wait as long again for the next.
-    @dispatcher_unavailable = e if e.is_a?(Dispatcher::Unavailable)
     { set_at: nil, path: path, error: FactorySettings.message(e) }
   end
 

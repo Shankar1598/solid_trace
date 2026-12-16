@@ -400,7 +400,7 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
   expect(errors).toEqual([])
 })
 
-test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in on by default, starts a dev environment over MCP, commits as themselves, its shells have the Claude token and sign in as them, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
+test('a member sets their Personal Bitbucket token, gets the sign-in on by default, starts a dev environment over MCP, commits as themselves, its shells have no Claude login of the factory and sign in to SolidTrace as them, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(180_000)
   const origin = new URL(baseURL!).origin
   const memberPage = await signedInPage(browser, MEMBER)
@@ -439,8 +439,8 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
   try {
     const refused = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local'])
     expect(refused.code, refused.out + refused.err).not.toBe(0)
-    expect(refused.out + refused.err).toContain('a dev environment needs your Personal Bitbucket token and your Personal ' +
-      `Claude token, and you have none: set them in Settings first (Console, Settings → Account: `)
+    expect(refused.out + refused.err).toContain('a dev environment needs your Personal Bitbucket token, and you have ' +
+      'none: set it in Settings first (Console, Settings → Account: ')
     expect(refused.out + refused.err).toContain(`/${ORG}/settings/user)`)
 
     const forgeToken = `ATATT-flow-${RUN}`
@@ -454,16 +454,6 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     await expect(card.getByLabel('New Personal Bitbucket token', { exact: true })).toHaveValue('')
     expect(await memberPage.content(), 'the page never holds the token').not.toContain(forgeToken)
     await card.screenshot({ path: testInfo.outputPath('bitbucket-token-set.png') })
-
-    const claudeSecret = `sk-ant-oat01-flow-${RUN}`
-    const claudeCard = memberPage.locator('[data-section="claude-token"]')
-    await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Not set')
-    await claudeCard.getByLabel('Personal Claude token', { exact: true }).fill(`${claudeSecret}\n`)
-    await claudeCard.locator('[data-action="set-claude-token"]').click()
-    await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Set on')
-    await expect(claudeCard.getByLabel('New Personal Claude token', { exact: true })).toHaveValue('')
-    expect(await memberPage.content(), 'the page never holds the Claude token').not.toContain(claudeSecret)
-    await claudeCard.screenshot({ path: testInfo.outputPath('claude-token-set.png') })
 
     rails(`${membership}.update!(dev_environment_sign_in_off_at: nil)`)
     expect(rails(`${defaultJobStepForMember}; print ${signIns}.count`), 'the default turns the sign-in on for the member').toMatch(/^(true|false)1$/)
@@ -545,7 +535,7 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
       line: 'echo mine > flow.txt && git add flow.txt && git commit -q -m Mine && git log -1 --format=by-%an-%ae && echo more > more.txt',
     })
     await control('POST', `/terminals/${terminals}/type`, {
-      shell: true, want: `claude-${claudeSecret}.`,
+      shell: true, want: 'claude-none.',
       line: 'bash -lic \'echo "claude-${CLAUDE_CODE_OAUTH_TOKEN:-none}."\' 2>/dev/null',
     })
     const check = join(work, 'sign-in-check.sh')
@@ -604,10 +594,6 @@ test('a member sets their Personal Bitbucket and Claude tokens, gets the sign-in
     await card.locator('[data-action="clear-forge-token"]').click()
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Not set')
     await expect(card.locator('[data-action="clear-forge-token"]')).toHaveCount(0)
-    memberPage.once('dialog', dialog => dialog.accept())
-    await claudeCard.locator('[data-action="clear-claude-token"]').click()
-    await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Not set')
-    await expect(claudeCard.locator('[data-action="clear-claude-token"]')).toHaveCount(0)
     memberPage.once('dialog', dialog => dialog.accept())
     await signInCard.locator('[data-action="dev-environment-sign-in"]').click()
     await expect(signInCard.locator('[data-fact="dev-environment-sign-in-state"]')).toContainText('Off')
@@ -675,11 +661,6 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
     await card.getByRole('textbox', { name: /Personal Bitbucket token/ }).fill(forgeToken)
     await card.locator('[data-action="set-forge-token"]').click()
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
-    // A dev environment start needs both Personal tokens.
-    const claudeCard = memberPage.locator('[data-section="claude-token"]')
-    await claudeCard.getByLabel('Personal Claude token', { exact: true }).fill(`sk-ant-oat01-restore-${RUN}`)
-    await claudeCard.locator('[data-action="set-claude-token"]').click()
-    await expect(claudeCard.locator('[data-fact="claude-token-state"]')).toContainText('Set on')
 
     const first = start('--fresh')
     await showsDisk(first, disk(first), 'new: this Run made it')

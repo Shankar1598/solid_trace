@@ -23,7 +23,6 @@ interface SettingsUserProps {
   signed_in_clients: SignedInClientRow[]
   return_organization: { name: string; slug: string } | null
   forge_token: PersonTokenState | null
-  claude_token: PersonTokenState | null
   dev_environment_sign_in: { on_since: string | null; path: string } | null
 }
 
@@ -33,7 +32,7 @@ interface PersonTokenState {
   error: string | null
 }
 
-export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization, forge_token, claude_token, dev_environment_sign_in }: SettingsUserProps) {
+export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization, forge_token, dev_environment_sign_in }: SettingsUserProps) {
   const { url } = usePage()
   const proof: SecondStepProof = {
     authenticatorApp: !!authenticator_app,
@@ -109,7 +108,6 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
         />
         <SignedInClientsCard clients={signed_in_clients} />
         {forge_token && <PersonTokenCard kind={forgeToken} state={forge_token} />}
-        {claude_token && <PersonTokenCard kind={claudeToken} state={claude_token} />}
         {dev_environment_sign_in && <DevEnvironmentSignInCard {...dev_environment_sign_in} />}
       </div>
     </SettingsLayout>
@@ -138,20 +136,6 @@ const forgeToken: PersonTokenKind = {
   </>,
   notSet: 'Not set: you cannot start a dev environment.',
   clearConfirm: 'Clear your Personal Bitbucket token? You cannot start a dev environment until you set a new one.',
-}
-
-const claudeToken: PersonTokenKind = {
-  key: 'claude_token',
-  slug: 'claude-token',
-  name: 'Personal Claude token',
-  about: <>
-    Each shell of your dev environments starts <code>claude</code> signed in to your Claude account with your Personal
-    Claude token. Run <code>claude setup-token</code> on your computer, and paste the token that it prints. Each VM of a
-    dev environment gets the token when that VM starts: a set or a clear reaches the next VM, not the VM that runs.
-    When the token expires, set a new one.
-  </>,
-  notSet: 'Not set: you cannot start a dev environment.',
-  clearConfirm: 'Clear your Personal Claude token? A dev environment that runs keeps it until its VM ends. You cannot start a dev environment until you set a new one.',
 }
 
 function PersonTokenCard({ kind, state }: { kind: PersonTokenKind; state: PersonTokenState }) {
