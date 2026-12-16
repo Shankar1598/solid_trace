@@ -12,7 +12,7 @@
 | The wrapper | `/usr/local/bin/factory-wrapper` (the Nomad Runner's default command) | the version that `build` gives it (`factory-wrapper version`) |
 | The agent CLI | `/usr/local/bin/solidtrace` | the version that `build` gives it (`solidtrace --version`) |
 | The SolidTrace marketplace and the solidtrace plugin, owned by root. At each start of a dev environment, the wrapper installs the plugin from it, with no network | `/opt/solidtrace/marketplace` | the plugin of the checkout or the release that `build` copies, the release of the wrapper and the CLI |
-| Claude Code's first-run dialogs, accepted | `/etc/claude-code/managed-settings.json` and the template `/etc/factory/claude.json`, owned by root | |
+| Claude Code's first-run dialogs of a task Run, accepted | `/etc/claude-code/managed-settings.json` and the template `/etc/factory/claude.json`, owned by root | |
 | The run user `agent`: not root, in the `docker` group, with no password | | |
 | The access group (default `factory-access`), with no member | | |
 | The one sudoers rule | `/etc/sudoers.d/factory-take-over` | |

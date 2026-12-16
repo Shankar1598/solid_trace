@@ -389,7 +389,7 @@ func TestTheStepThatDropsThePersonalClaudeTokensKeepsTheSignInTokens(t *testing.
 	var n int
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name = 'person_claude_tokens'`).Scan(&n); err != nil ||
 		n != 0 {
-		t.Errorf("the database still has the table of the Personal Claude tokens: %d %v", n, err)
+		t.Errorf("the database still has the table person_claude_tokens: %d %v", n, err)
 	}
 	if err := s.db.QueryRow(`SELECT count(*) FROM person_sign_in_tokens`).Scan(&n); err != nil || n != 1 {
 		t.Errorf("the sign-in tokens after the step: %d %v, want the one from before", n, err)
