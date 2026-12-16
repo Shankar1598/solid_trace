@@ -330,6 +330,14 @@ func (r *Runner) Harness() string { return filepath.Join(r.bin, harnessName) }
 
 const repoPluginsFails = "repo-plugins-fails"
 
+// FailClaudeInstall makes the fake harness's native install fail.
+func (r *Runner) FailClaudeInstall() {
+	r.env.t.Helper()
+	if err := os.WriteFile(filepath.Join(r.bin, fakeharness.InstallFails), nil, 0o644); err != nil {
+		r.env.t.Fatal(err)
+	}
+}
+
 func (r *Runner) FailRepoPlugins() {
 	r.env.t.Helper()
 	if err := os.WriteFile(filepath.Join(r.bin, repoPluginsFails), nil, 0o644); err != nil {

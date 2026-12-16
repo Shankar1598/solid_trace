@@ -57,6 +57,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(
 	if len(args) > 0 && args[0] == "plugin" {
 		return plugin(args[1:], stdout, stderr, getenv)
 	}
+	if len(args) == 1 && args[0] == "install" {
+		return install(stderr, getenv)
+	}
 	f, err := parseFlags(args)
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
@@ -80,6 +83,29 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(
 	go h.read(stdin)
 	return h.play(script, stderr)
 }
+
+// install does as Claude Code's native install: it links
+// ~/.local/bin/claude to the program. A file InstallFails next to the
+// program makes it fail.
+func install(stderr io.Writer, getenv func(string) string) int {
+	program := os.Args[0]
+	if _, err := os.Stat(filepath.Join(filepath.Dir(program), InstallFails)); err == nil {
+		fmt.Fprintln(stderr, "Error: the test makes the install fail")
+		return 1
+	}
+	bin := filepath.Join(getenv("HOME"), ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	if err := os.Symlink(program, filepath.Join(bin, "claude")); err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	return 0
+}
+
+const InstallFails = "fake-install-fails"
 
 type flags struct {
 	sessionID, resume, permissionMode string

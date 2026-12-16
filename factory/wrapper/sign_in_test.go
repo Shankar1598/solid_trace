@@ -34,7 +34,7 @@ func expectDevEnvironmentToken(t *testing.T, env *factorytest.Env, p *factorytes
 	copied := filepath.Join(t.TempDir(), "claude.json")
 	done := fmt.Sprintf("sign-in-%d", n)
 	screen := typeLine(t, env, terminal, `bash -lic 'echo "${SOLIDTRACE_TOKEN_FILE:-none}"' 2>/dev/null; `+
-		`cp "$HOME/.claude/.claude.json" '`+copied+`'; `+fmt.Sprintf("echo sign-in-$((%d+1))", n-1), done)
+		`{ cp "$HOME/.claude/.claude.json" '`+copied+`' 2>/dev/null || echo '{}' > '`+copied+`'; }; `+fmt.Sprintf("echo sign-in-$((%d+1))", n-1), done)
 	wantFile := "none"
 	if want != "" {
 		wantFile = path

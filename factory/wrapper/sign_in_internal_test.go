@@ -264,13 +264,8 @@ func prepareShellsWithABashrcThatIsADirectory(t *testing.T, h shellHome) (int, s
 	if err := os.Mkdir(filepath.Join(h.home, ".bashrc"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	template := filepath.Join(t.TempDir(), "claude.json")
-	if err := os.WriteFile(template, []byte(`{"hasCompletedOnboarding": true, "projects": {}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	var stderr strings.Builder
-	code := PrepareShells([]string{h.home, h.e.shellFile(), template, h.config, h.e.cfg.tokenFile(), h.checkout,
-		h.workDir}, &stderr)
+	code := PrepareShells([]string{h.home, h.e.shellFile(), h.config, h.e.cfg.tokenFile(), h.checkout}, &stderr)
 	return code, stderr.String()
 }
 

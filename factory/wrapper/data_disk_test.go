@@ -13,6 +13,7 @@ import (
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/wrapper"
 )
 
 func dataDiskEnv(t *testing.T, factoryFile string, options ...factorytest.Option) (*factorytest.Env,
@@ -126,6 +127,40 @@ func expectCoreLikeTheShell(t *testing.T, env *factorytest.Env, terminal, name, 
 	}
 }
 
+func TestADevEnvironmentsShellsRunTheNativeClaudeOfTheHomeWithNoFactoryLoginAlsoOnAKeptDataDisk(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	first, terminal := startEnvironment(t, env, ana)
+	expectLoginShellAlone(t, env, terminal)
+	screen := typeLine(t, env, terminal, `bash -lic 'command -v claude; echo "${`+wrapper.EnvAccountToken+`:-none}"' `+
+		`2>/dev/null; echo native-$((1+1))`, "native-2")
+	if want := "/home/.local/bin/claude\nnone\nnative-2"; !strings.Contains(screen, want) {
+		t.Errorf("a login shell of %s does not run the native claude of the home with no factory login, want %q:\n%s",
+			first, want, screen)
+	}
+	expectCoreLikeTheShell(t, env, terminal, wrapper.EnvAccountToken, "")
+	typeLine(t, env, terminal, `rm "$HOME/.local/bin/claude" && printf '#!/bin/sh\necho my-claude\n' > `+
+		`"$HOME/.local/bin/claude" && chmod +x "$HOME/.local/bin/claude" && echo done-$((1+2))`, "done-3")
+	disk := stopAndFreeDisk(t, env, ana, first)
+
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	expectDisk(t, ana, second, disk, true)
+	if screen := typeLine(t, env, terminal, `bash -lic claude 2>/dev/null; echo kept-$((1+3))`, "kept-4"); !strings.Contains(screen,
+		"my-claude\nkept-4") {
+		t.Errorf("the next dev environment on the data disk did not keep the person's claude:\n%s", screen)
+	}
+}
+
+func TestADevEnvironmentWhoseClaudeInstallFailsGivesTheShellWithANote(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	env.Runner.FailClaudeInstall()
+	_, terminal := startEnvironment(t, env, ana)
+	note := regexp.MustCompile(`^SolidTrace: the wrapper could not install claude in your home \(.*the test makes ` +
+		`the install fail\)\. So claude is the version of the image, which does not update itself\. To try again, ` +
+		`run: claude install$`)
+	if got := shellLine(t, env, terminal); !note.MatchString(got) {
+		t.Errorf("the shell's first line is %q, want the note of the install that failed", got)
+	}
+}
 
 func TestACheckoutWithNoMarkOfARunIsMovedAsideAndTheHomeStays(t *testing.T) {
 	for name, unmark := range map[string]string{
@@ -376,7 +411,7 @@ func TestAKeptHomeWithALinkedClaudeFolderGivesTheShellWithANoteAndTheWrapperDoes
 	}
 	screen := typeLine(t, env, terminal, `readlink "$HOME/.claude"; ls -A "$HOME/dotfiles/claude"; cat app.rb; `+
 		`echo read-$((1+2))`, "read-3")
-	if !strings.Contains(screen, "dotfiles/claude\n.claude.json\nplugins\nsettings.json\nwork\nread-3") {
+	if !strings.Contains(screen, "dotfiles/claude\nplugins\nsettings.json\nwork\nread-3") {
 		t.Errorf("the home and the checkout are not as the person left them:\n%s", screen)
 	}
 	if run := getRun(t, ana, second); run.State != dispatcherapi.StateTakenOver {
@@ -392,7 +427,7 @@ func TestAStartThatCannotPrepareTheShellsGivesTheShellWithANote(t *testing.T) {
 
 	second, terminal := startNthEnvironment(t, env, ana, 2)
 	note := regexp.MustCompile(`(?m)^SolidTrace: the wrapper could not prepare your shells \(.*read \S+/\.bashrc: ` +
-		`is a directory\)\. A new shell can start in your home, and claude can show its first-start screens\.$`)
+		`is a directory\)\. A new shell can start in your home, and claude can start in manual mode\.$`)
 	if got := shellNote(t, env, terminal); !note.MatchString(got) {
 		t.Errorf("the shell's note is %q, want the note of the shells that the wrapper could not prepare", got)
 	}

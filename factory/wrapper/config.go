@@ -217,6 +217,8 @@ func (c config) factoryGitConfig() string { return filepath.Join(c.home, ".gitco
 
 func (c config) secrets() string { return filepath.Join(c.dir, "secrets") }
 
+func (c config) localBin() string { return filepath.Join(c.home, ".local", "bin") }
+
 func (c config) tokenFile() string { return filepath.Join(c.secrets(), "solidtrace-token") }
 
 func (c config) environmentSetupLog() string { return filepath.Join(c.dir, "environment-setup.log") }

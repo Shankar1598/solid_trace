@@ -1,10 +1,12 @@
 package wrapper
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -33,7 +35,7 @@ func newShellHome(t *testing.T) shellHome {
 func (h shellHome) start(t *testing.T) {
 	t.Helper()
 	var stderr strings.Builder
-	if code := PrepareShells([]string{h.home, h.e.shellFile(), "../image/files/claude.json", h.config, h.e.cfg.tokenFile(), h.checkout, h.workDir},
+	if code := PrepareShells([]string{h.home, h.e.shellFile(), h.config, h.e.cfg.tokenFile(), h.checkout},
 		&stderr); code != 0 {
 		t.Fatalf("prepare-shells: exit %d: %s", code, stderr.String())
 	}
@@ -144,38 +146,84 @@ func TestAPersonsBashProfileGetsTheIncludeLineAtItsStartThroughItsLinkAndTheirPr
 	}
 }
 
-func TestTheStartKeepsThePersonsClaudeJSONValuesAndTrustsTheFolders(t *testing.T) {
+func TestTheStartPutsNoFirstStartKeysInClaudeJSONAndKeepsThePersons(t *testing.T) {
 	h := newShellHome(t)
-	os.MkdirAll(h.config, 0o700)
-	os.WriteFile(filepath.Join(h.config, ".claude.json"), []byte(`{"hasCompletedOnboarding": false, "theme": "light",
-		"projects": {"`+h.checkout+`": {"hasTrustDialogAccepted": false, "allowedTools": ["Bash"]}}}`), 0o600)
-
 	h.start(t)
+	got, err := loadJSONObject(filepath.Join(h.config, ".claude.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"hasCompletedOnboarding", "theme"} {
+		if _, has := got[key]; has {
+			t.Errorf("the first start put %s in .claude.json: %v; claude must show its first-start screens", key, got)
+		}
+	}
+	projects, _ := got["projects"].(map[string]any)
+	for dir, project := range projects {
+		if trust, has := project.(map[string]any)["hasTrustDialogAccepted"]; has {
+			t.Errorf("the first start trusts %s: %v", dir, trust)
+		}
+	}
 
-	got := readClaudeJSON(t, h.config)
-	if got["hasCompletedOnboarding"] != false || got["theme"] != "light" {
-		t.Errorf("got %v, want the person's onboarding and theme", got)
-	}
-	if project := projectOf(t, got, h.checkout); project["hasTrustDialogAccepted"] != true ||
-		project["allowedTools"] == nil {
-		t.Errorf("the checkout's entry is %v, want the trust that claude -p wrote false, and the person's tools",
-			project)
-	}
-	if trust := projectOf(t, got, h.workDir)["hasTrustDialogAccepted"]; trust != true {
-		t.Errorf("the Project's folder's hasTrustDialogAccepted is %v, want true", trust)
+	os.WriteFile(filepath.Join(h.config, ".claude.json"), []byte(`{"hasCompletedOnboarding": true, "theme": "light",
+		"projects": {"`+h.checkout+`": {"hasTrustDialogAccepted": true}}}`), 0o600)
+	h.start(t)
+	got = readClaudeJSON(t, h.config)
+	if got["hasCompletedOnboarding"] != true || got["theme"] != "light" ||
+		projectOf(t, got, h.checkout)["hasTrustDialogAccepted"] != true {
+		t.Errorf("got %v, want the person's onboarding, theme and trust from the data disk", got)
 	}
 }
 
-func TestTheFirstStartAcceptsTheFirstStartScreens(t *testing.T) {
+func readSettings(t *testing.T, config string) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(config, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestTheStartPutsAutoModeAndFullScreenInTheSettingsOnlyWhenThePersonHasNoValue(t *testing.T) {
 	h := newShellHome(t)
 	h.start(t)
-	got := readClaudeJSON(t, h.config)
-	if got["hasCompletedOnboarding"] != true || got["theme"] != "dark" {
-		t.Errorf("got %v, want the onboarding done and the dark theme of the image's template", got)
+	got := readSettings(t, h.config)
+	want := map[string]any{"tui": "fullscreen", "permissions": map[string]any{"defaultMode": "auto"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the settings after the first start are %v, want %v", got, want)
 	}
-	for _, dir := range []string{h.checkout, h.workDir} {
-		if trust := projectOf(t, got, dir)["hasTrustDialogAccepted"]; trust != true {
-			t.Errorf("the hasTrustDialogAccepted of %s is %v, want true", dir, trust)
+
+	os.WriteFile(filepath.Join(h.config, "settings.json"), []byte(`{"tui": "default", "model": "opus",
+		"permissions": {"defaultMode": "plan", "allow": ["Bash(ls)"]}}`), 0o600)
+	h.start(t)
+	got = readSettings(t, h.config)
+	want = map[string]any{"tui": "default", "model": "opus",
+		"permissions": map[string]any{"defaultMode": "plan", "allow": []any{"Bash(ls)"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the settings after a start are %v, want the person's values %v", got, want)
+	}
+
+	os.WriteFile(filepath.Join(h.config, "settings.json"), []byte(`{"permissions": {"allow": []}}`), 0o600)
+	h.start(t)
+	got = readSettings(t, h.config)
+	want = map[string]any{"tui": "fullscreen", "permissions": map[string]any{"defaultMode": "auto", "allow": []any{}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the settings after a start are %v, want the missing defaults and the person's keys %v", got, want)
+	}
+}
+
+func TestAShellFindsTheNativeClaudeOfTheHomeFirst(t *testing.T) {
+	h := newShellHome(t)
+	h.start(t)
+	bin := filepath.Join(h.home, ".local", "bin")
+	for _, flags := range []string{"-il", "-i", "-l"} {
+		if got := h.shell(t, h.home, "$PATH", flags); !strings.HasPrefix(got, bin+":") ||
+			strings.Count(got, bin) != 1 {
+			t.Errorf("bash %s has PATH %q, want %s one time, first", flags, got, bin)
 		}
 	}
 }

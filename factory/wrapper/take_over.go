@@ -537,7 +537,7 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 	if config, ok := env["CLAUDE_CONFIG_DIR"]; ok {
 		if cwd, err := os.Getwd(); err != nil {
 			fmt.Fprintln(stderr, "wrapper harness-env:", err)
-		} else if err := prepareClaudeJSON(strings.TrimPrefix(config, "CLAUDE_CONFIG_DIR="), template, false, cwd); err != nil {
+		} else if err := prepareClaudeJSON(strings.TrimPrefix(config, "CLAUDE_CONFIG_DIR="), template, cwd); err != nil {
 			// Claude Code then shows its first-run dialogs; the person
 			// can still answer them.
 			fmt.Fprintln(stderr, "wrapper harness-env: .claude.json:", err)
@@ -559,10 +559,12 @@ func HarnessEnv(args []string, environ []string, stderr io.Writer) int {
 // prepareClaudeJSON puts the keys of the image's template (the onboarding
 // done) and projects[dir].hasTrustDialogAccepted of each dir in
 // <config>/.claude.json, and keeps the other keys that the Executions
-// before wrote there. With them, the interactive Claude Code opens at its
-// prompt, with no first-run dialog. The theme is the person's choice: the
-// template's theme goes in only when the file has none.
-func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error {
+// before wrote there. With them, the interactive Claude Code of a
+// take-over opens at its prompt, with no first-run dialog. The theme is
+// the person's choice: the template's theme goes in only when the file has
+// none. A dev environment does not use it: its person sees the first-start
+// screens one time for each data disk.
+func prepareClaudeJSON(config, template string, dirs ...string) error {
 	path := filepath.Join(config, ".claude.json")
 	got, err := loadJSONObject(path)
 	if err != nil {
@@ -577,7 +579,7 @@ func prepareClaudeJSON(config, template string, keep bool, dirs ...string) error
 			templateErr = fmt.Errorf("the template %s: %w", template, err)
 		}
 		for name, value := range keys {
-			if _, has := got[name]; name == "projects" || (keep || name == "theme") && has {
+			if _, has := got[name]; name == "projects" || name == "theme" && has {
 				continue
 			}
 			got[name] = value

@@ -15,7 +15,7 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 	checkout := "/workspace/bitbucket.org/example/repo"
 
 	t.Run("a new config directory", func(t *testing.T) {
-		if err := prepareClaudeJSON(config, template, false, checkout); err != nil {
+		if err := prepareClaudeJSON(config, template, checkout); err != nil {
 			t.Fatal(err)
 		}
 		got := readClaudeJSON(t, config)
@@ -33,7 +33,7 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 	t.Run("a file that a headless Execution wrote", func(t *testing.T) {
 		os.WriteFile(filepath.Join(config, ".claude.json"),
 			[]byte(`{"firstStartTime": "x", "projects": {"`+checkout+`": {"allowedTools": ["Bash"]}}}`), 0o600)
-		if err := prepareClaudeJSON(config, template, false, checkout); err != nil {
+		if err := prepareClaudeJSON(config, template, checkout); err != nil {
 			t.Fatal(err)
 		}
 		got := readClaudeJSON(t, config)
@@ -49,7 +49,7 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 	t.Run("the values of a person who took over before", func(t *testing.T) {
 		os.WriteFile(filepath.Join(config, ".claude.json"), []byte(`{"hasCompletedOnboarding": false,
 			"projects": {"`+checkout+`": {"hasTrustDialogAccepted": false}}}`), 0o600)
-		if err := prepareClaudeJSON(config, template, false, checkout); err != nil {
+		if err := prepareClaudeJSON(config, template, checkout); err != nil {
 			t.Fatal(err)
 		}
 		got := readClaudeJSON(t, config)
@@ -69,7 +69,7 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 			{`{"projects": {}}`, "dark"},
 		} {
 			os.WriteFile(filepath.Join(other, ".claude.json"), []byte(c.file), 0o600)
-			if err := prepareClaudeJSON(other, "../image/files/claude.json", false, checkout); err != nil {
+			if err := prepareClaudeJSON(other, "../image/files/claude.json", checkout); err != nil {
 				t.Fatal(err)
 			}
 			if got := readClaudeJSON(t, other)["theme"]; got != c.want {
@@ -80,7 +80,7 @@ func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 
 	t.Run("no template: the trust only", func(t *testing.T) {
 		other := filepath.Join(dir, "other")
-		if err := prepareClaudeJSON(other, filepath.Join(dir, "missing.json"), false, checkout); err == nil {
+		if err := prepareClaudeJSON(other, filepath.Join(dir, "missing.json"), checkout); err == nil {
 			t.Error("no error for a missing template")
 		}
 		if trust := projectOf(t, readClaudeJSON(t, other), checkout)["hasTrustDialogAccepted"]; trust != true {
@@ -99,7 +99,7 @@ func TestALinkedClaudeJSONStaysALink(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "dotfiles", ".claude.json"), []byte(`{"theme": "light"}`), 0o600)
 	os.Symlink("../dotfiles/.claude.json", filepath.Join(config, ".claude.json"))
 
-	if err := prepareClaudeJSON(config, template, true, "/workspace/repo"); err != nil {
+	if err := prepareClaudeJSON(config, template, "/workspace/repo"); err != nil {
 		t.Fatal(err)
 	}
 	if link, err := os.Readlink(filepath.Join(config, ".claude.json")); err != nil || link != "../dotfiles/.claude.json" {
