@@ -36,7 +36,7 @@ These rules of this skill replace those of poteto-mode:
 | Implementer | `sonnet` `high`, or `opus` `high` (step 5.5) | the brief | makes the contract tests pass |
 | Verifier | `sonnet` `high` | the brief, the diff command, the live checks | runs the live checks and reads the diff |
 | Clean-up agent | `sonnet` `high` | the diff command, the contract files | runs `deslop`, then `no-comments` |
-| Review-test writer | `opus` `high` | the findings with decision `fix`, the test files and test commands | writes and commits a failing test for each bug finding |
+| Review-test writer | `sonnet` `high`, or `opus` `high` after two fails | the findings with decision `fix`, the test files and test commands | writes and commits a failing test for each bug finding |
 | Fixer | `sonnet` `high`, or `opus` `high` after two fails | the findings with decision `fix`, the brief | fixes the findings |
 
 One agent designs and writes the tests, so that the code is explored once. Another agent writes the code: an agent that writes the tests and the code writes tests that agree with its code.
@@ -77,7 +77,7 @@ Keep the files of the build in `run=$(git rev-parse --git-common-dir)/solidtrace
    8. **Log.** Add one line to `$run/tickets.tsv`: the ticket, the implementer's model, the fail count, and the tokens of each subagent of the ticket, from the end notice of each. Then move the feature branch forward.
 
 6. **The fix round.** Each fix that a review asks for runs so:
-   1. For the findings of type bug with decision `fix`, spawn a fresh review-test writer. Give it each finding, the ticket's test files and its `test` commands, so that it does not search for them. It writes a test from each finding's failure scenario and commits the tests alone, with the trailer `Contract: <ticket> review`. Add the SHA as a `contract` fact, and each new command as a `test` fact. Run the red check. A code-quality finding gets no test.
+   1. For the findings of type bug with decision `fix`, spawn a fresh review-test writer. Give it each finding, the ticket's test files and its `test` commands, so that it does not search for them. It writes a test from each finding's failure scenario and commits the tests alone, with the trailer `Contract: <ticket> review`. Add the SHA as a `contract` fact, and each new command as a `test` fact. Run the red check: each new test must fail on an assertion, not on a build or load error. When one does not, resume the writer with the output. At 2 fails, spawn a fresh writer with `opus` and `high`, the findings and the outputs. A code-quality finding gets no test.
    2. Spawn one fresh fixer for all the findings with decision `fix`. Give it the brief, each finding, and the exact trailer: `Review-Findings: run <n>: F2, F5`. It never changes a contract test.
    3. Run the guard. Then run `solidtrace review fixed` yourself, in each repository with a fix commit, in one Bash call: `cd <repository> && solidtrace review fixed`, joined with `;`. Do not wrap it in a script, pipe it or redirect it: the record reads its output from this call. Two fails of the guard move the fixer to `opus` and `high`. Run no live check here: the final live run of step 8 covers the fixes.
 
