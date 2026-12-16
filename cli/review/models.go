@@ -23,7 +23,7 @@ var defaultModels = []struct {
 	{"verifier", "inherit"},
 	{"ha-and-infrastructure", "inherit"},
 	{"security", "inherit"},
-	{"deep-review", []string{"opus xhigh", "opus xhigh", "opus xhigh"}},
+	{"deep-review", []string{"opus xhigh", "sonnet xhigh"}},
 	{"record", "sonnet medium"},
 	{"sessions", "haiku"},
 	{"acceptance", "sonnet high"},

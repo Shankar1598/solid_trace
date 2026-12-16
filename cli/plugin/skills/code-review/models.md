@@ -12,7 +12,7 @@ code-quality = "sonnet high"
 verifier = "inherit"
 ha-and-infrastructure = "inherit"
 security = "inherit"
-deep-review = ["opus xhigh", "opus xhigh", "opus xhigh"]
+deep-review = ["opus xhigh", "sonnet xhigh"]
 record = "sonnet medium"
 sessions = "haiku"
 acceptance = "sonnet high"
@@ -28,7 +28,7 @@ Each value is a model alias (`opus`, `sonnet`, `haiku` or `fable`) and an option
 | `verifier` | `inherit` | code-review, ha-review, security-review, update-pr |
 | `ha-and-infrastructure` | `inherit` | ha-review (open-pr and update-pr run it) |
 | `security` | `inherit` | security-review (open-pr and update-pr run it) |
-| `deep-review` | `["opus xhigh", "opus xhigh", "opus xhigh"]` | deep-review (open-pr and update-pr run it) |
+| `deep-review` | `["opus xhigh", "sonnet xhigh"]` | deep-review (open-pr and update-pr run it) |
 | `record` | `sonnet medium` | open-pr, update-pr |
 | `sessions` | `haiku` | open-pr, update-pr |
 | `acceptance` | `sonnet high` | open-pr (the checker of its Acceptance step) |

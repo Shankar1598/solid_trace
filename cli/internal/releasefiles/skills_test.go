@@ -303,7 +303,7 @@ func TestEachSkillFindsPstackWithThePluginsLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"autobuild/SKILL.md", "explain-pr/SKILL.md", "open-pr/SKILL.md", "same-page/video.md",
+	want := []string{"autobuild/SKILL.md", "autobuild-feature/SKILL.md", "explain-pr/SKILL.md", "open-pr/SKILL.md", "same-page/video.md",
 		"tutorial/SKILL.md", "understand/SKILL.md"}
 	if !slices.Equal(using, want) {
 		t.Errorf("the skills that use the lookup are %v, want %v", using, want)
