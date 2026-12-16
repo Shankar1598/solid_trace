@@ -15,6 +15,7 @@ Security, high availability and infrastructure are not reviewed here. The skills
 - **Base**: the commit that the person names. Else the `head` of the last `solidtrace-findings` block in this session. Else the commit where the step began, when you built the step. Else ask the person, and suggest the merge base with the base branch.
 - Run `git diff <base>..HEAD --stat` and `git log <base>..HEAD --oneline`. The diff is `git diff <base>..HEAD`. An empty diff ends the review here.
 - **Step**: a short name for the step, such as the ticket or the part (`otlp-03`).
+- **Several repositories.** When the step has commits in several repositories, for example submodules, it is still one step: give each repository's diff to each reviewer and verifier, and record one block, in the primary repository, as `${CLAUDE_SKILL_DIR}/../open-pr/repositories.md` says for step 3.
 
 Done when you hold the base, `git rev-parse HEAD`, the diff command, the changed files and the step name.
 

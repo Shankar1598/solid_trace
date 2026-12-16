@@ -116,7 +116,16 @@ git switch -q main && git merge -q --no-ff -m "Merge the side" side
 guard
 check "a merge commit fails" '((code == 1)) && has "FAIL  the range has no merge commit"'
 
-code=0; out=$("$G" -b "$base" 2>&1) || code=$?
-check "missing arguments exit 2 with the usage" '((code == 2)) && has "usage:"'
+reset; build
+code=0; out=$("$G" -b "$contract" -a app/ 2>&1) || code=$?
+check "with no contract, the guard checks the commits and the tree only" '((code == 0)) && has "ok    each changed file is in the scope" && ! has "passes:"'
+mkdir -p docs && echo x >docs/notes.md && git add docs/notes.md && git commit -qm "Note it"
+code=0; out=$("$G" -b "$contract" -a app/ 2>&1) || code=$?
+check "with no contract, a file outside the scope still fails" '((code == 1)) && has "Note it: docs/notes.md"'
+
+code=0; out=$("$G" -b "$base" -r 'bash test/cart_test.sh' 2>&1) || code=$?
+check "a test command with no contract exits 2 with the usage" '((code == 2)) && has "usage:"'
+code=0; out=$("$G" -c "$contract" 2>&1) || code=$?
+check "no base exits 2 with the usage" '((code == 2)) && has "usage:"'
 
 exit "$failed"

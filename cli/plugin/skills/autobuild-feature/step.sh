@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Run the guard or the red check of a build in each of its repositories, from the facts of the build.
+# Run it from the folder that the repository paths start from: the superproject's root, or the repository.
+#
+#   step.sh <run dir> add <ticket> <repository> <kind> <value>
+#   step.sh <run dir> guard <ticket>
+#   step.sh <run dir> guard branch
+#   step.sh <run dir> red <ticket>
+#
+# add    appends one fact to <run dir>/steps.tsv. The kinds:
+#          start     the ticket's start SHA in that repository; with the ticket "branch", the feature start
+#          path      a path prefix that the ticket may change
+#          test      a command that runs contract tests; it must run from any folder
+#          contract  a contract commit; it counts for every ticket of the build
+#        The repository is its path from the current folder, "." for the current one.
+# guard  runs guard.sh in each repository with a start of the ticket: that start, each contract commit of
+#        the repository, and the ticket's paths and tests. "branch" runs it from the feature start, with
+#        each contract commit and each test of the repository and no path limit.
+# red    runs each test command of the ticket. A test command that passes is not red.
+#
+# It exits 1 when a guard check fails or a test command is not red, and 2 on a usage error.
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+usage() {
+  sed -n '4,7p' "$0" | sed 's/^# *//' >&2
+  exit 2
+}
+(($# >= 3)) || usage
+run=$1 verb=$2 ticket=$3
+facts=$run/steps.tsv
+
+if [[ $verb == add ]]; then
+  (($# == 6)) || usage
+  case $5 in start | path | test | contract) ;; *) usage ;; esac
+  [[ $6 == *$'\n'* || $3$4 == *$'\t'* ]] && usage
+  printf '%s\t%s\t%s\t%s\n' "$3" "$4" "$5" "$6" >>"$facts"
+  exit 0
+fi
+if [[ $verb != guard && $verb != red ]] || (($# != 3)); then usage; fi
+[[ -f $facts ]] || {
+  echo "step.sh: $facts has no facts: add them first" >&2
+  exit 2
+}
+
+# values <ticket|*> <repository|*> <kind>: the values of the matching facts, in order, without repeats.
+values() {
+  awk -F'\t' -v t="$1" -v r="$2" -v k="$3" '
+    ($1 == t || t == "*") && ($2 == r || r == "*") && $3 == k {
+      v = $0; sub(/^[^\t]*\t[^\t]*\t[^\t]*\t/, "", v)
+      if (!(v in seen)) { seen[v] = 1; print v }
+    }' "$facts"
+}
+repos_of() { awk -F'\t' -v t="$1" '$1 == t && $3 == "start" && !(s[$2]++) { print $2 }' "$facts"; }
+
+failed=0
+if [[ $verb == red ]]; then
+  found=0
+  while IFS=$'\t' read -r t repo kind cmd; do
+    [[ $t == "$ticket" && $kind == test ]] || continue
+    found=1
+    echo "== $repo: $cmd"
+    if out=$(cd "$repo" && bash -c "$cmd" 2>&1); then
+      echo "NOT RED  it passes"
+      failed=1
+    else
+      echo "red      it fails; check that it fails on an assertion, not on a load error"
+    fi
+    tail -15 <<<"$out" | sed 's/^/      | /'
+  done <"$facts"
+  ((found)) || {
+    echo "step.sh: the ticket $ticket has no test command" >&2
+    exit 2
+  }
+  exit "$failed"
+fi
+
+repos=$(repos_of "$ticket")
+[[ -n $repos ]] || {
+  echo "step.sh: no repository has a start for $ticket" >&2
+  exit 2
+}
+while IFS= read -r repo; do
+  args=(-b "$(values "$ticket" "$repo" start | tail -1)")
+  while IFS= read -r v; do [[ -n $v ]] && args+=(-c "$v"); done < <(values '*' "$repo" contract)
+  if [[ $ticket == branch ]]; then
+    tests=$(values '*' "$repo" test)
+  else
+    tests=$(values "$ticket" "$repo" test)
+    while IFS= read -r v; do [[ -n $v ]] && args+=(-a "$v"); done < <(values "$ticket" "$repo" path)
+  fi
+  while IFS= read -r v; do [[ -n $v ]] && args+=(-r "$v"); done <<<"$tests"
+  echo "== $repo"
+  (cd "$repo" && "$here/guard.sh" "${args[@]}") || failed=1
+done <<<"$repos"
+exit "$failed"
