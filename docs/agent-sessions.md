@@ -191,6 +191,14 @@ solidtrace auto-update on
 
 `solidtrace auto-update off` turns it off. `solidtrace capture status` shows the setting, and what the next capture does.
 
+To update now, also with auto-update off, run:
+
+```bash
+solidtrace update
+```
+
+It asks the instance of your default sign-in (or of `--org`) for its release, and runs the same setup script of that release in the foreground, with its output in the terminal. At the same release, it installs that release again, so a plugin that is missing or at another release is fixed. Like auto-update, it never installs an older release, and does nothing on a build from a checkout. The new plugin loads in the next Claude Code session, or after `/reload-plugins`.
+
 How it works:
 
 - Each answer of the instance has its release in the `SolidTrace-Version` header. After each upload, the background capture compares that release with its own version. The upload does not wait for the update, and an update problem does not make the upload fail.

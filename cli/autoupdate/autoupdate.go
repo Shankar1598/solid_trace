@@ -31,6 +31,7 @@ const (
 	ServerUnknown Reason = "the version of the instance is not known"
 	ServerNoTag   Reason = "the instance did not send a release tag as its version"
 	NotNewer      Reason = "the instance's release is not newer than this solidtrace"
+	Older         Reason = "the instance's release is older than this solidtrace"
 	TriedRecently Reason = "the last try was less than 1 hour ago"
 )
 
@@ -40,6 +41,22 @@ func Decide(s State, cli, server string, now time.Time) (string, Reason) {
 	if !s.Enabled {
 		return "", Off
 	}
+	tag, reason := Target(cli, server)
+	if reason == Older || (reason == "" && tag == cli) {
+		return "", NotNewer
+	}
+	if reason != "" {
+		return "", reason
+	}
+	if now.Sub(s.LastTry) < Interval {
+		return "", TriedRecently
+	}
+	return tag, ""
+}
+
+// Target gives the instance's release when this solidtrace may install it:
+// both are releases, and the instance's is not older.
+func Target(cli, server string) (string, Reason) {
 	have, ok := parse(cli)
 	if !ok {
 		return "", NotARelease
@@ -51,11 +68,8 @@ func Decide(s State, cli, server string, now time.Time) (string, Reason) {
 	if !ok {
 		return "", ServerNoTag
 	}
-	if !newer(want, have) {
-		return "", NotNewer
-	}
-	if now.Sub(s.LastTry) < Interval {
-		return "", TriedRecently
+	if newer(have, want) {
+		return "", Older
 	}
 	return server, ""
 }

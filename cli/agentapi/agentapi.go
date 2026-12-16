@@ -442,7 +442,7 @@ func (c *Client) checkVersion(server string) {
 	}
 	c.warnOnce.Do(func() {
 		fmt.Fprintf(c.Warnings, "Warning: this solidtrace is %s, and the server is %s. Install the server's version "+
-			"(Console's capture setup page gives the command).\n", c.Version, server)
+			"with 'solidtrace update', or the command of Console's capture setup page.\n", c.Version, server)
 	})
 }
 

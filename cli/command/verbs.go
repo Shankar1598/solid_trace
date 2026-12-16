@@ -100,6 +100,22 @@ solidtrace capture status [--all]
 `,
 		},
 		{
+			name:     "update",
+			synopsis: "update  Install the CLI and the plugin of your SolidTrace instance's release now",
+			run:      updateCommand,
+			help: `solidtrace update
+    Install the release of your SolidTrace instance now: the solidtrace
+    CLI, the marketplace and the solidtrace plugin, with the setup script
+    of that release, in the folder of this solidtrace. It asks the
+    instance of the default sign-in (or of --org) for its release. At
+    the same release, it installs it again, so a plugin that is missing
+    or at another release is fixed. It works also with auto-update off,
+    and never installs an older release or a build that is not a
+    release. The new plugin loads in the next Claude Code session, or
+    after /reload-plugins.
+`,
+		},
+		{
 			name:     "bitbucket",
 			synopsis: "bitbucket login  Save your Bitbucket email and API token for open-pr and update-pr",
 			run:      bitbucket,
