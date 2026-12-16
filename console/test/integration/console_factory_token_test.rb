@@ -24,7 +24,7 @@ class ConsoleFactoryTokenTest < ActionDispatch::IntegrationTest
     @acme.update!(dispatcher_url: DISPATCHER)
     @beta.update!(dispatcher_url: DISPATCHER)
     @sent = []
-    stub_request(:get, %r{\A#{DISPATCHER}/api/v1/me/(forge|claude)-token\z}).to_return do |request|
+    stub_request(:get, %r{\A#{DISPATCHER}/api/v1/me/forge-token\z}).to_return do |request|
       @sent << request.headers["Authorization"]
       { status: 200, body: { set_at: nil }.to_json, headers: { "Content-Type" => "application/json" } }
     end
@@ -155,7 +155,7 @@ class ConsoleFactoryTokenTest < ActionDispatch::IntegrationTest
     before = @sent.size
     get user_url(org_slug: organization.slug), headers: inertia
     assert_response :success
-    assert_equal before + 2, @sent.size, "one call to the Dispatcher for each personal token"
+    assert_equal before + 1, @sent.size, "one call to the Dispatcher for the Personal Bitbucket token"
     header = @sent.last
     assert_match(/\ABearer stc_\S+\z/, header)
     header.delete_prefix("Bearer ")
