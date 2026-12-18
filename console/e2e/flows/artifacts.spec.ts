@@ -304,3 +304,20 @@ test('an MP4 video with chapters shows its chapters, and a click on one plays fr
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
   await shot(page, 'artifact-video-chapters-phone')
 })
+
+test('on a phone, a video with many chapters keeps its height, and the chapters come below it', async ({ page }) => {
+  const mp4 = readFileSync(resolve(__dirname, '../fixtures/chapters-many.mp4'))
+  const video = await ingest('artifacts', { caption: `Many chapters ${RUN}` }, mp4)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/${ORG}/artifacts/${video.json.id}`)
+  const player = page.locator('video[data-artifact="video"]')
+  const list = page.getByRole('list', { name: 'Chapters' })
+  await expect(list.getByRole('button')).toHaveCount(24)
+  await expect(page.locator('[data-chapter-bar] button')).toHaveCount(24)
+  const playerBox = (await player.boundingBox())!
+  const listBox = (await list.boundingBox())!
+  expect(playerBox.height).toBeGreaterThan(150)
+  expect(listBox.y).toBeGreaterThanOrEqual(playerBox.y + playerBox.height)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  await shot(page, 'artifact-video-many-chapters-phone')
+})

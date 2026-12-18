@@ -36,10 +36,10 @@ function ArtifactPlayer({ src, title, chapters, className }: { src: string; titl
   }
   const current = chapters ? chapterAt(chapters, timeMs) : -1
   return (
-    <div className={cn('flex min-h-0 flex-col items-center gap-2 lg:flex-row lg:items-start lg:justify-center', className)}>
-      <div className="flex min-h-0 max-w-full flex-col items-center gap-2 lg:max-h-full">
+    <div className={cn('flex flex-col items-center gap-2 lg:min-h-0 lg:flex-row lg:items-start lg:justify-center', className)}>
+      <div className="flex max-w-full flex-col items-center gap-2 lg:max-h-full lg:min-h-0">
         <video
-          ref={video} src={src} controls preload="metadata" aria-label={title} className="min-h-0 max-w-full border bg-black" data-artifact="video"
+          ref={video} src={src} controls preload="metadata" aria-label={title} className="max-w-full border bg-black lg:min-h-0" data-artifact="video"
           onTimeUpdate={e => setTimeMs(e.currentTarget.currentTime * 1000)}
           onDurationChange={e => setDurationMs(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration * 1000 : 0)}
         />
@@ -133,8 +133,8 @@ function ArtifactPage({ src, title, className }: { src: string; title: string; c
 }
 
 const FIT = {
-  popup: { video: 'max-h-full', html: 'h-full border', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
-  page: { video: 'max-h-full', html: 'h-full', text: 'max-w-none', image: 'max-h-full' },
+  popup: { video: 'lg:max-h-full', html: 'h-full border', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
+  page: { video: 'lg:max-h-full', html: 'h-full', text: 'max-w-none', image: 'max-h-full' },
 } as const
 
 export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof FIT }) {
