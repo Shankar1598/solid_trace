@@ -13,7 +13,7 @@ export function stepState(done: boolean | null | undefined): StepState {
 const MARK: Record<StepState, { label: string; icon: typeof Check; className: string }> = {
   done: { label: 'Done', icon: Check, className: 'border-success bg-success/10 text-success' },
   not_done: { label: 'Not done', icon: X, className: 'border-border text-muted-foreground' },
-  unknown: { label: "Can't check now", icon: Minus, className: 'border-warning text-warning' },
+  unknown: { label: 'Cannot check now', icon: Minus, className: 'border-warning text-warning' },
   checking: { label: 'Checking', icon: Loader2, className: 'border-border text-muted-foreground [&_svg]:animate-spin motion-reduce:[&_svg]:animate-none' },
 }
 
@@ -48,7 +48,7 @@ export function Step({ id, number, title, description, state, children }: {
             <h2 id={titleId} className="text-base font-semibold leading-7">{title}</h2>
             <p className="text-sm text-muted-foreground">{description}</p>
             {state === 'unknown' && (
-              <p className="text-xs text-warning">Console can't check this step now. Reload the page to try again.</p>
+              <p className="text-xs text-warning">Console cannot check this step now. Reload the page to try again.</p>
             )}
           </header>
           {children}
