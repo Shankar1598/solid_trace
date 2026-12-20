@@ -26,7 +26,7 @@ Then sign in: type `/mcp` in Claude Code and pick `solidtrace`, or run `claude m
 }
 ```
 
-Settings → API tokens & MCP shows both snippets with Console's address filled in. Web connectors that sign in with OAuth, such as claude.ai's and ChatGPT's, connect the same way, with the same URL, when they can reach Console's URL from the internet.
+Settings → Get started, step 3 (Connect Claude to SolidTrace), shows both snippets with Console's address filled in. Web connectors that sign in with OAuth, such as claude.ai's and ChatGPT's, connect the same way, with the same URL, when they can reach Console's URL from the internet.
 
 What happens:
 
@@ -69,7 +69,7 @@ Console also revokes Signed-in clients by itself:
 
 A script, or a client that can't sign in through the browser, sends an API token.
 
-1. In Console, open **Settings → API tokens & MCP** and make a token with a name that says where it is used, such as "Nightly report script".
+1. In Console, open **Settings → Get started**, step 3, and make a token with a name that says where it is used, such as "Nightly report script".
 2. Copy the token when it is shown. SolidTrace keeps only its digest, so it is shown this once.
 3. Add the server to your client. The page shows both snippets with your token and Console's address filled in.
 
@@ -95,7 +95,7 @@ claude mcp add --transport http solidtrace https://console.example.com/mcp \
 
 Any client that speaks MCP's Streamable HTTP transport and can send a header works the same way. The server answers each request with one JSON response, and keeps no session.
 
-The **API tokens & MCP** settings page lists your tokens with when each was last used. A token works until you revoke it there. Resetting your password revokes all of them, as well as signing you out everywhere. There are no scopes and no expiry: a token can do whatever you can do, in every Organization you belong to, so keep it as you would a password.
+Step 3 of **Settings → Get started** lists your tokens with when each was last used. A token works until you revoke it there. Resetting your password revokes all of them, as well as signing you out everywhere. There are no scopes and no expiry: a token can do whatever you can do, in every Organization you belong to, so keep it as you would a password.
 
 ### Who a token is: introspection
 
@@ -119,7 +119,7 @@ A tool acts as the signed-in user, with that user's rights. In each Organization
 - Other Organizations' records are not found.
 - An Organization with **Require two-factor** refuses every tool on it from a user without Two-factor, telling the agent to have them set it up in Console. Their other Organizations answer as before. No tool reads or changes Require two-factor: only an admin who has Two-factor changes it, on the Organization's settings page.
 
-The **API tokens & MCP** settings page lists your tokens with their scopes, Organization, limits and expiry, and when each was last used. A token works until its expiry or until you revoke it there. Resetting your password revokes all of them, as well as signing you out everywhere.
+Step 3 of **Settings → Get started** lists your tokens with their scopes, Organization, limits and expiry, and when each was last used. A token works until its expiry or until you revoke it there. Resetting your password revokes all of them, as well as signing you out everywhere.
 
 - **A token with no scope** can do whatever you can do over the MCP server. With no Organization, it acts in every Organization you belong to, so keep it as you would a password.
 - **A token with scopes** can do only what they give, in its one Organization. If you leave that Organization, Console deletes the token (401), and it does not come back if you are invited again. The MCP server needs `mcp` or `mcp:read`; a token with neither gets 403 with `error="insufficient_scope"`.
@@ -263,8 +263,8 @@ These tools call the Dispatcher, so they exist only while the Factory is on (an 
 - `update_instance_settings`: changes SQL queries, the default Retention of Logs or of traces, log-all-reads, log-MCP-reads, whether Console sends its own Issues and traces, the text-match budget, the Log read threads, the hours on local disk, the Console URL and Ingest URL, the Dispatcher URLs of Organizations (`organizations`: a list of `{slug, dispatcher_url, dispatcher_webhook_url}`; it changes only the rows that it names by slug, and only the URLs that a row gives; an empty string clears one; an unknown slug is an error, and then nothing changes), or the extra Redaction patterns (the whole list; EventStore refuses a pattern that is not valid or can match a quote or a backslash), at once; its description of `local_cache_hours` says what a change does, for the agent to tell the user first. A Console URL whose scheme differs from the HTTPS mode Console started in is refused: HTTPS changes only with `CONSOLE_URL` in `deploy/.env` and a restart. A Console URL on another host while Passkeys are made for the current one is refused with the count of Passkeys and of their users, as they'd stop working, unless called with `confirm_passkeys_stop_working: true`, for the agent to tell the user first; `bin/rails instance_settings:set CONSOLE_URL_SETTING=<url>` doesn't ask. It can't change Sign-up, which takes a shell on the server so a stolen session or API token can't open the install, or anything that needs a restart. Instance admins only.
 - `list_settings`: the settings that an admin changes in Settings → Organization, Agent sessions and Instance, in one list. A row has the `key` (such as `agent_sessions.artifact_retention_days`), the `scope` (`organization`, `agent_sessions` or `instance`), the `type` (`integer`, `string`, `string_list`, `boolean` or `secret`), the `min` and `max` of an integer, a `description`, whether you `can_change` it, whether a change `needs_confirm`, and the current `value`. A secret answers only `secret_state`: `set`, `unset` or `unreadable`. `scope` or `key` gives fewer rows. The `instance` rows show only to an instance admin whose API token no Organization limits.
 - `update_setting`: changes one of those settings, with the checks and the effects of its page. `value` is a number, text, true or false, a list (the whole list) or null (it removes a secret, or clears a setting). The captured repositories (`agent_sessions.captured_repositories`) turn Agent sessions on when they are off, and a new entry needs `confirmed: true` after the person said yes to the capture notice: the call without it is refused, with the notice. A change of `instance.console_url` that stops Passkeys needs `confirmed: true` too. A secret given here passes through the agent's context; `solidtrace settings set` reads it from the terminal. Each setting names its role: an Organization admin, or an instance admin.
-- `list_settings_history`: who confirmed the capture notice, when, and for which captured repositories, newest first (the Confirms table of Settings → Agent sessions). Each member can read it.
-- `get_capture_snippets`: the JSON of Capture setup for Claude Code: the `telemetry` block for `~/.claude/settings.json`, or the `managed_settings` block, with the telemetry when `with_telemetry` is true.
+- `list_settings_history`: who confirmed the capture notice, when, and for which captured repositories, newest first (the list that `solidtrace settings history` prints). Each member can read it.
+- `get_capture_snippets`: the JSON of the Claude Code settings for SolidTrace, which no page of Console shows: the `telemetry` block for `~/.claude/settings.json`, or the `managed_settings` block, with the telemetry when `with_telemetry` is true.
 
 The CLI's `solidtrace settings` and `solidtrace admin snippets` run these four tools, and `send_test_email`, through `POST /api/settings/<operation>` on Console, with the `factory` scope of `solidtrace login`: the CLI's token is for the factory resource, so it cannot call `/mcp`. The operations are `list`, `update`, `history`, `snippets` and `test_email`, and the body is the JSON arguments of the tool. The answer is `{ error, text }` with the text of the tool. See [Agent sessions](agent-sessions.md#change-the-settings-with-the-cli-or-your-agent).
 

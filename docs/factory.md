@@ -128,7 +128,7 @@ Install Caddy. Put [`caddy/Caddyfile`](../factory/reference/caddy/Caddyfile) in 
 
 ### 5. Make the Dispatcher's token in SolidTrace
 
-An Admin of the Organization opens **Settings → API tokens & MCP**, and makes **The Dispatcher's token**. The token acts as that Admin. Keep it safe: it is the Dispatcher's only access to SolidTrace. When the Admin leaves the Organization, the token stops, and the factory stops until an Admin makes a new one.
+An Admin of the Organization opens **Settings → Get started**, step 3, and makes **The Dispatcher's token**. The token acts as that Admin. Keep it safe: it is the Dispatcher's only access to SolidTrace. When the Admin leaves the Organization, the token stops, and the factory stops until an Admin makes a new one.
 
 ### 6. Start the Dispatcher
 

@@ -12,7 +12,7 @@ You are the lead. You run the steps, decide, run short commands (`step.sh`, the 
 
 ## Load poteto-mode
 
-Run `solidtrace-pstack`: it gives the pstack folder. Read `skills/poteto-mode/SKILL.md` in that folder in full, and follow its principles and triggers during the build. With no pstack, tell the person that the setup command on Console's capture setup page (Settings → Agent sessions → Capture setup) installs it, and stop.
+Run `solidtrace-pstack`: it gives the pstack folder. Read `skills/poteto-mode/SKILL.md` in that folder in full, and follow its principles and triggers during the build. With no pstack, tell the person that the setup command on Console's Settings → Get started page installs it, and stop.
 
 These rules of this skill replace those of poteto-mode:
 

@@ -1,6 +1,6 @@
 ---
 name: admin
-description: Change a SolidTrace setting for an admin, through the CLI. Use it when the person asks you to change something in SolidTrace's Settings, such as the captured repositories, the Artifact Retention, the task lists, the PR state tokens, the name or the slug of the Organization, Require two-factor, the Monitor status Integration, the email (SMTP) settings, or the instance settings. Also use it when the person asks for the JSON of Capture setup (telemetry or managed settings).
+description: Change a SolidTrace setting for an admin, through the CLI. Use it when the person asks you to change something in SolidTrace's Settings, such as the captured repositories, the Artifact Retention, the task lists, the PR state tokens, the name or the slug of the Organization, Require two-factor, the Monitor status Integration, the email (SMTP) settings, or the instance settings. Also use it when the person asks for the JSON of the Claude Code settings for SolidTrace (telemetry or managed settings).
 ---
 
 # Admin: change a SolidTrace setting
@@ -53,4 +53,4 @@ Other commands:
 
 - `solidtrace settings history` lists who confirmed the capture notice, when, and for which repositories.
 - `solidtrace settings test-email [--to ADDRESS]` sends a test email with the saved settings (an instance admin only). Run it after a change of the email settings.
-- `solidtrace admin snippets telemetry` and `solidtrace admin snippets managed-settings [--with-telemetry]` print the JSON of Capture setup. Show it to the person, or write it to the file that they name.
+- `solidtrace admin snippets telemetry` and `solidtrace admin snippets managed-settings [--with-telemetry]` print the JSON of the Claude Code settings for SolidTrace. Show it to the person, or write it to the file that they name.

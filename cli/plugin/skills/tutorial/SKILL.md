@@ -20,7 +20,7 @@ In this tutorial, you check that pstack is installed, design a change, and let `
 
 ### 1. Install pstack, one time
 
-pstack is not installed. The setup command on Console's capture setup page (Settings → Agent sessions → Capture setup) installs it with the SolidTrace plugin. Run that command again in a terminal. Then run `/reload-plugins` in Claude Code, or start a new session. A running session does not load new plugins until then.
+pstack is not installed. The setup command on Console's Settings → Get started page installs it with the SolidTrace plugin. Run that command again in a terminal. Then run `/reload-plugins` in Claude Code, or start a new session. A running session does not load new plugins until then.
 
 The SolidTrace plugin has its own copies of the `/wait-what` and `deslop` skills, so you do not install them.
 
