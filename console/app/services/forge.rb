@@ -27,8 +27,8 @@ module Forge
   READ_TIMEOUT_SECONDS = 10
 
   HINTS = {
-    401 => "the token is not valid: save a token on Settings → Agent sessions",
-    403 => "the token cannot read the repository: save a token on Settings → Agent sessions",
+    401 => "the token is not valid: set it with `solidtrace settings set agent_sessions.<forge>_token` (github or bitbucket), or ask your Claude",
+    403 => "the token cannot read the repository: set a token that can with `solidtrace settings set agent_sessions.<forge>_token` (github or bitbucket), or ask your Claude",
     404 => "the PR is not there, or the token cannot read its repository",
   }.freeze
   RATE_LIMIT_HINT = "the forge limits the rate: Console reads again in 10 minutes"

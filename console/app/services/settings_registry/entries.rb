@@ -128,13 +128,13 @@ class SettingsRegistry
           key: "agent_sessions.pr_states_last_good_read", scope: "agent_sessions", type: :string, role: :organization_admin,
           description: "When Console last read the state of a PR with no error, as an ISO 8601 time. null: no good " \
                        "read yet. It is a fact: it can not change.",
-          reader: ->(ctx) { ctx.agent_project && AgentSessionsSettings.pr_states(ctx.agent_project)[:checked_at] },
+          reader: ->(ctx) { ctx.pr_states&.fetch(:checked_at) },
         ),
         entry(
           key: "agent_sessions.pr_states_errors", scope: "agent_sessions", type: :integer, role: :organization_admin,
           description: "How many PRs of the Review records have an error on their last read. The page of the Review " \
                        "record of each PR shows its error. It is a fact: it can not change.",
-          reader: ->(ctx) { ctx.agent_project && AgentSessionsSettings.pr_states(ctx.agent_project)[:errors] },
+          reader: ->(ctx) { ctx.pr_states&.fetch(:errors) },
         )
       ]
     end
@@ -293,7 +293,6 @@ class SettingsRegistry
         result = AgentSessionsSettings.turn_on(organization: ctx.organization, user: ctx.user, entries: entries, confirmed: confirmed)
         return SettingsRegistry::Outcome.refused(result.errors) unless result.done?
 
-        ctx.organization.association(:agent_project).reset
         SettingsRegistry::Outcome.done("Agent sessions are on now.")
       end
     end

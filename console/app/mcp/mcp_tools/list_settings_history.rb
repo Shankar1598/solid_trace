@@ -5,8 +5,7 @@ module McpTools
     include SettingsTool
 
     description "Lists who confirmed the capture notice of the Organization, when, and for which captured " \
-                "repositories, newest first: the Confirms table of Settings → Agent sessions. Each member can read " \
-                "it. Empty while Agent sessions are off."
+                "repositories, newest first. Each member can read it. Empty while Agent sessions are off."
     read_only!
     takes_organization
     argument :limit, { type: "integer", description: "How many confirms, 1 to 100. #{AgentSessionsSettings::CONFIRMATIONS_SHOWN} when left out." }

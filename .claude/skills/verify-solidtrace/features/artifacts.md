@@ -13,14 +13,14 @@ An agent that runs `open-pr` or `update-pr` uploads the screenshots, videos, HTM
 - `artifact-markdown`: the popup and the page of a Markdown file fetch its bytes and show them as Markdown in `[data-artifact="text"]`, at most 72ch wide. Raw HTML is not drawn.
 - `artifact-html`: the popup and the page of an HTML page show it in a locked frame, titled `Page: <caption>`, where its script runs. On the page, the frame fills the space under a thin bar, and **Details** opens the facts in a side panel. The page shows no warning line. It cannot read the cookie or the storage, and no `fetch`, picture or navigation reaches another host. WebRTC and a modifier click can still reach one (ADR 0028), and the flow does not check them. Every Console page sends `Content-Security-Policy: frame-src 'self'`.
 - `artifact-access`: signed out goes to sign-in and back to the same URL. A member of another Organization gets 404 for the page and the file.
-- `artifact-retention`: Settings → Agent sessions has `[data-section="artifact-retention"]` (Organization admins, 1 to 3650 days). The daily pass deletes the bytes of older files and sets their `deleted_at`. The page then has `[data-notice="artifact-deleted"]`.
+- `artifact-retention`: Artifact Retention (Organization admins, 1 to 3650 days) is the setting `agent_sessions.artifact_retention_days`. An admin sets it through the MCP tool `update_setting` or `solidtrace settings set agent_sessions.artifact_retention_days <days>`, and Settings → Agent sessions shows it in `[data-section="more-settings"]`. The page has no form for it. The daily pass deletes the bytes of older files and sets their `deleted_at`. The page then has `[data-notice="artifact-deleted"]`.
 
 ## How to get to it (user POV)
 
 - A link in a PR body that `open-pr` or `update-pr` wrote: `Screenshot: <caption>`, `Video: <caption>`, `Page: <caption>` or `Text: <caption>`.
 - Sidebar group **Coding agents**, link **Artifacts**, which opens `/<org>/artifacts`.
 - The Artifacts list on an Agent session's page and on a Review record's page.
-- Settings → Agent sessions, Artifact Retention (Organization admins).
+- `update_setting` or `solidtrace settings set agent_sessions.artifact_retention_days <days>` (Organization admins), and Settings → Agent sessions → More settings, which shows the value.
 - The CLI: `solidtrace artifact add`, signed in with `solidtrace login`.
 
 ## Driving it with verify
@@ -40,7 +40,7 @@ Preconditions:
 - **The page, the video and the lists.** `"$V" flow --video -- e2e/flows/artifacts.spec.ts`. Pass: the signed-out member lands on the PNG's page after sign-in, and the image has `naturalWidth` > 0. The video reaches `currentTime` ≥ 5 with a 206. At 0.5x it moves 0.4 to 0.6 s of media in each second of wall time, and 0.5x stays after a reload. The headers are in `flow/headers.txt`. The Agent session page shows the files in upload order; the Artifacts page shows the session's block with its files in upload order, with the video and deleted marks. Artifacts is the one lit entry in the sidebar. A member of another Organization gets 404 for both pages and both files.
 - **By Agent session, and Markdown.** `"$V" flow -- e2e/flows/artifacts-by-session.spec.ts`. Pass: two sessions, the one with the newest upload first; the Markdown popup shows the heading, the bold text and the table, and no raw HTML element; Next stops at "2 of 2" in the session; at 390 px the page has no sideways scroll, the time is under the title, and two tiles are in one row.
 - **One page, signed in.** `"$V" snap --path /solid-trace-org/artifacts/<id> --name artifact-page --as member --wait-text <caption>`. Pass: status 200 and no page errors.
-- **Artifact Retention.** `"$V" flow -- e2e/flows/artifact-retention.spec.ts`. Pass: the admin sets 1 day on Settings → Agent sessions (0 is refused), the flow moves a file's `created_at` 2 days back, then `POST http://127.0.0.1:4512/retention` runs the daily pass now. The page then shows `[data-notice="artifact-deleted"]` with the date, the file URL gives 410, and the bytes are gone from `<run>/stack/artifacts/evidence/`.
+- **Artifact Retention.** `"$V" flow -- e2e/flows/artifact-retention.spec.ts`. Pass: the admin sets 1 day with `update_setting` (0 is refused), and Settings → Agent sessions → More settings shows it, the flow moves a file's `created_at` 2 days back, then `POST http://127.0.0.1:4512/retention` runs the daily pass now. The page then shows `[data-notice="artifact-deleted"]` with the date, the file URL gives 410, and the bytes are gone from `<run>/stack/artifacts/evidence/`.
 - **Proof.** The traces, the videos and the screenshots in `<run>/evidence/flow-<time>/`, and the rows and files above.
 
 ## Gotchas

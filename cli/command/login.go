@@ -180,7 +180,7 @@ func ingestURL(flagValue string, server signin.Server, instance string, previous
 		return previous.IngestURL, nil
 	}
 	return "", fmt.Errorf("%s does not give its Ingest URL, because it runs an older release. "+
-		"Give the Ingest URL with --ingest-url: the login command on Console's capture setup page has it", instance)
+		"Give the Ingest URL with --ingest-url: the login command on Console's Settings → Get started has it", instance)
 }
 
 func cleanIngestURL(raw string) (string, error) {

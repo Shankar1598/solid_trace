@@ -62,17 +62,22 @@ class AgentSessionsSettings
 
   def self.pr_states(project)
     states = project.pull_request_states
-    { checked_at: states.maximum(:checked_at)&.utc&.iso8601, errors: states.where.not(error: nil).count }
+    { checked_at: states.maximum(:checked_at)&.utc&.iso8601, errors: pr_state_errors(project) }
   end
 
   def self.pr_states_problem(project)
-    errors = pr_states(project)[:errors]
+    errors = pr_state_errors(project)
     return if errors.zero?
 
     return "1 PR had an error on its last read. Its Review record page shows it." if errors == 1
 
     "#{errors} PRs had an error on their last read. The Review record page of each shows it."
   end
+
+  def self.pr_state_errors(project)
+    project.pull_request_states.where.not(error: nil).count
+  end
+  private_class_method :pr_state_errors
 
   def self.confirmations(project, limit: CONFIRMATIONS_SHOWN)
     project.capture_confirmations.newest_first.includes(:user).limit(limit).map do |confirmation|

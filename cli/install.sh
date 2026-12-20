@@ -97,4 +97,4 @@ case ":$PATH:" in
   *) [ "$install_dir" = "$HOME/.local/bin" ] \
     || echo "Add $install_dir to your PATH, so that the Claude Code plugin finds solidtrace." ;;
 esac
-echo "Next: solidtrace login (Console's capture setup page gives the full command)."
+echo "Next: solidtrace login (Console's Settings → Get started gives the full command)."

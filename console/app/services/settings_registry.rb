@@ -28,7 +28,13 @@ class SettingsRegistry
     end
   end
 
-  Context = Data.define(:user, :organization) do
+  # One Context lives for one request or one tool call, so its memo holds
+  # a fact that two readers share, and reads it once.
+  Context = Data.define(:user, :organization, :memo) do
+    def initialize(user:, organization:, memo: {})
+      super
+    end
+
     def organization_admin?
       organization.admin?(user)
     end
@@ -39,6 +45,11 @@ class SettingsRegistry
 
     def agent_project
       organization.agent_project
+    end
+
+    def pr_states
+      project = agent_project
+      project && (memo[:pr_states] ||= AgentSessionsSettings.pr_states(project))
     end
   end
 
