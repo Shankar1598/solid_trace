@@ -30,6 +30,12 @@ class McpSettingsToolsTest < ActiveSupport::TestCase
     assert_equal %w[key value], tools.fetch("update_setting")[:inputSchema][:required].sort
   end
 
+  test "list_settings_history does not name the Confirms table that Agent sessions no longer has" do
+    description = listed_tools(user: @admin).find { it[:name] == "list_settings_history" }[:description]
+
+    assert_not_includes description, "Confirms table"
+  end
+
   test "list_settings answers each setting with its type, role, description and value, and links to the page" do
     answer = call_tool(:list_settings, user: @admin, scope: "organization")
 

@@ -171,6 +171,17 @@ class ForgeTest < ActiveSupport::TestCase
     end
   end
 
+  test "the hint of a 401 or a 403 sends to the CLI or the MCP tools, not to a token form that is gone" do
+    [ 401, 403 ].each do |status|
+      stub_json(GITHUB_PR, {}, status: status)
+
+      failed = assert_raises(Forge::ReadFailed) { Forge::Github.new(token: "gh-token").read(github_link) }
+
+      assert_includes failed.message, "solidtrace settings", status
+      assert_not_includes failed.message, "save a token on Settings → Agent sessions", status
+    end
+  end
+
   test "a rate limit, a server failure or no answer stops the forge for this run" do
     [ 500, 503 ].each do |status|
       stub_json(GITHUB_PR, {}, status: status)

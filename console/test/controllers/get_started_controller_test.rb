@@ -104,6 +104,16 @@ class GetStartedControllerTest < ActionDispatch::IntegrationTest
     assert_nil partial("machine_done")
   end
 
+  test "the deferred props are the check of step 1 and the token of step 2, in two groups" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    turn_on
+    sign_in_as(@member)
+
+    page
+
+    assert_equal({ "machine" => [ "machine_done" ], "forge_token" => [ "forge_token" ] }, response.parsed_body["deferredProps"])
+  end
+
   test "step 2 is not there when the factory is off" do
     sign_in_as(@member)
 

@@ -152,3 +152,16 @@ func TestTheInstallScriptRefusesABinaryThatTheChecksumFileDoesNotList(t *testing
 		t.Fatal("installed a binary with no checksum")
 	}
 }
+
+func TestTheInstallScriptSendsToGetStartedNotToTheCaptureSetupPage(t *testing.T) {
+	_, out, err := installFrom(t, release(t))
+	if err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Settings → Get started") {
+		t.Errorf("the output does not name Settings → Get started: %s", out)
+	}
+	if strings.Contains(out, "capture setup page") {
+		t.Errorf("the output names the capture setup page: %s", out)
+	}
+}
