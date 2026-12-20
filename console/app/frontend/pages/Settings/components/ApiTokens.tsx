@@ -51,7 +51,6 @@ const EMPTY_FORM: TokenForm = {
 const EACH = 'each'
 const NONE = 'none'
 
-// `reload` is the page prop that holds the token list, so a new token shows.
 export function ApiTokens({
   api_tokens: tokens, mcp_url: mcpUrl, scopes: offered, organizations, projects, dispatcher, reload,
 }: ApiTokensProps & { reload: string }) {

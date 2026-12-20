@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# The API tokens & MCP content: this person's API tokens, the scopes and
-# limits that a new token can have, and how an MCP client signs in.
 module ApiTokensPage
   BROWSER_SIGN_IN_NOTE = "Sign-in through the browser needs an HTTPS Console URL, so MCP clients use API tokens here. " \
                          "To turn it on, the operator sets CONSOLE_URL to an https:// address in deploy/.env and " \

@@ -4,8 +4,6 @@ import { cn } from '@/lib/utils'
 
 export type StepState = 'done' | 'not_done' | 'unknown' | 'checking'
 
-// A check from the server: undefined while it loads, null when Console could
-// not ask.
 export function stepState(done: boolean | null | undefined): StepState {
   if (done === undefined) return 'checking'
   if (done === null) return 'unknown'
@@ -28,8 +26,6 @@ function StepMark({ state }: { state: StepState }) {
   )
 }
 
-// One step: a region named by its title, with its mark on a rail that joins
-// it to the next step.
 export function Step({ id, number, title, description, state, children }: {
   id?: string
   number: number

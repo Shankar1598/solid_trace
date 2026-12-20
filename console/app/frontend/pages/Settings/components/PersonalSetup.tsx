@@ -18,8 +18,6 @@ const LINK = 'underline underline-offset-4'
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' })
 
-// `state` is undefined while Console asks the Dispatcher. The form shows at
-// once, because its path does not need the answer.
 export function ForgeTokenCard({ path, state }: { path: string; state: ForgeTokenState | undefined }) {
   const { data, setData, put, processing, reset } = useForm({ token: '' })
   const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props

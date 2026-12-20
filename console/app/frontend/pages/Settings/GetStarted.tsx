@@ -25,12 +25,16 @@ interface GetStartedProps {
       status_command: string
     }
   }
-  // Deferred: undefined until EventStore answers, null when it does not.
   machine_done?: boolean | null
   dev_environments: { sign_in: { on_since: string | null; path: string }; forge_token_path: string } | null
-  // Deferred: undefined until the Dispatcher answers.
   forge_token?: ForgeTokenState | null
   mcp: ApiTokensProps & { done: boolean; browser_sign_in_note: string | null }
+}
+
+function forgeTokenDone(token: GetStartedProps['forge_token']): boolean | null | undefined {
+  if (token === undefined) return undefined
+  if (token?.error) return null
+  return !!token?.set_at
 }
 
 const Code = ({ children }: { children: ReactNode }) => <code className="font-mono text-xs">{children}</code>
@@ -58,7 +62,7 @@ export default function SettingsGetStarted({ recording, machine, machine_done, d
             number={2}
             title="Set up your dev environments"
             description="Set your Personal Bitbucket token, so that you can start a dev environment."
-            state={stepState(forge_token === undefined ? undefined : forge_token?.error ? null : !!forge_token?.set_at)}
+            state={stepState(forgeTokenDone(forge_token))}
           >
             <ForgeTokenCard path={dev_environments.forge_token_path} state={forge_token ?? undefined} />
             <DevEnvironmentSignInCard {...dev_environments.sign_in} />
@@ -79,7 +83,6 @@ export default function SettingsGetStarted({ recording, machine, machine_done, d
   )
 }
 
-// One line: where Console records Agent sessions, or who must turn them on.
 function Recording({ on, repositories, can_turn_on, agent_sessions_path }: GetStartedProps['recording']) {
   const action = (label: string) => (
     <Link href={agent_sessions_path} className={buttonVariants({ variant: 'outline', size: 'sm', className: 'ml-auto' })}>{label}</Link>

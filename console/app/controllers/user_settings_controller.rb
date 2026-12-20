@@ -48,7 +48,6 @@ class UserSettingsController < ApplicationController
     }
   end
 
-  # Until the token cards leave Account, it shows their state as Get started does.
   def get_started
     @current_org && GetStarted.new(user: current_user, organization: @current_org, console_url: console_url,
                                    ingest_url: PublicUrls.cli_ingest_url(request.base_url))

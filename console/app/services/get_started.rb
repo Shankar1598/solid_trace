@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
-# The steps of Settings → Get started for one person in one Organization.
-# Each step gives its content, and the real state that marks it done.
 class GetStarted
-  # An own upload in this window marks this machine as set up.
   UPLOAD_WINDOW = 30.days
   EVENT_STORE_TIMEOUT = 5
 
@@ -16,7 +13,7 @@ class GetStarted
 
   def recording
     {
-      on: project.present?,
+      on: capture_on?,
       repositories: project&.captured_repositories || [],
       can_turn_on: organization.admin?(user),
       agent_sessions_path: routes.agent_session_settings_path(org_slug: organization.slug),
@@ -38,10 +35,6 @@ class GetStarted
     project.present?
   end
 
-  # EventStore takes an upload only with a live sign-in token, and it keeps
-  # the token's person on the Agent session. So an own Agent session that is
-  # not a Run's shows that a signed-in client of this person uploaded.
-  # Nil when EventStore does not answer.
   def machine_done
     return false unless project
 
@@ -66,8 +59,6 @@ class GetStarted
     }
   end
 
-  # The Personal Bitbucket token's state, with no secret. Step 2 is done
-  # when it has set_at.
   def forge_token
     return nil unless factory_on?
 
@@ -84,10 +75,6 @@ class GetStarted
 
   attr_reader :user, :organization
 
-  # A Signed-in client in this Organization, or an own API token, with the
-  # mcp scope. A token with no scopes acts as you through MCP, so it counts.
-  # A dev environment's sign-in token has the scope too, but it is not this
-  # person's Claude.
   def mcp_done?
     signed_in = user.oauth_grants.signed_in_clients.any? do |grant|
       grant.organization_id == organization.id && grant.scopes.include?(Oauth::Scopes::MCP)
