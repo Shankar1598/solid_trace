@@ -3,7 +3,7 @@
 class ApiTokensController < ApplicationController
   include ApiTokenFields
 
-  SIGN_IN_OFF = "API token revoked. Sign in my Dev environments is now off: turn it on again in Settings → Account."
+  SIGN_IN_OFF = "API token revoked. Sign in my Dev environments is now off: turn it on again in Settings → Get started."
 
   def create
     fields = params.require(:api_token)

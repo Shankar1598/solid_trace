@@ -16,7 +16,7 @@ func updateCommand(ctx context.Context, args []string, env Env) int {
 	}
 	creds, err := env.Source().Credentials()
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace update: %v. Run the 'solidtrace login' command from Console: Settings → Agent sessions → Capture setup.\n", err)
+		fmt.Fprintf(env.Stderr, "solidtrace update: %v. Run the 'solidtrace login' command from Console: Settings → Get started.\n", err)
 		return 1
 	}
 	// No Warnings: the command says the two versions itself. Any answer

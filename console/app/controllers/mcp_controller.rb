@@ -46,7 +46,7 @@ class McpController < ActionController::API
       @bearer.record_use
     else
       response.set_header("WWW-Authenticate", challenge(token_sent: secret.present?))
-      render json: { error: "Send an API token as Authorization: Bearer st_…. Make one in Settings → API tokens & MCP." },
+      render json: { error: "Send an API token as Authorization: Bearer st_…. Make one in Settings → Get started." },
         status: :unauthorized
     end
   end

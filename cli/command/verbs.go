@@ -803,11 +803,11 @@ solidtrace settings test-email [--to ADDRESS]
 		},
 		{
 			name:     "admin",
-			synopsis: "admin snippets  Print the JSON of Capture setup for Claude Code",
+			synopsis: "admin snippets  Print the JSON of Claude Code's SolidTrace settings",
 			run:      admin,
 			help: `solidtrace admin snippets telemetry
 solidtrace admin snippets managed-settings [--with-telemetry]
-    Print the JSON that Console's Capture setup shows. telemetry is for
+    Print the JSON of the Claude Code settings for SolidTrace. telemetry is for
     ~/.claude/settings.json on each machine: Claude Code then sends its
     OpenTelemetry events to the Agent Project (Agent sessions must be
     on). managed-settings is for Claude Code's managed settings: it

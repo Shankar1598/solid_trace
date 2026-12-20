@@ -124,8 +124,8 @@ module McpTools
       url(routes.agent_session_settings_path(org_slug: organization.slug))
     end
 
-    def capture_setup(organization)
-      url(routes.capture_setup_path(org_slug: organization.slug))
+    def get_started(organization)
+      url(routes.get_started_path(org_slug: organization.slug))
     end
 
     def organization_settings(organization)

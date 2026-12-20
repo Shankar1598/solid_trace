@@ -157,7 +157,7 @@ class ApiToken < ApplicationRecord
   def sign_in_of_switch
     return if !sign_in? || made_by_sign_in_switch
 
-    errors.add(:scopes, "Only the switch Sign in my Dev environments (Settings → Account) makes a token with " \
+    errors.add(:scopes, "Only the switch Sign in my Dev environments (Settings → Get started) makes a token with " \
                         "#{Oauth::Scopes::SIGN_IN.join(', ')}.")
   end
 

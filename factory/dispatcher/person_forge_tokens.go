@@ -10,7 +10,7 @@ import (
 )
 
 const starterHasNoForgeToken = "the person who started the dev environment has no Personal Bitbucket token: " +
-	"set your Personal Bitbucket token in Settings first (Console, Settings → Account)"
+	"set your Personal Bitbucket token in Settings first (Console, Settings → Get started)"
 
 var errStarterHasNoForgeToken = errors.New(starterHasNoForgeToken)
 

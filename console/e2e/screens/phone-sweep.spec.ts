@@ -57,7 +57,7 @@ const fixed: [string, string][] = [
   ['settings-integrations', `/${ORG}/settings/integrations`],
   ['settings-integration-new', `/${ORG}/settings/integrations/new`],
   ['settings-user', `/${ORG}/settings/user`],
-  ['settings-api-tokens', `/${ORG}/settings/api_tokens`],
+  ['settings-get-started', `/${ORG}/settings`],
   ['settings-email', `/${ORG}/settings/email`],
   ['settings-instance', `/${ORG}/settings/instance`],
   ['organization-new', `/organizations/new`],

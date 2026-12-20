@@ -13,7 +13,7 @@ export function dispatcherStatusLine(status: DispatcherStatus): { ok: boolean; t
     ok: false,
     text: tokenError
       ? `${answers}, but SolidTrace refuses its token: ${tokenError}`
-      : `${answers}, but SolidTrace refuses its token. An Admin makes a new Dispatcher's token in Settings → API tokens & MCP.`,
+      : `${answers}, but SolidTrace refuses its token. An Admin makes a new Dispatcher's token in Settings → Get started.`,
   }
 }
 

@@ -43,6 +43,7 @@ export type ApiTokensProps = {
   organizations: NamedRecord[]
   projects: (NamedRecord & { organization_id: number })[]
   dispatcher: DispatcherChoice
+  browser_sign_in_note: string | null
 }
 
 const EMPTY_FORM: TokenForm = {

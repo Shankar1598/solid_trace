@@ -8,7 +8,6 @@ class UserSettingsController < ApplicationController
   before_action :set_current_org, if: -> { params[:org_slug] }
 
   def show
-    steps = get_started
     render inertia: "Settings/User", props: {
       user: UserSerializer.new(current_user).as_json,
       authenticator_app: (current_user.authenticator_app? ? { set_up_at: current_user.authenticator_confirmed_at.iso8601 } : nil),
@@ -20,8 +19,6 @@ class UserSettingsController < ApplicationController
       },
       signed_in_clients: current_user.oauth_grants.signed_in_clients.map { |grant| signed_in_client(grant) },
       return_organization: return_organization&.then { |organization| { name: organization.name, slug: organization.slug } },
-      forge_token: steps&.forge_token,
-      dev_environment_sign_in: steps&.dev_environments&.dig(:sign_in),
     }
   end
 
@@ -46,11 +43,6 @@ class UserSettingsController < ApplicationController
       approved_at: grant.approved_at.iso8601,
       last_used_at: grant.last_used_at&.iso8601,
     }
-  end
-
-  def get_started
-    @current_org && GetStarted.new(user: current_user, organization: @current_org, console_url: console_url,
-                                   ingest_url: PublicUrls.cli_ingest_url(request.base_url))
   end
 
   def user_params

@@ -28,7 +28,7 @@ interface GetStartedProps {
   machine_done?: boolean | null
   dev_environments: { sign_in: { on_since: string | null; path: string }; forge_token_path: string } | null
   forge_token?: ForgeTokenState | null
-  mcp: ApiTokensProps & { done: boolean; browser_sign_in_note: string | null }
+  mcp: ApiTokensProps & { done: boolean }
 }
 
 function forgeTokenDone(token: GetStartedProps['forge_token']): boolean | null | undefined {

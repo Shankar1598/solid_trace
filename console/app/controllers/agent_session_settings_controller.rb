@@ -4,8 +4,8 @@ class AgentSessionSettingsController < ApplicationController
   layout "dashboard"
 
   before_action :set_current_org
-  before_action :require_admin, only: [ :create, :update, :task_lists, :artifact_retention, :forge_token, :remove_forge_token ]
-  before_action :require_agent_project, only: [ :update, :task_lists, :artifact_retention, :forge_token, :remove_forge_token ]
+  before_action :require_admin, only: [ :create, :update ]
+  before_action :require_agent_project, only: [ :update ]
 
   def show
     render inertia: "Settings/AgentSessions", props: page_props
@@ -19,25 +19,6 @@ class AgentSessionSettingsController < ApplicationController
   def update
     answer AgentSessionsSettings.save(project: @current_org.agent_project, user: current_user, entries: entries,
       confirmed: params[:confirmed]), "Captured repositories saved"
-  end
-
-  def task_lists
-    answer AgentSessionsSettings.save_task_lists(project: @current_org.agent_project,
-      entries: entries(:task_list_repositories)), "Task lists saved"
-  end
-
-  def artifact_retention
-    answer AgentSessionsSettings.save_artifact_retention(project: @current_org.agent_project, days: params[:artifact_retention_days]),
-      "Artifact Retention saved"
-  end
-
-  def forge_token
-    answer AgentSessionsSettings.save_forge_token(project: @current_org.agent_project, forge: params[:forge],
-      token: params[:token], email: params[:email]), "Token saved"
-  end
-
-  def remove_forge_token
-    answer AgentSessionsSettings.remove_forge_token(project: @current_org.agent_project, forge: params[:forge]), "Token removed"
   end
 
   private
@@ -54,8 +35,8 @@ class AgentSessionSettingsController < ApplicationController
 
   # The entries as the form sends them: an array, where [""] is an empty
   # list, as a form can't send an empty array.
-  def entries(name = :captured_repositories)
-    Array(params[name]).map(&:to_s).reject(&:blank?)
+  def entries
+    Array(params[:captured_repositories]).map(&:to_s).reject(&:blank?)
   end
 
   def require_admin
@@ -67,7 +48,7 @@ class AgentSessionSettingsController < ApplicationController
   end
 
   def admin?
-    @current_org.organization_users.find_by(user: current_user)&.admin? || false
+    @current_org.admin?(current_user)
   end
 
   def page_path
@@ -81,11 +62,9 @@ class AgentSessionSettingsController < ApplicationController
         on: project.present?,
         project: project && ProjectSerializer.new(project).as_json,
         captured_repositories: project&.captured_repositories || [],
-        task_list_repositories: project&.task_list_repositories || [],
-        artifact_retention_days: project&.artifact_retention_days,
-        confirmations: project ? AgentSessionsSettings.confirmations(project) : [],
-        pr_states: project && AgentSessionsSettings.pr_states(project),
+        pr_states_problem: project && AgentSessionsSettings.pr_states_problem(project),
       },
+      more_settings: MoreSettings.for(:agent_sessions, user: current_user, organization: @current_org),
       notice_text: AgentSessionsSettings::NOTICE,
       can_manage: admin?,
     }

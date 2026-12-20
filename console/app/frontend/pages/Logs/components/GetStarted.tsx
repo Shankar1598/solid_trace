@@ -14,8 +14,7 @@ type Sending =
   | { status: 'late' }
   | { status: 'error'; message: string }
 
-export function TelemetryGetStarted({ captureSetupPath, hasKey, orgSlug, projectSlug }: {
-  captureSetupPath: string
+export function TelemetryGetStarted({ hasKey, orgSlug, projectSlug }: {
   hasKey: boolean
   orgSlug: string
   projectSlug: string
@@ -38,7 +37,8 @@ export function TelemetryGetStarted({ captureSetupPath, hasKey, orgSlug, project
           </li>
         )}
         <li>
-          Copy the settings from <Link href={captureSetupPath} className="underline">Capture setup, step 5</Link>.
+          Print the settings with <code className="font-mono text-xs">solidtrace admin snippets telemetry</code>, or ask your Claude
+          to do it for you.
           {hasKey && ' They have the Ingest URL and the key filled in.'}
         </li>
         <li>

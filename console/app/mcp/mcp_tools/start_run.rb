@@ -22,7 +22,7 @@ module McpTools
       disk stays until its delete time. The tool refuses a Project that has no
       Factory settings, a task with no prompt or with machine_kind or fresh, a dev environment with a prompt, a
       machine_kind that is not an environment machine kind, a full machine kind, a dev environment of a person who has
-      no Personal Bitbucket token (the refusal gives the link of the person's Account page in Console, where only the
+      no Personal Bitbucket token (the refusal gives the link of Settings → Get started in Console, where only the
       person sets it), a prompt over 64 KiB, a
       branch that is not a branch name, a model with a space or with - at its start, an effort that Claude Code does
       not have, and a dev environment with a model or an effort. model and effort select the model and the effort of

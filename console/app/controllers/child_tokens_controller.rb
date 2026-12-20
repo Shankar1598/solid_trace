@@ -4,7 +4,7 @@ class ChildTokensController < ActionController::API
   include ApiTokenFields
 
   UNAUTHORIZED = "Send the Dispatcher's token as Authorization: Bearer st_…. An Admin makes it in " \
-                 "Settings → API tokens & MCP. This token is unknown, revoked or expired, or its Admin left " \
+                 "Settings → Get started. This token is unknown, revoked or expired, or its Admin left " \
                  "the Organization."
   TWO_FACTOR = "The Organization requires Two-factor, and the Admin of the Dispatcher's token has none. The " \
                "Admin sets up Two-factor in Settings → User."

@@ -402,8 +402,8 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		}
 		if !hasForgeToken {
 			writeProblem(w, http.StatusConflict, "a dev environment needs your "+forgeToken.name+", and you have "+
-				"none: set it in Settings first (Console, Settings → Account: "+d.config.SolidTraceURL+"/"+
-				p.organization.slug+"/settings/user)")
+				"none: set it in Settings first (Console, Settings → Get started: "+d.config.SolidTraceURL+"/"+
+				p.organization.slug+"/settings)")
 			return
 		}
 	}

@@ -62,11 +62,17 @@ class AgentSessionsSettings
 
   def self.pr_states(project)
     states = project.pull_request_states
-    {
-      bitbucket_token: project.forge_token_status(:bitbucket_token), bitbucket_email: project.bitbucket_email,
-      github_token: project.forge_token_status(:github_token),
-      checked_at: states.maximum(:checked_at)&.utc&.iso8601, errors: states.where.not(error: nil).count,
-    }
+    { checked_at: states.maximum(:checked_at)&.utc&.iso8601, errors: states.where.not(error: nil).count }
+  end
+
+  # The line that the page shows when a PR state had an error on its last read.
+  def self.pr_states_problem(project)
+    errors = pr_states(project)[:errors]
+    return if errors.zero?
+
+    return "1 PR had an error on its last read. Its Review record page shows it." if errors == 1
+
+    "#{errors} PRs had an error on their last read. The Review record page of each shows it."
   end
 
   def self.confirmations(project, limit: CONFIRMATIONS_SHOWN)
@@ -115,6 +121,7 @@ class AgentSessionsSettings
       project.save!
       project.capture_confirmations.create!(user: @user, entries: project.captured_repositories)
     end
+    organization.reset_agent_project
     Result.new(project: project, errors: {})
   rescue ActiveRecord::RecordNotUnique
     Result.new(project: organization.reload.agent_project, errors: { base: [ "Agent sessions are already on." ] })

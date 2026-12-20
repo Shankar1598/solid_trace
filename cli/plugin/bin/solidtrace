@@ -17,5 +17,5 @@ for dir in $PATH; do
     exec "$dir/solidtrace" "$@"
   fi
 done
-echo "solidtrace: the solidtrace CLI is not installed. Run the setup command from Console: Settings → Agent sessions → Capture setup." >&2
+echo "solidtrace: the solidtrace CLI is not installed. Run the setup command from Console: Settings → Get started." >&2
 exit 1

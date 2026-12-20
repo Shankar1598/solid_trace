@@ -48,8 +48,8 @@ export function SignedInClientsCard({ clients }: { clients: SignedInClientRow[] 
           <p className="text-sm text-muted-foreground">
             Clients that you sign in through the browser show here. API tokens are on{' '}
             {currentOrg
-              ? <Link href={`/${currentOrg.slug}/settings/api_tokens`} className="underline underline-offset-2">Settings → API tokens &amp; MCP</Link>
-              : 'Settings → API tokens & MCP'}.
+              ? <Link href={`/${currentOrg.slug}/settings#mcp`} className="underline underline-offset-2">Settings → Get started</Link>
+              : 'Settings → Get started'}.
           </p>
         ) : (
           <ul className="divide-y" aria-label="Your Signed-in clients">

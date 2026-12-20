@@ -168,7 +168,7 @@ func (h home) write(w io.Writer) {
 		axi.Table(w, "signed_in", []string{"organization", "console", "default", "state"}, rows)
 	}
 	if h.signedIn == nil {
-		help = append(help, "Run the `solidtrace login` command that Console gives in Settings → Agent sessions → Capture setup")
+		help = append(help, "Run the `solidtrace login` command that Console gives in Settings → Get started")
 	}
 
 	r := h.repository

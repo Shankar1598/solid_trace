@@ -37,7 +37,7 @@ func (d *Dispatcher) getPersonToken(k personTokenKind) personHandler {
 }
 
 func notConsoleToken(k personTokenKind) string {
-	return "only Console sets and clears your " + k.name + " (Console, Settings → Account): " +
+	return "only Console sets and clears your " + k.name + " (Console, Settings → Get started): " +
 		"a token must not set another token"
 }
 

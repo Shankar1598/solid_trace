@@ -6,7 +6,7 @@ module Oauth
     MCP_PATH = "/mcp"
     RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource#{MCP_PATH}".freeze
     OFF_DESCRIPTION = "Sign-in through the browser needs an HTTPS Console URL. Ask the operator to set one, " \
-                      "or use an API token from Settings → API tokens & MCP."
+                      "or use an API token from Settings → Get started."
 
     attr_reader :url
 

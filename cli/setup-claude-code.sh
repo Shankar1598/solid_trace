@@ -14,7 +14,7 @@
 #   SOLIDTRACE_VERSION      the release, such as v0.24.3 (default: the newest)
 #   SOLIDTRACE_INSTALL_DIR  the folder of solidtrace (default: ~/.local/bin)
 #   SOLIDTRACE_CONSOLE_URL  sign in to this Console when this machine has no
-#                           sign-in (Console's Capture setup page gives it)
+#                           sign-in (Console's Settings → Get started gives it)
 #   SOLIDTRACE_INGEST_URL   the Ingest URL for the sign-in, only for an older
 #                           Console that does not give it to the CLI
 #   SOLIDTRACE_AUTO_UPDATE=1  turn on auto-update: after each upload, the
@@ -132,7 +132,7 @@ main() {
     fi
     "$ST" login "$@" || fail "the sign-in failed"
   else
-    summary "Sign in with the command on Console's Settings → Agent sessions → Capture setup page: $ST login <Console URL>"
+    summary "Sign in with the command on Console's Settings → Get started page: $ST login <Console URL>"
   fi
 
   printf '\n'

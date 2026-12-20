@@ -172,18 +172,13 @@ Rails.application.routes.draw do
       resource :organization, only: [ :show, :update ], controller: "organization_settings"
       resources :organization_users, only: [ :index, :create, :update, :destroy ]
       resources :integrations, only: [ :index, :new, :create, :edit, :update, :destroy ]
-      resource :agent_session_settings, only: [ :show, :create, :update ], path: "agent_sessions", controller: "agent_session_settings" do
-        patch :artifact_retention
-        patch :task_lists
-        patch :forge_token
-        delete :forge_token, action: :remove_forge_token
-      end
-      resource :capture_setup, only: [ :show ], path: "agent_sessions/setup", controller: "capture_setups"
+      resource :agent_session_settings, only: [ :show, :create, :update ], path: "agent_sessions", controller: "agent_session_settings"
+      get "agent_sessions/setup", to: redirect("/%{org_slug}/settings"), constraints: { org_slug: Organization::SLUG }
       resource :user, only: [ :show, :update ], controller: "user_settings"
       resource :user_forge_token, only: [ :update, :destroy ], path: "user/forge_token", controller: "user_tokens",
         defaults: { kind: "forge_token" }
       resource :dev_environment_sign_in, only: [ :update, :destroy ], path: "user/dev_environment_sign_in"
-      resource :api_token_settings, only: [ :show ], path: "api_tokens", controller: "api_token_settings"
+      get "api_tokens", to: redirect("/%{org_slug}/settings#mcp"), constraints: { org_slug: Organization::SLUG }
       resource :email_settings, only: [ :show, :update ], path: "email", controller: "email_settings" do
         post :send_test, path: "test"
       end

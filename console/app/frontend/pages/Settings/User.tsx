@@ -10,7 +10,6 @@ import { PasskeysCard, type PasskeyRow } from '@/components/PasskeysCard'
 import { SignedInClientsCard, type SignedInClientRow } from '@/components/SignedInClientsCard'
 import { passkeysSupported, type PasskeyOfferHere } from '@/lib/passkeys'
 import { User } from '@/types'
-import { DevEnvironmentSignInCard, ForgeTokenCard, type ForgeTokenState } from './components/PersonalSetup'
 import { toast } from 'sonner'
 
 interface SettingsUserProps {
@@ -21,11 +20,9 @@ interface SettingsUserProps {
   passkeys: PasskeyRow[]
   signed_in_clients: SignedInClientRow[]
   return_organization: { name: string; slug: string } | null
-  forge_token: ForgeTokenState | null
-  dev_environment_sign_in: { on_since: string | null; path: string } | null
 }
 
-export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization, forge_token, dev_environment_sign_in }: SettingsUserProps) {
+export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization }: SettingsUserProps) {
   const { url } = usePage()
   const proof: SecondStepProof = {
     authenticatorApp: !!authenticator_app,
@@ -100,8 +97,6 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
           returnOrganization={return_organization?.slug}
         />
         <SignedInClientsCard clients={signed_in_clients} />
-        {forge_token && <ForgeTokenCard path={forge_token.path} state={forge_token} />}
-        {dev_environment_sign_in && <DevEnvironmentSignInCard {...dev_environment_sign_in} />}
       </div>
     </SettingsLayout>
   )

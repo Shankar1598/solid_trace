@@ -69,7 +69,7 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 			text = err.Error()
 		}
 		steps := []step{
-			{name: "Sign-in", text: text, fix: "Run the 'solidtrace login' command from Console: Settings → Agent sessions → Capture setup."},
+			{name: "Sign-in", text: text, fix: "Run the 'solidtrace login' command from Console: Settings → Get started."},
 			plugin,
 		}
 		fmt.Fprintln(out, "Capture is off: no Agent session uploads from this machine. Do each step marked ✗.")
@@ -167,9 +167,9 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 
 func refusedSignIn(creds credentials.Credentials, err error) step {
 	s := step{name: "Sign-in", text: err.Error(),
-		fix: "Run the 'solidtrace login' command from Console: Settings → Agent sessions → Capture setup."}
+		fix: "Run the 'solidtrace login' command from Console: Settings → Get started."}
 	if creds.Fixed {
-		s.fix = "Turn on Sign in my Dev environments in Console (Settings → Account) and start a new dev " +
+		s.fix = "Turn on Sign in my Dev environments in Console (Settings → Get started) and start a new dev " +
 			"environment, or run 'solidtrace login' in this one."
 	}
 	return s
@@ -187,7 +187,7 @@ func pluginStep(claudeDir string) step {
 	data, err := os.ReadFile(filepath.Join(claudeDir, "plugins", "installed_plugins.json"))
 	if err != nil || json.Unmarshal(data, &installed) != nil || len(installed.Plugins[pluginName]) == 0 {
 		s.text = fmt.Sprintf("%s is not installed in %s", pluginName, claudeDir)
-		s.fix = "Run the plugin commands from Console: Settings → Agent sessions → Capture setup. Then 'claude plugin list' must show it as enabled. Or ask an Admin to push the plugin with managed settings."
+		s.fix = "Run the plugin commands from Console: Settings → Get started. Then 'claude plugin list' must show it as enabled. Or ask an Admin to push the plugin with managed settings."
 		return s
 	}
 	var settings struct {

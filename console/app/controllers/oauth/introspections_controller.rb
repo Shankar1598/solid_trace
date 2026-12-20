@@ -2,7 +2,7 @@
 
 module Oauth
   class IntrospectionsController < ApiController
-    CALLER = "Send your own API token as Authorization: Bearer st_…. Make one in Settings → API tokens & MCP. " \
+    CALLER = "Send your own API token as Authorization: Bearer st_…. Make one in Settings → Get started. " \
              "An OAuth access token works only at the MCP server."
     TOO_MANY = "Too many introspection requests. Try again in a minute."
 
