@@ -3,14 +3,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { MCP_DOCS, signInSnippets } from '@/lib/apiTokens'
 import { SnippetTabs } from './SnippetTabs'
 
-type McpSignInProps = {
-  mcp_url: string
-  browser_sign_in_note: string | null
-  current_org?: { slug: string }
-}
-
-export function McpSignIn() {
-  const { mcp_url: mcpUrl, browser_sign_in_note: note, current_org: org } = usePage<McpSignInProps>().props
+export function McpSignIn({ mcpUrl, note }: { mcpUrl: string; note: string | null }) {
+  const { current_org: org } = usePage<{ current_org?: { slug: string } }>().props
   return (
     <Card aria-labelledby="mcp-sign-in-title">
       <CardHeader>

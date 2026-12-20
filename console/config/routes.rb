@@ -191,6 +191,6 @@ Rails.application.routes.draw do
         put :dispatchers
       end
     end
-    get "settings", to: redirect("/%{org_slug}/settings/organization"), constraints: { org_slug: Organization::SLUG }
+    get "settings", to: "get_started#show", as: :get_started, constraints: { org_slug: Organization::SLUG }
   end
 end

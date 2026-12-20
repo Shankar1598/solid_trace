@@ -40,6 +40,6 @@ class UserTokensController < ApplicationController
   end
 
   def settings_page
-    user_path(org_slug: @current_org.slug)
+    get_started_path(org_slug: @current_org.slug)
   end
 end

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Link, usePage } from '@inertiajs/react'
-import { Building2, Users, Puzzle, UserCircle, KeyRound, Mail, Server, Bot } from 'lucide-react'
+import { Building2, Users, Puzzle, UserCircle, Server, Bot, Rocket, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SharedProps } from '@/types'
 
@@ -10,70 +10,34 @@ function useSettingsItems() {
 
   if (!current_org) return null
 
+  const base = `/${current_org.slug}/settings`
+  const path = url.split(/[?#]/)[0].replace(/\/+$/, '')
+  const item = (label: string, page: string, icon: LucideIcon) => {
+    const href = page ? `${base}/${page}` : base
+    return { label, href, icon, active: page ? path === href || path.startsWith(`${href}/`) : path === base }
+  }
+
   return [
+    {
+      group: 'You',
+      items: [
+        item('Get started', '', Rocket),
+        item('Account', 'user', UserCircle),
+      ]
+    },
     {
       group: 'Organization',
       items: [
-        {
-          label: 'General',
-          href: `/${current_org.slug}/settings/organization`,
-          icon: Building2,
-          active: url === `/${current_org.slug}/settings/organization`
-        },
-        {
-          label: 'Members',
-          href: `/${current_org.slug}/settings/organization_users`,
-          icon: Users,
-          active: url.includes('/settings/organization_users')
-        },
-        {
-          label: 'Integrations',
-          href: `/${current_org.slug}/settings/integrations`,
-          icon: Puzzle,
-          active: url.includes('/settings/integrations')
-        },
-        {
-          label: 'Agent sessions',
-          href: `/${current_org.slug}/settings/agent_sessions`,
-          icon: Bot,
-          active: url.startsWith(`/${current_org.slug}/settings/agent_sessions`)
-        }
+        item('General', 'organization', Building2),
+        item('Members', 'organization_users', Users),
+        item('Integrations', 'integrations', Puzzle),
+        item('Agent sessions', 'agent_sessions', Bot),
       ]
     },
     ...(current_user?.instance_admin ? [{
-      group: 'Install',
-      items: [
-        {
-          label: 'Email',
-          href: `/${current_org.slug}/settings/email`,
-          icon: Mail,
-          active: url.startsWith(`/${current_org.slug}/settings/email`)
-        },
-        {
-          label: 'Instance',
-          href: `/${current_org.slug}/settings/instance`,
-          icon: Server,
-          active: url.startsWith(`/${current_org.slug}/settings/instance`)
-        }
-      ]
+      group: 'Instance',
+      items: [item('Instance', 'instance', Server)]
     }] : []),
-    {
-      group: 'User',
-      items: [
-        {
-          label: 'Account',
-          href: `/${current_org.slug}/settings/user`,
-          icon: UserCircle,
-          active: url.startsWith(`/${current_org.slug}/settings/user`)
-        },
-        {
-          label: 'API tokens & MCP',
-          href: `/${current_org.slug}/settings/api_tokens`,
-          icon: KeyRound,
-          active: url.startsWith(`/${current_org.slug}/settings/api_tokens`)
-        }
-      ]
-    }
   ]
 }
 
@@ -129,6 +93,7 @@ export function SettingsSidebar() {
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={item.active ? 'page' : undefined}
                     className={cn(
                       "flex items-center gap-3 px-3 py-2 text-sm font-medium transition-colors",
                       item.active

@@ -31,7 +31,7 @@ export function sidebarItems(slug: string, factoryOn: boolean): SidebarEntry[] {
     },
     ...(factoryOn ? [link('runs', 'Runs')] : []),
     link('projects', 'Projects'),
-    link('settings', 'Settings', 'settings/organization'),
+    link('settings', 'Settings'),
   ]
 }
 
@@ -68,6 +68,6 @@ export function navSection(url: string): NavSection | null {
 
 export function orgSwitchUrl(url: string, slug: string): string {
   const section = navSection(url) ?? 'issues'
-  if (section === 'settings') return `/${slug}/settings/organization`
+  if (section === 'settings') return `/${slug}/settings`
   return `/${slug}/${section}`
 }

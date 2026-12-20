@@ -8,6 +8,7 @@ class UserSettingsController < ApplicationController
   before_action :set_current_org, if: -> { params[:org_slug] }
 
   def show
+    steps = get_started
     render inertia: "Settings/User", props: {
       user: UserSerializer.new(current_user).as_json,
       authenticator_app: (current_user.authenticator_app? ? { set_up_at: current_user.authenticator_confirmed_at.iso8601 } : nil),
@@ -19,8 +20,8 @@ class UserSettingsController < ApplicationController
       },
       signed_in_clients: current_user.oauth_grants.signed_in_clients.map { |grant| signed_in_client(grant) },
       return_organization: return_organization&.then { |organization| { name: organization.name, slug: organization.slug } },
-      forge_token: person_token_prop("forge_token"),
-      dev_environment_sign_in: dev_environment_sign_in_prop,
+      forge_token: steps&.forge_token,
+      dev_environment_sign_in: steps&.dev_environments&.dig(:sign_in),
     }
   end
 
@@ -47,20 +48,10 @@ class UserSettingsController < ApplicationController
     }
   end
 
-  def person_token_prop(kind)
-    return nil unless Dispatcher.on?(@current_org)
-
-    path = public_send(:"user_#{kind}_path", org_slug: @current_org.slug)
-    { set_at: PersonToken.new(kind: kind, user: current_user, organization: @current_org).set_at, path: path, error: nil }
-  rescue Dispatcher::Refused, Dispatcher::Unavailable => e
-    { set_at: nil, path: path, error: FactorySettings.message(e) }
-  end
-
-  def dev_environment_sign_in_prop
-    return nil unless Dispatcher.on?(@current_org)
-
-    on_since = DevEnvironmentSignIn.new(user: current_user, organization: @current_org).on_since
-    { on_since: on_since&.iso8601, path: dev_environment_sign_in_path(org_slug: @current_org.slug) }
+  # Until the token cards leave Account, it shows their state as Get started does.
+  def get_started
+    @current_org && GetStarted.new(user: current_user, organization: @current_org, console_url: console_url,
+                                   ingest_url: PublicUrls.cli_ingest_url(request.base_url))
   end
 
   def user_params

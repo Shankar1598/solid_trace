@@ -54,7 +54,7 @@ module Oauth
       Scope.new(
         name: "sessions:read",
         resource_path: FACTORY_PATH,
-        text: "Download the Agent sessions that the token names from %{organization}'s Agent Project.",
+        text: "Download only the Agent sessions in the token's list of Agent session ids, from %{organization}'s Agent Project.",
         oauth: false, person: true,
       ),
       Scope.new(

@@ -1,4 +1,4 @@
-import { router, usePage } from '@inertiajs/react'
+import { router } from '@inertiajs/react'
 import { formatDistanceToNow } from 'date-fns'
 import { Copy } from 'lucide-react'
 import { useState } from 'react'
@@ -36,7 +36,7 @@ import {
 } from '@/lib/apiTokens'
 import { SnippetTabs } from './SnippetTabs'
 
-type ApiTokensProps = {
+export type ApiTokensProps = {
   api_tokens: ApiToken[]
   mcp_url: string
   scopes: OfferedScope[]
@@ -51,11 +51,10 @@ const EMPTY_FORM: TokenForm = {
 const EACH = 'each'
 const NONE = 'none'
 
-export function ApiTokens() {
-  const {
-    api_tokens: tokens, mcp_url: mcpUrl, scopes: offered, organizations, projects,
-    dispatcher,
-  } = usePage<ApiTokensProps>().props
+// `reload` is the page prop that holds the token list, so a new token shows.
+export function ApiTokens({
+  api_tokens: tokens, mcp_url: mcpUrl, scopes: offered, organizations, projects, dispatcher, reload,
+}: ApiTokensProps & { reload: string }) {
   const [form, setForm] = useState<TokenForm>(EMPTY_FORM)
   const [making, setMaking] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -81,7 +80,7 @@ export function ApiTokens() {
       const { apiToken, secret } = await createApiToken(tokenFields(form))
       setMade({ name: apiToken.name, secret, dispatcher: false })
       setForm(EMPTY_FORM)
-      router.reload({ only: ['api_tokens'] })
+      router.reload({ only: [reload] })
     } catch (failure) {
       setError((failure as Error).message)
     } finally {
@@ -204,7 +203,10 @@ export function ApiTokens() {
         </form>
 
         {dispatcher.organizations.length > 0 && (
-          <DispatcherToken choice={dispatcher} onMade={(apiToken, secret) => setMade({ name: apiToken.name, secret, dispatcher: true })} />
+          <DispatcherToken choice={dispatcher} onMade={(apiToken, secret) => {
+            setMade({ name: apiToken.name, secret, dispatcher: true })
+            router.reload({ only: [reload] })
+          }} />
         )}
 
         {made && (
@@ -285,7 +287,6 @@ function DispatcherToken({ choice, onMade }: { choice: DispatcherChoice; onMade:
     try {
       const { apiToken, secret } = await createApiToken(dispatcherFields(choice, organizationId, expiry))
       onMade(apiToken, secret)
-      router.reload({ only: ['api_tokens'] })
     } catch (failure) {
       setError((failure as Error).message)
     } finally {

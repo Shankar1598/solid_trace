@@ -40,6 +40,6 @@ class ApiTokensController < ApplicationController
 
   def tokens_page
     organization = home_organization
-    organization ? api_token_settings_path(org_slug: organization.slug) : root_path
+    organization ? get_started_path(org_slug: organization.slug, anchor: "mcp") : root_path
   end
 end

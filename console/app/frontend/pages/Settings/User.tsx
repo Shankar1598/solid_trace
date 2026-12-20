@@ -1,18 +1,17 @@
-import { Link, router, useForm, usePage } from '@inertiajs/react'
+import { Link, useForm, usePage } from '@inertiajs/react'
 import SettingsLayout from '@/components/layouts/SettingsLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { SecondStepFields, emptySecondStepAnswer, sendWithPasskeyProof, type SecondStepProof } from '@/components/SecondStepFields'
 import { PasskeysCard, type PasskeyRow } from '@/components/PasskeysCard'
 import { SignedInClientsCard, type SignedInClientRow } from '@/components/SignedInClientsCard'
 import { passkeysSupported, type PasskeyOfferHere } from '@/lib/passkeys'
 import { User } from '@/types'
+import { DevEnvironmentSignInCard, ForgeTokenCard, type ForgeTokenState } from './components/PersonalSetup'
 import { toast } from 'sonner'
-import { useState } from 'react'
 
 interface SettingsUserProps {
   user: User
@@ -22,14 +21,8 @@ interface SettingsUserProps {
   passkeys: PasskeyRow[]
   signed_in_clients: SignedInClientRow[]
   return_organization: { name: string; slug: string } | null
-  forge_token: PersonTokenState | null
+  forge_token: ForgeTokenState | null
   dev_environment_sign_in: { on_since: string | null; path: string } | null
-}
-
-interface PersonTokenState {
-  set_at: string | null
-  path: string
-  error: string | null
 }
 
 export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization, forge_token, dev_environment_sign_in }: SettingsUserProps) {
@@ -107,138 +100,10 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
           returnOrganization={return_organization?.slug}
         />
         <SignedInClientsCard clients={signed_in_clients} />
-        {forge_token && <PersonTokenCard kind={forgeToken} state={forge_token} />}
+        {forge_token && <ForgeTokenCard path={forge_token.path} state={forge_token} />}
         {dev_environment_sign_in && <DevEnvironmentSignInCard {...dev_environment_sign_in} />}
       </div>
     </SettingsLayout>
-  )
-}
-
-interface PersonTokenKind {
-  key: string
-  slug: string
-  name: string
-  about: React.ReactNode
-  notSet: string
-  clearConfirm: string
-}
-
-const forgeToken: PersonTokenKind = {
-  key: 'forge_token',
-  slug: 'forge-token',
-  name: 'Personal Bitbucket token',
-  about: <>
-    Your dev environments clone, save and commit with your Personal Bitbucket token, with your name and email.
-    It is a Bitbucket API token of your Atlassian account. Make it at id.atlassian.com (Security → API tokens →
-    Create API token with scopes), with the expiry date one year from today (the maximum), for the app
-    Bitbucket. Type read:repository write:repository in the scope search, and select the 2 scopes that it
-    shows: read:repository:bitbucket and write:repository:bitbucket. When it expires, set a new one.
-  </>,
-  notSet: 'Not set: you cannot start a dev environment.',
-  clearConfirm: 'Clear your Personal Bitbucket token? You cannot start a dev environment until you set a new one.',
-}
-
-function PersonTokenCard({ kind, state }: { kind: PersonTokenKind; state: PersonTokenState }) {
-  const { data, setData, put, processing, reset } = useForm({ token: '' })
-  const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props
-  const error = errors[kind.key] ?? state.error
-  const submit: React.FormEventHandler = (e) => {
-    e.preventDefault()
-    put(state.path, { preserveScroll: true, onSuccess: () => reset('token') })
-  }
-  const clear = () => {
-    if (window.confirm(kind.clearConfirm)) {
-      router.delete(state.path, { preserveScroll: true })
-    }
-  }
-
-  return (
-    <Card data-section={kind.slug}>
-      <form onSubmit={submit} aria-label={`Set your ${kind.name}`}>
-        <CardHeader>
-          <CardTitle>{kind.name}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4 pb-2">
-          <p className="text-sm text-muted-foreground">{kind.about}</p>
-          {!state.error && (
-            <p className="text-sm" data-fact={`${kind.slug}-state`}>
-              {state.set_at
-                ? <>Set on <time dateTime={state.set_at}>{new Date(state.set_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time>.</>
-                : kind.notSet}
-            </p>
-          )}
-          <div className="space-y-2 max-w-sm">
-            <Label htmlFor={kind.key}>{state.set_at ? `New ${kind.name}` : kind.name}</Label>
-            <Input
-              id={kind.key}
-              type="password"
-              autoComplete="off"
-              value={data.token}
-              onChange={(e) => setData('token', e.target.value)}
-            />
-            {error && <p className="text-sm font-medium text-destructive" data-fact={`${kind.slug}-error`}>{error}</p>}
-          </div>
-        </CardContent>
-        <CardFooter className="justify-end gap-2">
-          {state.set_at && (
-            <Button type="button" variant="outline" onClick={clear} data-action={`clear-${kind.slug}`}>Clear</Button>
-          )}
-          <Button type="submit" disabled={processing || data.token.trim() === ''} data-action={`set-${kind.slug}`}>
-            {processing ? 'Saving…' : 'Set token'}
-          </Button>
-        </CardFooter>
-      </form>
-    </Card>
-  )
-}
-
-function DevEnvironmentSignInCard({ on_since, path }: { on_since: string | null; path: string }) {
-  const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props
-  const [processing, setProcessing] = useState(false)
-  const change = (on: boolean) => {
-    if (!on && !window.confirm('Turn off the sign-in of your dev environments? The dev environments that run lose it at once.')) {
-      return
-    }
-    const options = { preserveScroll: true, onStart: () => setProcessing(true), onFinish: () => setProcessing(false) }
-    if (on) {
-      router.put(path, {}, options)
-    } else {
-      router.delete(path, options)
-    }
-  }
-
-  return (
-    <Card data-section="dev-environment-sign-in">
-      <CardHeader>
-        <CardTitle>Sign in my Dev environments</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4 pb-6">
-        <p className="text-sm text-muted-foreground">
-          On: each dev environment that you start gets its own token, which acts as you until the dev environment ends.
-          With it, <code>solidtrace capture</code> uploads your Agent sessions and the solidtrace MCP server works in{' '}
-          <code>claude</code>, with no sign-in. It is on by default: Console turns it on for you in 10 minutes or less.
-          Off: Console revokes your sign-in token and the token of each dev environment that runs, and does not turn it
-          on again. Only you can turn it on again, here.
-        </p>
-        <div className="flex items-center gap-3">
-          <Switch
-            id="dev-environment-sign-in"
-            checked={!!on_since}
-            disabled={processing}
-            onCheckedChange={change}
-            data-action="dev-environment-sign-in"
-          />
-          <Label htmlFor="dev-environment-sign-in" data-fact="dev-environment-sign-in-state">
-            {on_since
-              ? <span>On since <time dateTime={on_since}>{new Date(on_since).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time>.</span>
-              : 'Off: the CLI and the MCP server in your dev environments ask you to sign in.'}
-          </Label>
-        </div>
-        {errors.dev_environment_sign_in && (
-          <p className="text-sm font-medium text-destructive" data-fact="dev-environment-sign-in-error">{errors.dev_environment_sign_in}</p>
-        )}
-      </CardContent>
-    </Card>
   )
 }
 
