@@ -86,7 +86,7 @@ test.describe('a new person', () => {
     const mcp = mcpStep(page)
     await expect(mcp.getByRole('region', { name: 'Sign-in snippets' })
       .or(mcp.getByText(/Sign-in through the browser needs an HTTPS Console URL/))).toBeVisible()
-    await expect(mcp.getByLabel('Token name')).toBeVisible()
+    await expect(mcp.getByLabel('Token name', { exact: true })).toBeVisible()
 
     await expect(recording(page)).toContainText('An Admin turns on Agent sessions first')
     await expect(recording(page).getByRole('link')).toHaveCount(0)

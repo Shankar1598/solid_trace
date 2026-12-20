@@ -159,15 +159,15 @@ class GetStartedControllerTest < ActionDispatch::IntegrationTest
     sign_in_as(@member)
     assert_equal false, page.dig("mcp", "done")
 
-    ApiToken.issue!(user: @member, name: "Logs only", scopes: [ "sessions:download" ])
+    ApiToken.issue!(user: @member, name: "Logs only", scopes: [ "sessions:download" ], organization_id: @acme.id)
     ApiToken.issue_sign_in!(user: @member, organization: @acme)
     assert_equal false, page.dig("mcp", "done")
 
-    expired, = ApiToken.issue!(user: @member, name: "Old", scopes: [ "mcp" ])
+    expired, = ApiToken.issue!(user: @member, name: "Old", scopes: [ "mcp" ], organization_id: @acme.id)
     expired.update_column(:expires_at, 1.day.ago)
     assert_equal false, page.dig("mcp", "done")
 
-    ApiToken.issue!(user: @member, name: "Claude Code", scopes: [ "mcp" ])
+    ApiToken.issue!(user: @member, name: "Claude Code", scopes: [ "mcp" ], organization_id: @acme.id)
     assert_equal true, page.dig("mcp", "done")
   end
 
