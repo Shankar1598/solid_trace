@@ -167,7 +167,7 @@ test('every factory page at both sizes and themes', async ({ browser, baseURL })
     },
     { name: 'settings-instance', go: async p => { await p.goto(`/${ORG}/settings/instance`) } },
     { name: 'settings-agent-sessions', go: async p => { await p.goto(`/${ORG}/settings/agent_sessions`) } },
-    { name: 'settings-capture-setup', go: async p => { await p.goto(`/${ORG}/settings/agent_sessions/setup`) } },
+    { name: 'settings-get-started', go: async p => { await p.goto(`/${ORG}/settings`) } },
     { name: 'agent-sessions-list', go: async p => { await p.goto(`/${ORG}/agent_sessions`) } },
     {
       name: 'agent-session',
@@ -194,7 +194,6 @@ test('every factory page at both sizes and themes', async ({ browser, baseURL })
         }
       },
     },
-    { name: 'api-tokens', go: async p => { await p.goto(`/${ORG}/settings/api_tokens`) } },
   ]
 
   for (const size of SIZES) {

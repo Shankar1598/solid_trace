@@ -59,10 +59,9 @@ class LogsControllerTest < ActionDispatch::IntegrationTest
     ENV.delete("PUBLIC_INGEST_URL")
   end
 
-  test "the empty Agent Project's explorer points to Claude Code's telemetry on the Capture setup page, not to snippets" do
+  test "the empty Agent Project's explorer points to Claude Code's telemetry through the CLI, not to a page or snippets" do
     @project = create(:project, organization: @organization, name: "Agent sessions", agent: true)
-    assert_equal({ "kind" => "telemetry", "capture_setup_path" => "/#{@organization.slug}/settings/agent_sessions/setup#telemetry",
-                   "has_key" => false },
+    assert_equal({ "kind" => "telemetry", "has_key" => false },
                  explorer_page["get_started"])
 
     create(:project_key, project: @project)

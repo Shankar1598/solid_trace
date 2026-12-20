@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { shortSession, type FixtureSession } from '../support/agentTranscripts'
 import { ADMIN, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
+import { issueMcpToken, setSetting } from '../support/settings'
 
 const RUN = Date.now().toString(36)
 const ENTRY = 'flows.example/flowteam/*'
@@ -94,7 +95,7 @@ async function uploadWithRecord(session: FixtureSession, pr: string) {
   await ingest(session, { ...fileQuery(path), content_hash: createHash('sha256').update(record).digest('hex') }, record)
 }
 
-test('the Review records pages show the PR state, and an Admin saves the forge tokens', async ({ page }) => {
+test('the Review records pages show the PR state, the Agent sessions page says a read failed, and an Admin\'s Claude sets the forge tokens', async ({ page, baseURL }) => {
   test.setTimeout(120_000)
   const errors = watchErrors(page)
   for (const { pr, session } of sessions) await uploadWithRecord(session, pr)
@@ -139,30 +140,28 @@ test('the Review records pages show the PR state, and an Admin saves the forge t
   await expect(page.locator('[data-fact="pr-state"]')).toHaveCount(0)
 
   await page.goto(`/${ORG}/settings/agent_sessions`)
-  const section = page.locator('[data-section="pr-states"]')
-  await expect(section.locator('[data-fact="pr-states-read"]')).toContainText(/Last good read: .+\. \d+ PRs? ha(s|ve) an error\./)
-  const github = section.locator('[data-forge="github"]')
-  const bitbucket = section.locator('[data-forge="bitbucket"]')
-  await expect(github.locator('[data-fact="token-status"]')).toHaveText('Not set. Console reads the PRs of public repositories only.')
+  await expect(page.locator('[data-section="pr-states"]')).toHaveCount(0)
+  await expect(page.locator('[data-forge]')).toHaveCount(0)
+  await expect(page.locator('[data-fact="pr-states-problem"]')).toContainText(/\d+ PRs? ha(s|ve|d) an error/)
 
-  await github.getByLabel('Token', { exact: true }).fill(`gh-flow-secret-${RUN}`)
-  await github.getByRole('button', { name: 'Save' }).click()
-  await expect(github.locator('[data-fact="token-status"]')).toHaveText('Set.')
-  await expect(github.getByLabel('New token')).toHaveValue('')
-
-  await bitbucket.getByLabel('Email (only for a person\'s API token)').fill('ada@flows.example')
-  await bitbucket.getByLabel('Token', { exact: true }).fill(`bb-flow-secret-${RUN}`)
-  await bitbucket.getByRole('button', { name: 'Save' }).click()
-  await expect(bitbucket.locator('[data-fact="token-status"]')).toHaveText('Set. With the email ada@flows.example (Basic auth).')
-  await page.screenshot({ path: test.info().outputPath('settings.png') })
-
-  await page.reload()
-  expect(await page.content()).not.toContain('flow-secret')
+  // The forge tokens left the page: the admin's Claude sets them, and the More settings box shows only their state.
+  const mcp = issueMcpToken(ADMIN.email, ORG, TOKEN_NAME)
+  await setSetting(baseURL!, mcp, 'agent_sessions.github_token', `gh-flow-secret-${RUN}`)
+  await setSetting(baseURL!, mcp, 'agent_sessions.bitbucket_email', 'ada@flows.example')
+  await setSetting(baseURL!, mcp, 'agent_sessions.bitbucket_token', `bb-flow-secret-${RUN}`)
   expect(rails(`p = ${findProject}; print [p.github_token, p.bitbucket_token, p.bitbucket_email].join(" ")`))
     .toBe(`gh-flow-secret-${RUN} bb-flow-secret-${RUN} ada@flows.example`)
 
-  await bitbucket.getByRole('button', { name: 'Remove' }).click()
-  await expect(bitbucket.locator('[data-fact="token-status"]')).toHaveText('Not set. Console does not read the Bitbucket PRs.')
-  await expect(github.locator('[data-fact="token-status"]')).toHaveText('Set.')
+  await page.reload()
+  const box = page.locator('[data-section="more-settings"]')
+  await expect(box.locator('[data-setting="agent_sessions.github_token"]')).toContainText(/\bSet\b/)
+  await expect(box.locator('[data-setting="agent_sessions.bitbucket_email"]')).toContainText('ada@flows.example')
+  expect(await page.content()).not.toContain('flow-secret')
+  await page.screenshot({ path: test.info().outputPath('settings.png') })
+
+  await setSetting(baseURL!, mcp, 'agent_sessions.bitbucket_token', null)
+  await page.reload()
+  await expect(box.locator('[data-setting="agent_sessions.bitbucket_token"]')).toContainText('Not set')
+  await expect(box.locator('[data-setting="agent_sessions.github_token"]')).toContainText(/\bSet\b/)
   expect(errors).toEqual([])
 })

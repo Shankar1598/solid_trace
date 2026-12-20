@@ -68,7 +68,7 @@ func TestADevEnvironmentOfAPersonWithNoPersonalBitbucketTokenIsRefused(t *testin
 	env := environmentEnv(t)
 	ana := env.Member("Ana")
 	want := "a dev environment needs your Personal Bitbucket token, and you have none: set it in Settings " +
-		"first (Console, Settings → Account: " + env.SolidTrace.URL() + "/example/settings/user)"
+		"first (Console, Settings → Get started: " + env.SolidTrace.URL() + "/example/settings)"
 
 	a := startEnvironment(ana, "dev-us-east1")
 	var problem dispatcherapi.Problem
@@ -142,7 +142,8 @@ func TestOnlyConsolesTokenSetsAndClearsAPersonalToken(t *testing.T) {
 			"an OAuth token": oauthToken} {
 			for _, method := range []string{"PUT", "DELETE"} {
 				a := env.API(token, method, path, map[string]string{"token": "token-chosen-by-the-agent"})
-				if a.Status != http.StatusForbidden || !strings.Contains(string(a.Body), "only Console sets and clears your "+kind) {
+				if a.Status != http.StatusForbidden || !strings.Contains(string(a.Body), "only Console sets and clears your "+kind) ||
+					!strings.Contains(string(a.Body), "(Console, Settings → Get started)") {
 					t.Errorf("%s of the %s with %s: %d %s, want 403", method, kind, name, a.Status, a.Body)
 				}
 			}

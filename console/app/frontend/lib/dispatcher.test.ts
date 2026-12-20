@@ -24,7 +24,7 @@ describe('dispatcherStatusLine', () => {
 
   it('says how to make a new token when SolidTrace refuses it with no reason', () => {
     expect(dispatcherStatusLine({ version: 'v0.3.0', token_active: false }).text).toBe(
-      "The Dispatcher answers (v0.3.0), but SolidTrace refuses its token. An Admin makes a new Dispatcher's token in Settings → API tokens & MCP.",
+      "The Dispatcher answers (v0.3.0), but SolidTrace refuses its token. An Admin makes a new Dispatcher's token in Settings → Get started.",
     )
   })
 

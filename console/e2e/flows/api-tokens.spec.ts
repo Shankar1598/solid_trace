@@ -12,16 +12,15 @@ test.afterAll(() => {
   })
 })
 
-test('an API token is shown once with its snippets, listed, and revoked', async ({ page }) => {
+test('an API token is made on the MCP step of Get started, shown once with its snippets, listed, and revoked', async ({ page }) => {
   const errors = watchErrors(page)
   await page.goto(`/${ORG}/settings/user`)
   await expect(page.getByText('API tokens', { exact: true })).toHaveCount(0)
-  await page.getByRole('link', { name: 'API tokens & MCP', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/${ORG}/settings/api_tokens$`))
-  await expect(page.getByRole('heading', { name: 'API tokens & MCP' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'API tokens & MCP', exact: true })).toHaveClass(/bg-secondary/)
-  await expect(page.getByRole('link', { name: 'Account', exact: true })).not.toHaveClass(/bg-secondary/)
-  await expect(page.getByText('API tokens', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'API tokens & MCP', exact: true })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Get started', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/${ORG}/settings$`))
+  const step = page.getByRole('region', { name: 'Connect Claude to SolidTrace (MCP)' })
+  await expect(step.getByText('API tokens', { exact: true })).toBeVisible()
 
   await page.getByLabel('Token name', { exact: true }).fill(name)
   await page.getByRole('button', { name: 'Make token' }).click()
@@ -51,6 +50,6 @@ test('an API token is shown once with its snippets, listed, and revoked', async 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke token' }).click()
   await expect(page.getByText('API token revoked')).toBeVisible()
   await expect(row).toHaveCount(0)
-  await expect(page).toHaveURL(new RegExp(`/${ORG}/settings/api_tokens$`))
+  await expect(page).toHaveURL(new RegExp(`/${ORG}/settings$`))
   expect(errors).toEqual([])
 })

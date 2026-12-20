@@ -739,10 +739,10 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_match "is full (15 of 15): stop one of your environments, or select another region", got.text
   end
 
-  test "start_run gives the Dispatcher's refusal of a dev environment with no Personal Bitbucket token whole, with the Account page" do
+  test "start_run gives the Dispatcher's refusal of a dev environment with no Personal Bitbucket token whole, with the Get started page" do
     @acme.update!(dispatcher_url: DISPATCHER)
     refusal = "a dev environment needs your Personal Bitbucket token, and you have none: " \
-              "set it in Settings first (Console, Settings → Account: http://console.test/acme/settings/user)"
+              "set it in Settings first (Console, Settings → Get started: http://console.test/acme/settings)"
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").to_return(status: 409, headers: { "Content-Type" => "application/json" },
       body: { error: refusal }.to_json)
 

@@ -40,12 +40,12 @@ class InstanceDispatcherSettingsTest < ActionDispatch::IntegrationTest
     assert_redirected_to instance_settings_url(org_slug: @organization.slug)
     assert_equal [ DISPATCHER, nil ], [ @organization.reload.dispatcher_url, @beta.reload.dispatcher_url ]
     assert_equal true, settings_page.dig("props", "factory_on")
-    get api_token_settings_url(org_slug: "beta"), headers: inertia
+    get "/beta/settings", headers: inertia
     assert_equal false, response.parsed_body.dig("props", "factory_on")
 
     save_dispatchers([ { slug: "beta", dispatcher_url: "http://10.100.0.4:7610" } ])
     assert_equal [ DISPATCHER, "http://10.100.0.4:7610" ], [ @organization.reload.dispatcher_url, @beta.reload.dispatcher_url ]
-    get api_token_settings_url(org_slug: "beta"), headers: inertia
+    get "/beta/settings", headers: inertia
     assert_equal true, response.parsed_body.dig("props", "factory_on")
   end
 

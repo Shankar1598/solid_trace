@@ -137,3 +137,17 @@ test('with Agent sessions on, the top line says where Console records', async ({
   for (const entry of entries) await expect(recording(page)).toContainText(entry)
   expect(errors).toEqual([])
 })
+
+test('an old Capture setup link and an old API tokens & MCP link open Get started, which holds their content', async ({ page }) => {
+  const errors = watchErrors(page)
+
+  await page.goto(`/${ORG}/settings/agent_sessions/setup`)
+  await expect(page).toHaveURL(new RegExp(`/${ORG}/settings$`))
+  await expect(machineStep(page).getByRole('button', { name: 'Copy command' })).toBeVisible()
+  await expect(page.getByText(/extraKnownMarketplaces|OTEL_EXPORTER_OTLP_HEADERS/)).toHaveCount(0)
+
+  await page.goto(`/${ORG}/settings/api_tokens`)
+  await expect(page).toHaveURL(new RegExp(`/${ORG}/settings#mcp$`))
+  await expect(mcpStep(page).getByLabel('Token name', { exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})

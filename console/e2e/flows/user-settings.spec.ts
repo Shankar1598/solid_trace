@@ -35,4 +35,6 @@ test('Account is about the profile alone, and lit alone in the sidebar', async (
   await expect(page.getByRole('link', { name: 'Account', exact: true })).toHaveClass(/bg-secondary/)
   await expect(page.getByRole('link', { name: 'Get started', exact: true })).not.toHaveClass(/bg-secondary/)
   await expect(page.getByLabel('Token name')).toHaveCount(0)
+  await expect(page.locator('[data-section="forge-token"]')).toHaveCount(0)
+  await expect(page.locator('[data-section="dev-environment-sign-in"]')).toHaveCount(0)
 })

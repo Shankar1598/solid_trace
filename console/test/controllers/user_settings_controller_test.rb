@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "webmock/minitest"
 
 class UserSettingsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
@@ -41,6 +42,21 @@ class UserSettingsControllerTest < ActionDispatch::IntegrationTest
     get user_settings_url, headers: inertia.merge("X-Inertia-Version" => ViteRuby.digest)
     assert_equal "Settings/User", response.parsed_body["component"]
     assert_equal [ "can't be blank" ], response.parsed_body.dig("props", "errors", "name")
+  end
+
+  test "Account has the profile, two-factor, Passkeys and Signed-in clients, and no token card: they are on Get started" do
+    @organization.update!(dispatcher_url: "http://10.100.0.3:8080")
+    stub_request(:any, %r{\Ahttp://10\.100\.0\.3:8080})
+
+    get user_path(org_slug: @organization.slug), headers: inertia.merge("X-Inertia-Version" => ViteRuby.digest)
+
+    assert_response :success
+    assert_equal "Settings/User", response.parsed_body["component"]
+    props = response.parsed_body["props"]
+    assert_empty %w[user authenticator_app recovery_codes_left passkey_offer passkeys signed_in_clients] - props.keys
+    assert_not props.key?("forge_token"), "the Personal Bitbucket token is on Get started"
+    assert_not props.key?("dev_environment_sign_in"), "the dev environment sign-in switch is on Get started"
+    assert_not_requested :any, %r{\Ahttp://10\.100\.0\.3:8080}
   end
 
   private

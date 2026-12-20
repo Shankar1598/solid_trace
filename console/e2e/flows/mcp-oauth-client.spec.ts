@@ -114,10 +114,11 @@ test('the MCP SDK signs in from the 401, calls a tool, refreshes after its token
   const calls: Call[] = []
   const mcpUrl = `${origin}/mcp`
 
-  await page.goto(`/${ORG}/settings/api_tokens`)
-  const titles = page.locator('[data-slot="card-title"]')
+  await page.goto(`/${ORG}/settings`)
+  const step = page.getByRole('region', { name: 'Connect Claude to SolidTrace (MCP)' })
+  const titles = step.locator('[data-slot="card-title"]')
   await expect(titles).toHaveText(['Sign in through the browser', 'API tokens'])
-  const card = page.locator('[data-slot="card"]').filter({ has: titles.filter({ hasText: 'Sign in through the browser' }) })
+  const card = step.locator('[data-slot="card"]').filter({ has: titles.filter({ hasText: 'Sign in through the browser' }) })
   await expect(card.getByRole('link', { name: 'Settings → User' })).toHaveAttribute('href', `/${ORG}/settings/user`)
   await expect(card.getByRole('link', { name: 'How to connect, and what it can do' })).toHaveAttribute('href', MCP_DOCS)
   const signIn = page.getByRole('region', { name: 'Sign-in snippets' })
@@ -246,7 +247,7 @@ test('a client whose published description Console cannot fetch gets the error p
 test('with OAuth off, the client finds no metadata and signs in nowhere', async ({ page }) => {
   rails('InstanceSetting.current.update!(console_url: nil)')
   try {
-    await page.goto(`/${ORG}/settings/api_tokens`)
+    await page.goto(`/${ORG}/settings`)
     await expect(page.getByRole('note')).toContainText('Sign-in through the browser needs an HTTPS Console URL')
     await expect(page.getByRole('region', { name: 'Sign-in snippets' })).toHaveCount(0)
 

@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { ADMIN, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
+import { callTool, issueMcpToken, setSetting } from '../support/settings'
 
 const RUN = Date.now().toString(36)
 const ENTRY = 'flows.example/flowteam/*'
@@ -49,7 +50,7 @@ const shot = (page: Page, name: string) => page.screenshot({ path: test.info().o
 
 const png = () => Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'binary'), Buffer.from(`artifact retention ${RUN}`)])
 
-test('an admin sets Artifact Retention to 1 day, and the daily pass deletes an older file and its bytes', async ({ page, baseURL }) => {
+test('an admin\'s Claude sets Artifact Retention to 1 day, the page shows it, and the daily pass deletes an older file and its bytes', async ({ page, baseURL }) => {
   test.setTimeout(120_000)
   const errors = watchErrors(page)
 
@@ -65,18 +66,17 @@ test('an admin sets Artifact Retention to 1 day, and the daily pass deletes an o
   object = join(STACK ?? '', 'stack', 'artifacts', storageKey)
   expect(existsSync(object)).toBe(true)
 
-  await page.goto(`/${ORG}/settings/agent_sessions`)
-  const setting = page.locator('[data-section="artifact-retention"]')
-  const days = setting.getByLabel('Artifact Retention (days)')
-  await expect(days).toHaveValue(/^\d+$/)
-  await days.fill('0')
-  await setting.getByRole('button', { name: 'Save' }).click()
-  await expect(setting).toContainText('Artifact Retention must be in 1..3650')
-  await days.fill('1')
-  await setting.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Artifact Retention saved')).toBeVisible()
-  await expect(days).toHaveValue('1')
+  // Artifact Retention left the page: the admin's Claude sets it with update_setting, and the page shows it.
+  const mcp = issueMcpToken(ADMIN.email, ORG, TOKEN_NAME)
+  const refused = await callTool(baseURL!, mcp, 'update_setting', { key: 'agent_sessions.artifact_retention_days', value: 0 })
+  expect(refused.error, refused.text).toBe(true)
+  await setSetting(baseURL!, mcp, 'agent_sessions.artifact_retention_days', 1)
   expect(rails(`print Organization.find_by!(slug: ${JSON.stringify(ORG)}).agent_project.artifact_retention_days`)).toBe('1')
+
+  await page.goto(`/${ORG}/settings/agent_sessions`)
+  await expect(page.getByLabel('Artifact Retention (days)')).toHaveCount(0)
+  const setting = page.locator('[data-section="more-settings"] [data-setting="agent_sessions.artifact_retention_days"]')
+  await expect(setting).toContainText(/\b1\b/)
 
   rails(`Artifact.where(id: ${JSON.stringify(uploaded.id)}).update_all(created_at: 2.days.ago)`)
   const pass = await fetch(`${QUERY_URL}/retention`, { method: 'POST' })
@@ -95,7 +95,7 @@ test('an admin sets Artifact Retention to 1 day, and the daily pass deletes an o
   for (const theme of ['light', 'dark']) {
     await page.evaluate(scheme => localStorage.setItem('theme', scheme), theme)
     await page.goto(`/${ORG}/settings/agent_sessions`)
-    await expect(days).toHaveValue('1')
+    await expect(setting).toContainText(/\b1\b/)
     await setting.scrollIntoViewIfNeeded()
     await shot(page, `review-gate/${theme}-artifact-retention-setting`)
     await page.goto(filePath)

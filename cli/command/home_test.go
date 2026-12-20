@@ -40,7 +40,7 @@ func TestTheHomeViewSignedOutTellsHowToSignIn(t *testing.T) {
 		"repository: bitbucket.org/acme/shop\n" +
 		"uploads: \"0 uploaded, 0 failed, 0 not captured\"\n" +
 		"help[2]:\n" +
-		"  Run the `solidtrace login` command that Console gives in Settings → Agent sessions → Capture setup\n" +
+		"  Run the `solidtrace login` command that Console gives in Settings → Get started\n" +
 		"  Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one\n"
 	if got := w.home(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)

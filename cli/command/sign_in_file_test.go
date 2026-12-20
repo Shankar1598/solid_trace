@@ -53,7 +53,7 @@ func TestARefusedDevEnvironmentSignInIsNotRefreshed(t *testing.T) {
 	out := w.status()
 	if line := statusLine(out, "Sign-in"); !strings.HasPrefix(line, "✗ Sign-in") ||
 		!strings.Contains(line, "SolidTrace refused the Dev environment token of this dev environment ("+w.tokenFile+")") ||
-		!strings.Contains(out, "Turn on Sign in my Dev environments in Console (Settings → Account)") ||
+		!strings.Contains(out, "Turn on Sign in my Dev environments in Console (Settings → Get started)") ||
 		!strings.Contains(out, "or run 'solidtrace login' in this one") {
 		t.Errorf("capture status does not show the refused Dev environment token at ✗ Sign-in, with the fix:\n%s", out)
 	}
@@ -152,5 +152,17 @@ func TestABadDevEnvironmentTokenFileIsAnErrorThatNamesTheFile(t *testing.T) {
 		if n := len(w.agent.AllRequests()); n != 0 {
 			t.Errorf("%s: the CLI sent %d requests, want none", name, n)
 		}
+	}
+}
+
+func TestTheStatusOfAMachineWithNoSignInNamesGetStarted(t *testing.T) {
+	w := newWorld(t, acme)
+
+	w.run("capture", "status")
+	out := w.stdout.String()
+	if !strings.Contains(out, "Run the 'solidtrace login' command from Console: Settings → Get started.") ||
+		!strings.Contains(out, "Run the plugin commands from Console: Settings → Get started") ||
+		strings.Contains(out, "Capture setup") {
+		t.Errorf("capture status does not send the person to Settings → Get started:\n%s", out)
 	}
 }

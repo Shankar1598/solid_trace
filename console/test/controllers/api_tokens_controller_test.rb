@@ -15,7 +15,7 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
     sign_in_as(@user)
   end
 
-  test "Settings → API tokens & MCP lists only the user's own tokens, by name, creation and last use" do
+  test "Get started's MCP step lists only the user's own tokens, by name, creation and last use" do
     mine, = ApiToken.issue!(user: @user, name: "Laptop")
     mine.touch_last_used
 
@@ -149,17 +149,18 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
   private
 
   def tokens_page_url
-    api_token_settings_url(org_slug: @organization.slug)
+    "http://www.example.com/#{@organization.slug}/settings"
   end
 
   def inertia_headers
     { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
   end
 
+  # The content of the old API tokens & MCP page is step 3 of Get started.
   def inertia_props(url)
     get url, headers: inertia_headers
     assert_response :success
-    assert_equal "Settings/ApiTokens", response.parsed_body["component"]
-    response.parsed_body["props"]
+    assert_equal "Settings/GetStarted", response.parsed_body["component"]
+    response.parsed_body.dig("props", "mcp")
   end
 end

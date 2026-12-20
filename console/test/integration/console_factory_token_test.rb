@@ -145,15 +145,16 @@ class ConsoleFactoryTokenTest < ActionDispatch::IntegrationTest
   test "the token is not an API token: the user's API tokens page does not list it" do
     token_sent_from(@acme)
 
-    get api_token_settings_url(org_slug: @acme.slug), headers: inertia
-    assert_equal [], response.parsed_body.dig("props", "api_tokens")
+    get "/acme/settings", headers: inertia
+    assert_equal [], response.parsed_body.dig("props", "mcp", "api_tokens")
   end
 
   private
 
   def token_sent_from(organization)
     before = @sent.size
-    get user_url(org_slug: organization.slug), headers: inertia
+    get "/#{organization.slug}/settings", headers: inertia.merge("X-Inertia-Partial-Component" => "Settings/GetStarted",
+      "X-Inertia-Partial-Data" => "forge_token")
     assert_response :success
     assert_equal before + 1, @sent.size, "one call to the Dispatcher for the Personal Bitbucket token"
     header = @sent.last

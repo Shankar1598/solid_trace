@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { ADMIN, MEMBER, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
+import { callTool, issueMcpToken, revokeTokens } from '../support/settings'
 
 const stamp = Date.now()
 const forAdmin = `flow-keys-admin-${stamp}`
 const forMember = `flow-keys-member-${stamp}`
+const TOKEN_NAME = `e2e project keys ${stamp}`
 
 const rails = (code: string) =>
   execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
@@ -27,6 +29,7 @@ test.beforeAll(() => {
 test.afterAll(() => {
   rails(`Project.where(slug: ${JSON.stringify([forAdmin, forMember])}).destroy_all; ` +
     `Organization.find_by!(slug: ${JSON.stringify(ORG)}).agent_project&.project_keys&.destroy_all`)
+  revokeTokens(TOKEN_NAME)
 })
 
 const noKeys = (page: Page) => page.getByText('No client keys yet')
@@ -44,14 +47,17 @@ test("an admin generates a key-less Project's key and sees its DSN", async ({ pa
   expect(errors).toEqual([])
 })
 
-test("an admin goes from Capture setup's telemetry section to the Agent Project, generates its one key, and the section fills it in", async ({ page }) => {
+test("an admin generates the Agent Project's one key, and the telemetry that get_capture_snippets gives fills it in", async ({ page, baseURL }) => {
   const errors = watchErrors(page)
-  const telemetry = page.locator('#telemetry')
-  await page.goto(`/${ORG}/settings/agent_sessions/setup`)
-  await expect(telemetry).toContainText('"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer <key>"')
-  await telemetry.getByRole('link', { name: "Agent Project's page" }).click()
-  await expect(page).toHaveURL(new RegExp(`/${ORG}/projects/${agentSlug}$`))
+  const mcp = issueMcpToken(ADMIN.email, ORG, TOKEN_NAME)
+  const telemetry = async () => {
+    const answer = await callTool(baseURL!, mcp, 'get_capture_snippets', { kind: 'telemetry' })
+    expect(answer.error, answer.text).toBe(false)
+    return String(answer.json?.snippet)
+  }
+  expect(await telemetry()).toContain('"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer <key>"')
 
+  await page.goto(`/${ORG}/projects/${agentSlug}`)
   const forOtel = page.getByText("The Agent Project's key is for Claude Code's OpenTelemetry only.", { exact: false })
   await expect(forOtel).toBeVisible()
   await expect(noKeys(page)).toBeVisible()
@@ -66,9 +72,9 @@ test("an admin goes from Capture setup's telemetry section to the Agent Project,
   await expect(page.getByRole('button', { name: 'Generate a key' })).toHaveCount(0)
 
   const key = await page.locator('input[readonly]').inputValue()
-  await page.goto(`/${ORG}/settings/agent_sessions/setup#telemetry`)
-  await expect(telemetry).toContainText(`"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer ${key}"`)
-  await expect(telemetry).not.toContainText('<key>')
+  const filled = await telemetry()
+  expect(filled).toContain(`"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer ${key}"`)
+  expect(filled).not.toContain('<key>')
   expect(errors).toEqual([])
 })
 

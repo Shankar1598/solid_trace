@@ -4,15 +4,17 @@ import { describe, expect, it } from 'vitest'
 import { TelemetryGetStarted } from './GetStarted'
 
 const html = (hasKey: boolean) => renderToStaticMarkup(createElement(TelemetryGetStarted, {
-  captureSetupPath: '/acme/settings/agent_sessions/setup#telemetry',
   hasKey,
   orgSlug: 'acme',
   projectSlug: 'agent-sessions',
 }))
 
 describe("the empty Agent Project's Logs page", () => {
-  it('links to step 5 of the Capture setup page', () => {
-    expect(html(true)).toContain('href="/acme/settings/agent_sessions/setup#telemetry"')
+  it('gives the CLI command that prints the settings, as no page shows them now', () => {
+    const page = html(true)
+    expect(page).toContain('solidtrace admin snippets telemetry')
+    expect(page).not.toContain('Capture setup')
+    expect(page).not.toContain('/settings/agent_sessions/setup')
   })
 
   it('says the settings have the key when the Agent Project has one', () => {

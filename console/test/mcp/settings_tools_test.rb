@@ -201,4 +201,30 @@ class McpSettingsToolsTest < ActiveSupport::TestCase
     assert_equal [ "enabledPlugins", "env", "extraKnownMarketplaces" ], both.keys.sort
     assert call_tool(:get_capture_snippets, user: @member, kind: "other").error?
   end
+
+  test "get_capture_snippets is the way to the JSON now that no page shows it, and links to Get started" do
+    tool = listed_tools(user: @member).index_by { it[:name] }.fetch("get_capture_snippets")
+    assert_not_includes tool[:description], "Capture setup"
+
+    answer = call_tool(:get_capture_snippets, user: @member, kind: "managed_settings")
+    assert_equal "http://console.test/acme/settings", answer.link
+  end
+
+  test "the Agent sessions options that left the page stay settable: task lists, the Bitbucket token and email, and the PR state facts" do
+    turn_on
+
+    lists = call_tool(:update_setting, user: @admin, key: "agent_sessions.task_list_repositories", value: [ "github.com/acme/shop" ])
+    assert_not lists.error?, lists.text
+    assert_equal [ "github.com/acme/shop" ], @acme.reload.agent_project.task_list_repositories
+
+    email = call_tool(:update_setting, user: @admin, key: "agent_sessions.bitbucket_email", value: "ada@acme.test")
+    assert_not email.error?, email.text
+    token = call_tool(:update_setting, user: @admin, key: "agent_sessions.bitbucket_token", value: "bb-supersecret")
+    assert_not token.error?, token.text
+    assert_equal [ "bb-supersecret", "ada@acme.test" ], @acme.reload.agent_project.then { [ it.bitbucket_token, it.bitbucket_email ] }
+
+    facts = call_tool(:list_settings, user: @member, scope: "agent_sessions").json["settings"].index_by { it["key"] }
+    assert_equal [ false, false ], facts.values_at("agent_sessions.pr_states_last_good_read", "agent_sessions.pr_states_errors").map { it["can_change"] }
+    assert_equal 0, facts.dig("agent_sessions.pr_states_errors", "value")
+  end
 end

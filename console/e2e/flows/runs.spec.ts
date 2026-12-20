@@ -440,8 +440,8 @@ test('a member sets their Personal Bitbucket token, gets the sign-in on by defau
     const refused = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local'])
     expect(refused.code, refused.out + refused.err).not.toBe(0)
     expect(refused.out + refused.err).toContain('a dev environment needs your Personal Bitbucket token, and you have ' +
-      'none: set it in Settings first (Console, Settings → Account: ')
-    expect(refused.out + refused.err).toContain(`/${ORG}/settings/user)`)
+      'none: set it in Settings first (Console, Settings → Get started: ')
+    expect(refused.out + refused.err).toContain(`/${ORG}/settings)`)
 
     const forgeToken = `ATATT-flow-${RUN}`
     await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })

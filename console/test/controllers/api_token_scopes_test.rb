@@ -180,9 +180,10 @@ class ApiTokenScopesTest < ActionDispatch::IntegrationTest
     response.parsed_body["errors"]
   end
 
+  # The content of the old API tokens & MCP page is step 3 of Get started.
   def page_props
-    get api_token_settings_url(org_slug: @acme.slug), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
+    get "/#{@acme.slug}/settings", headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
     assert_response :success
-    response.parsed_body["props"]
+    response.parsed_body.dig("props", "mcp")
   end
 end

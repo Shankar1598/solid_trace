@@ -118,7 +118,7 @@ class OauthDiscoveryTest < ActionDispatch::IntegrationTest
     assert_response :unauthorized
     assert_equal %(Bearer resource_metadata="#{ISSUER}/.well-known/oauth-protected-resource/mcp", scope="mcp"),
                  response.headers["WWW-Authenticate"]
-    assert_equal({ "error" => "Send an API token as Authorization: Bearer st_…. Make one in Settings → API tokens & MCP." },
+    assert_equal({ "error" => "Send an API token as Authorization: Bearer st_…. Make one in Settings → Get started." },
                  response.parsed_body)
     assert_nil response.headers["Access-Control-Allow-Origin"]
   end

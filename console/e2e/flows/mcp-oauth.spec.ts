@@ -43,7 +43,7 @@ test('an MCP client signs in through the browser, calls POST /mcp, and is revoke
   await page.goto(`/${ORG}/settings/user`)
   const card = page.getByTestId('signed-in-clients')
   await expect(card).toContainText('Clients that you sign in through the browser show here.')
-  await expect(card.getByRole('link', { name: 'Settings → API tokens & MCP' })).toHaveAttribute('href', `/${ORG}/settings/api_tokens`)
+  await expect(card.getByRole('link', { name: 'Settings → Get started' })).toHaveAttribute('href', `/${ORG}/settings#mcp`)
 
   const registered = await client.post('/oauth/register', { data: { client_name: clientName, redirect_uris: [REDIRECT_URI] } })
   expect(registered.status()).toBe(201)

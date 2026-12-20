@@ -481,3 +481,24 @@ func TestTheTopLevelHelpListsSettingsAndAdmin(t *testing.T) {
 		t.Errorf("exit %d:\n%s", code, w.stdout)
 	}
 }
+
+func TestTheHelpOfAdminSnippetsNamesNoPage(t *testing.T) {
+	w := newWorld(t, acme)
+
+	if code := w.run("--help"); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	index := w.stdout.String()
+	w.stdout = &syncBuffer{}
+	if code := w.run("admin", "--help"); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, out := range []string{index, w.stdout.String()} {
+		if strings.Contains(out, "Capture setup") {
+			t.Errorf("the help names the Capture setup page, which is gone:\n%s", out)
+		}
+	}
+	if !strings.Contains(w.stdout.String(), "solidtrace admin snippets telemetry") {
+		t.Errorf("admin --help:\n%s", w.stdout)
+	}
+}
