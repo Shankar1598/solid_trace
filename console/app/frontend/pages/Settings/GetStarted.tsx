@@ -76,7 +76,7 @@ export default function SettingsGetStarted({ recording, machine, machine_done, d
           state={stepState(mcp.done)}
         >
           <McpSignIn mcpUrl={mcp.mcp_url} note={mcp.browser_sign_in_note} />
-          <ApiTokens {...mcp} reload="mcp" />
+          <ApiTokens {...mcp} />
         </Step>
       </ol>
     </SettingsLayout>

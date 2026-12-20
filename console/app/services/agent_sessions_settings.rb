@@ -65,7 +65,6 @@ class AgentSessionsSettings
     { checked_at: states.maximum(:checked_at)&.utc&.iso8601, errors: states.where.not(error: nil).count }
   end
 
-  # The line that the page shows when a PR state had an error on its last read.
   def self.pr_states_problem(project)
     errors = pr_states(project)[:errors]
     return if errors.zero?

@@ -53,8 +53,8 @@ const EACH = 'each'
 const NONE = 'none'
 
 export function ApiTokens({
-  api_tokens: tokens, mcp_url: mcpUrl, scopes: offered, organizations, projects, dispatcher, reload,
-}: ApiTokensProps & { reload: string }) {
+  api_tokens: tokens, mcp_url: mcpUrl, scopes: offered, organizations, projects, dispatcher,
+}: ApiTokensProps) {
   const [form, setForm] = useState<TokenForm>(EMPTY_FORM)
   const [making, setMaking] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -80,7 +80,7 @@ export function ApiTokens({
       const { apiToken, secret } = await createApiToken(tokenFields(form))
       setMade({ name: apiToken.name, secret, dispatcher: false })
       setForm(EMPTY_FORM)
-      router.reload({ only: [reload] })
+      router.reload({ only: ['mcp'] })
     } catch (failure) {
       setError((failure as Error).message)
     } finally {
@@ -205,7 +205,7 @@ export function ApiTokens({
         {dispatcher.organizations.length > 0 && (
           <DispatcherToken choice={dispatcher} onMade={(apiToken, secret) => {
             setMade({ name: apiToken.name, secret, dispatcher: true })
-            router.reload({ only: [reload] })
+            router.reload({ only: ['mcp'] })
           }} />
         )}
 
