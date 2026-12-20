@@ -19,11 +19,10 @@ class SlugRedirectsTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
-  test "the settings link goes to the Organization settings" do
+  test "the settings link is the Get started page, not a redirect to the Organization settings" do
     get "/acme/settings"
 
-    assert_response :moved_permanently
-    assert_equal "http://www.example.com/acme/settings/organization", response.location
+    assert_not_equal "http://www.example.com/acme/settings/organization", response.location
   end
 
   test "the settings link with an encoded host as its slug does not leave the host" do

@@ -123,12 +123,12 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
     assert_nil ApiToken.find_by_secret(secret)
   end
 
-  test "revoking with no page to go back to lands on the Organization's API tokens page" do
+  test "revoking with no page to go back to lands on the MCP step of the Organization's Get started" do
     mine, = ApiToken.issue!(user: @user, name: "Laptop")
 
     delete api_token_url(mine)
 
-    assert_redirected_to tokens_page_url
+    assert_redirected_to "http://www.example.com/#{@organization.slug}/settings#mcp"
   end
 
   test "another user's token can't be revoked" do

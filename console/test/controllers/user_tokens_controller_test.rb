@@ -31,15 +31,13 @@ class UserTokensControllerTest < ActionDispatch::IntegrationTest
     token && token.user == user && token.organization == @organization
   end
 
-  def forge_token_prop(path = "/acme/settings/user")
-    token_prop("forge_token", path)
-  end
-
-  def token_prop(kind, path = "/acme/settings/user")
-    get path, headers: inertia
+  # Get started gives the token's state after the page shows (a deferred prop).
+  def forge_token_prop
+    get "/acme/settings", headers: inertia.merge("X-Inertia-Partial-Component" => "Settings/GetStarted",
+      "X-Inertia-Partial-Data" => "forge_token")
     assert_response :success
-    assert_equal "Settings/User", response.parsed_body["component"]
-    response.parsed_body.dig("props", kind)
+    assert_equal "Settings/GetStarted", response.parsed_body["component"]
+    response.parsed_body.dig("props", "forge_token")
   end
 
   test "a set sends only the token to the Dispatcher as the user" do
@@ -48,7 +46,7 @@ class UserTokensControllerTest < ActionDispatch::IntegrationTest
 
     put "/acme/settings/user/forge_token", params: { token: " #{SECRET} " }, as: :json, headers: inertia
 
-    assert_redirected_to "/acme/settings/user"
+    assert_redirected_to "/acme/settings"
     assert_equal "Personal Bitbucket token set", flash[:notice]
     assert_requested(:put, TOKEN_URL) { |request| as?(request, @user) }
   end
@@ -63,9 +61,7 @@ class UserTokensControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, SECRET
   end
 
-  test "the page has no Personal Bitbucket token part with no Organization or no Dispatcher, and says why the Dispatcher did not answer" do
-    assert_nil forge_token_prop("/user_settings")
-
+  test "Get started has no Personal Bitbucket token part with no Dispatcher, and says why the Dispatcher did not answer" do
     stub_request(:get, TOKEN_URL).to_timeout
     assert_match "did not answer in time", forge_token_prop["error"]
 
@@ -82,7 +78,7 @@ class UserTokensControllerTest < ActionDispatch::IntegrationTest
 
     delete "/acme/settings/user/forge_token", params: { user_id: other.id }, as: :json, headers: inertia
 
-    assert_redirected_to "/acme/settings/user"
+    assert_redirected_to "/acme/settings"
     assert_equal "Personal Bitbucket token cleared", flash[:notice]
     assert_requested(:delete, TOKEN_URL) { |request| as?(request, @user) && !request.body.to_s.include?(other.id.to_s) }
   end
@@ -90,7 +86,7 @@ class UserTokensControllerTest < ActionDispatch::IntegrationTest
   test "a set with no token, or one that the Dispatcher refuses, shows why on the form" do
     stub_request(:get, TOKEN_URL).to_return(answer)
     put "/acme/settings/user/forge_token", params: { token: "  " }, as: :json, headers: inertia
-    assert_redirected_to "/acme/settings/user"
+    assert_redirected_to "/acme/settings"
     assert_equal({ "forge_token" => "Paste your Personal Bitbucket token." }, inertia_errors)
     assert_not_requested :put, TOKEN_URL
 
@@ -105,7 +101,7 @@ class UserTokensControllerTest < ActionDispatch::IntegrationTest
 
     put "/acme/settings/user/forge_token", params: { token: SECRET }, as: :json, headers: inertia
 
-    assert_redirected_to "/acme/settings/user"
+    assert_redirected_to "/acme/settings"
     assert_match "did not answer in time", inertia_errors["forge_token"]
   end
 
@@ -115,14 +111,14 @@ class UserTokensControllerTest < ActionDispatch::IntegrationTest
 
     delete "/acme/settings/user/forge_token", as: :json, headers: inertia
 
-    assert_redirected_to "/acme/settings/user"
+    assert_redirected_to "/acme/settings"
     assert_nil flash[:notice]
     assert_equal({ "forge_token" => "The token is in use" }, inertia_errors)
 
     stub_request(:delete, TOKEN_URL).to_timeout
     delete "/acme/settings/user/forge_token", as: :json, headers: inertia
 
-    assert_redirected_to "/acme/settings/user"
+    assert_redirected_to "/acme/settings"
     assert_match "did not answer in time", inertia_errors["forge_token"]
   end
 
@@ -139,7 +135,8 @@ class UserTokensControllerTest < ActionDispatch::IntegrationTest
   private
 
   def inertia_errors
-    get "/acme/settings/user", headers: inertia
+    get "/acme/settings", headers: inertia
+    assert_response :success
     response.parsed_body.dig("props", "errors")
   end
 end

@@ -445,13 +445,22 @@ test('a member sets their Personal Bitbucket token, gets the sign-in on by defau
 
     const forgeToken = `ATATT-flow-${RUN}`
     await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })
-    await memberPage.goto(`/${ORG}/settings/user`)
-    const card = memberPage.locator('[data-section="forge-token"]')
+    await memberPage.goto(`/${ORG}/issues`)
+    await memberPage.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings', exact: true }).click()
+    await expect(memberPage, 'one click on Settings opens Get started').toHaveURL(new RegExp(`/${ORG}/settings$`))
+    const machineStep = memberPage.getByRole('region', { name: 'Set up this machine' })
+    await expect(machineStep.getByRole('button', { name: 'Copy command' })).toBeVisible()
+    await expect(machineStep.getByText(/setup-claude-code\.sh/)).toBeVisible()
+    const devStep = memberPage.getByRole('region', { name: 'Set up your dev environments' })
+    await expect(devStep.getByRole('img', { name: 'Not done' })).toBeVisible()
+    const card = devStep.locator('[data-section="forge-token"]')
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Not set')
     await card.getByLabel('Personal Bitbucket token', { exact: true }).fill(forgeToken)
     await card.locator('[data-action="set-forge-token"]').click()
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
     await expect(card.getByLabel('New Personal Bitbucket token', { exact: true })).toHaveValue('')
+    await expect(memberPage, 'the token is set on Get started, which stays open').toHaveURL(new RegExp(`/${ORG}/settings$`))
+    await expect(devStep.getByRole('img', { name: 'Done' })).toBeVisible()
     expect(await memberPage.content(), 'the page never holds the token').not.toContain(forgeToken)
     await card.screenshot({ path: testInfo.outputPath('bitbucket-token-set.png') })
 
@@ -589,7 +598,7 @@ test('a member sets their Personal Bitbucket token, gets the sign-in on by defau
     const wip = await control('GET', `/commits?repo=${repo}&ref=refs/agent-wip/${runId}`)
     expect(wip.authors).toEqual([`${memberName} <${MEMBER.email}>`, `${memberName} <${MEMBER.email}>`])
 
-    await memberPage.goto(`/${ORG}/settings/user`)
+    await memberPage.goto(`/${ORG}/settings`)
     memberPage.once('dialog', dialog => dialog.accept())
     await card.locator('[data-action="clear-forge-token"]').click()
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Not set')
@@ -656,7 +665,7 @@ test('the Dispatcher gives the next dev environment of a branch the data disk re
   try {
     const forgeToken = `ATATT-restore-${RUN}`
     await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })
-    await memberPage.goto(`/${ORG}/settings/user`)
+    await memberPage.goto(`/${ORG}/settings`)
     const card = memberPage.locator('[data-section="forge-token"]')
     await card.getByRole('textbox', { name: /Personal Bitbucket token/ }).fill(forgeToken)
     await card.locator('[data-action="set-forge-token"]').click()

@@ -96,6 +96,10 @@ describe('the Pages group', () => {
     expect(pageItems({ ...context, factoryOn: true }).find(i => i.label === 'Factory memory')?.href).toBe('/acme/factory_memory')
   })
 
+  it('has the Settings page open Get started, the first page of Settings', () => {
+    expect(pageItems({ ...context, factoryOn: false }).find(i => i.label === 'Settings')?.href).toBe('/acme/settings')
+  })
+
   it('has no pages with no Organization', () => {
     expect(pageItems({ ...context, orgSlug: '', factoryOn: true })).toEqual([])
   })

@@ -388,6 +388,10 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await page.getByRole('button', { name: 'Oldest first' }).click()
   await expect(firstStep).toHaveAttribute('data-step', 'person')
 
+  await page.goto(`/${ORG}/settings`)
+  await expect(page.getByRole('region', { name: 'Set up this machine' }).getByRole('img', { name: 'Done' }),
+    'the admin\'s machine uploaded, so Get started marks step 1 done').toBeVisible()
+
   expect(errors).toEqual([])
 })
 

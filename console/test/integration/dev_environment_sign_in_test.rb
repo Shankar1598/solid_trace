@@ -24,7 +24,7 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
     stub_request(:put, SIGN_IN_URL).with { |r| sent = JSON.parse(r.body) }.to_return(answer(body: { set_at: "x" }))
 
     put PATH, headers: inertia
-    assert_redirected_to "/acme/settings/user"
+    assert_redirected_to "/acme/settings"
 
     token = @member.api_tokens.sole
     assert_equal SIGN_IN_SCOPES, token.scopes
@@ -48,7 +48,7 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
 
     put PATH, headers: inertia
 
-    assert_redirected_to "/acme/settings/user"
+    assert_redirected_to "/acme/settings"
     assert_empty @member.api_tokens.reload
     assert_requested :delete, SIGN_IN_URL, times: 1
     assert_equal({ "dev_environment_sign_in" => "The Dispatcher is busy" }, inertia_errors)
@@ -79,7 +79,7 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
 
     delete PATH, headers: inertia
 
-    assert_redirected_to "/acme/settings/user"
+    assert_redirected_to "/acme/settings"
     assert_empty ApiToken.all
     assert_nil BearerToken.authenticate(child)
     assert_requested(:delete, SIGN_IN_URL) { |request| as?(request, @member) }
@@ -253,13 +253,15 @@ class DevEnvironmentSignInTest < ActionDispatch::IntegrationTest
   end
 
   def sign_in_prop
-    get "/acme/settings/user", headers: inertia
+    get "/acme/settings", headers: inertia
     assert_response :success
-    response.parsed_body.dig("props", "dev_environment_sign_in")
+    assert_equal "Settings/GetStarted", response.parsed_body["component"]
+    response.parsed_body.dig("props", "dev_environments", "sign_in")
   end
 
   def inertia_errors
-    get "/acme/settings/user", headers: inertia
+    get "/acme/settings", headers: inertia
+    assert_response :success
     response.parsed_body.dig("props", "errors")
   end
 

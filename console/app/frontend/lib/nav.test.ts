@@ -84,6 +84,8 @@ describe('the sidebar entry of a page', () => {
   })
 
   it('is Settings under settings, and none elsewhere', () => {
+    expect(navSection('/acme/settings')).toBe('settings')
+    expect(navSection('/acme/settings?tab=x')).toBe('settings')
     expect(navSection('/acme/settings/organization')).toBe('settings')
     expect(navSection('/acme/mentions')).toBeNull()
     expect(navSection('/')).toBeNull()
@@ -127,8 +129,9 @@ describe('where switching Organization lands', () => {
   })
 
   it('is the other Organization\'s settings from any Settings page', () => {
-    expect(orgSwitchUrl('/acme/settings/organization_users', 'meta')).toBe('/meta/settings/organization')
-    expect(orgSwitchUrl('/acme/settings/integrations/3/edit', 'meta')).toBe('/meta/settings/organization')
+    expect(orgSwitchUrl('/acme/settings', 'meta')).toBe('/meta/settings')
+    expect(orgSwitchUrl('/acme/settings/organization_users', 'meta')).toBe('/meta/settings')
+    expect(orgSwitchUrl('/acme/settings/integrations/3/edit', 'meta')).toBe('/meta/settings')
   })
 
   it('is the other Organization\'s Issues from a page with no section', () => {
@@ -143,6 +146,10 @@ describe('the sidebar entries', () => {
 
   it('have no Runs entry on an install with no Dispatcher URL', () => {
     expect(labels(false)).toEqual(['Overview', 'Issues', 'Logs', 'Performance', 'Dashboards', 'Monitors', 'Coding agents', 'Projects', 'Settings'])
+  })
+
+  it('have the Settings entry open Get started, the first page of Settings', () => {
+    expect(sidebarItems('acme', false).find(e => e.label === 'Settings')).toEqual({ section: 'settings', label: 'Settings', href: '/acme/settings' })
   })
 
   it('have the Runs entry after Coding agents when the Factory is on', () => {
