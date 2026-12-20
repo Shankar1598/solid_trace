@@ -28,6 +28,7 @@ test.beforeAll(() => {
 test.afterAll(() => {
   rails(`
     User.where(email: [${JSON.stringify(NEW_MEMBER.email)}, ${JSON.stringify(NEW_ADMIN.email)}]).each do |user|
+      ApiToken.where(user: user).delete_all
       OrganizationUser.where(user: user).delete_all
       user.destroy!
     end
@@ -91,6 +92,26 @@ test.describe('a new person', () => {
     await expect(recording(page)).toContainText('An Admin turns on Agent sessions first')
     await expect(recording(page).getByRole('link')).toHaveCount(0)
 
+    expect(errors).toEqual([])
+  })
+
+  test('a new member makes an API token in step 3, sees it in the list at once, and step 3 is done', async ({ page }) => {
+    const errors = watchErrors(page)
+    const name = `Get started ${Date.now()}`
+    await signIn(page, NEW_MEMBER)
+    await page.goto(`/${NEW_ORG}/settings`)
+
+    const mcp = mcpStep(page)
+    await expect(mcp.getByRole('img', { name: 'Not done' })).toBeVisible()
+    await expect(mcp.getByText('No API tokens yet.')).toBeVisible()
+
+    await mcp.getByLabel('Token name', { exact: true }).fill(name)
+    await mcp.getByRole('button', { name: 'Make token' }).click()
+
+    await expect(mcp.getByRole('region', { name: 'New API token' })).toContainText(/st_[A-Za-z0-9_-]{43}/)
+    await expect(mcp.getByRole('table', { name: 'API tokens' }).getByRole('row').filter({ hasText: name })).toBeVisible()
+    await expect(mcp.getByRole('img', { name: 'Done' })).toBeVisible()
+    await expect(mcp.getByRole('img', { name: 'Not done' })).toHaveCount(0)
     expect(errors).toEqual([])
   })
 

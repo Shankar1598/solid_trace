@@ -179,6 +179,30 @@ class GetStartedControllerTest < ActionDispatch::IntegrationTest
     assert_equal true, page.dig("mcp", "done")
   end
 
+  test "step 3 is not done with an API token of the mcp scope in another Organization" do
+    other = join_other_organization(@member)
+    ApiToken.issue!(user: @member, name: "Other Claude Code", scopes: [ "mcp" ], organization_id: other.id)
+    sign_in_as(@member)
+
+    assert_equal false, page.dig("mcp", "done")
+  end
+
+  test "step 3 is done with an API token of no scopes and no Organization, which counts as mcp for every Organization" do
+    ApiToken.issue!(user: @member, name: "Any Organization")
+    sign_in_as(@member)
+
+    assert_equal true, page.dig("mcp", "done")
+  end
+
+  test "step 3 is not done with a Signed-in client of the mcp scope in another Organization" do
+    other = join_other_organization(@member)
+    open_console_at
+    @user = @member
+    access_token(organization: other)
+
+    assert_equal false, page.dig("mcp", "done")
+  end
+
   test "the top line lists the captured repositories" do
     turn_on([ "github.com/acme/shop", "github.com/acme/*" ])
     sign_in_as(@member)
@@ -226,6 +250,12 @@ class GetStartedControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "Settings/GetStarted", response.parsed_body["component"]
     response.parsed_body.dig("props", name)
+  end
+
+  def join_other_organization(user)
+    other = create(:organization, name: "Beta", slug: "beta")
+    create(:organization_user, organization: other, user: user, role: :member)
+    other
   end
 
   def turn_on(entries = [ "github.com/acme/shop" ])
