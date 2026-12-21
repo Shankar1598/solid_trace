@@ -37,7 +37,7 @@ func ticket(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("ticket", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	title := flags.String("title", "", "the ticket's title (one line)")
-	var contracts, tests listFlag
+	var contracts, tests stringList
 	flags.Var(&contracts, "contract", "a commit of the ticket's contract tests (repeat the flag)")
 	flags.Var(&tests, "test", "a command that runs the ticket's tests (repeat the flag)")
 	positional, ok := parseInterspersed(flags, args)
@@ -90,8 +90,6 @@ func status(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// printMove prints what a stage or a ticket call did: the move of the
-// stage, or the reason that the Dispatcher did not apply it.
 func printMove(env Env, what string, answer dispatcherapi.StageAnswer) {
 	if !answer.Applied {
 		reason := answer.Change.Reason
@@ -111,8 +109,6 @@ func stageName(stage string) string {
 	return stage
 }
 
-// note prints the one note line of a call that could not go through, and
-// gives the exit code 0: no call of the factory's record stops the agent.
 func note(env Env, verb, outcome, doing string, err error) int {
 	var refused agentsocket.Error
 	switch {
@@ -125,14 +121,4 @@ func note(env Env, verb, outcome, doing string, err error) int {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: could not %s: %s\n", verb, doing, oneLine(err.Error()))
 	}
 	return 0
-}
-
-// listFlag is a string flag that the command line repeats.
-type listFlag []string
-
-func (l *listFlag) String() string { return strings.Join(*l, ", ") }
-
-func (l *listFlag) Set(v string) error {
-	*l = append(*l, v)
-	return nil
 }

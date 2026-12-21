@@ -359,7 +359,6 @@ func (e *execution) push(environ []string, saved string) string {
 	return e.pushFailed(fmt.Sprintf("the push of the Run's branch before the end failed (%v); its commits are in %s", err, wip))
 }
 
-// pushForPR pushes the tip of the Run's branch, and gives the tip.
 func (e *execution) pushForPR(ctx context.Context, environ []string) (string, error) {
 	tip, err := readBranch(filepath.Join(e.checkout, ".git"), e.task.Branch)
 	if err != nil {

@@ -12,11 +12,9 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// relayStageCall serves one of the stage routes of the agent's socket: it
-// sends the agent's body (decoded into body, or none when body is nil) to
-// the Dispatcher's verb call, and gives the answer back. A 404 of the
-// Dispatcher is an older Dispatcher: the agent's CLI tells it apart from
-// an older wrapper, whose socket has no such route, with the same status.
+// A 404 of the Dispatcher is an older Dispatcher: the agent's CLI tells it
+// apart from an older wrapper, whose socket has no such route, with the
+// same status.
 func (e *execution) relayStageCall(verb, usage string, body func() any) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var send any = struct{}{}
@@ -58,9 +56,9 @@ func (e *execution) relayStageCall(verb, usage string, body func() any) http.Han
 	}
 }
 
-// checkRecordWait is how long a check waits for the Dispatcher to record
-// its result before it answers the agent.
 const checkRecordWait = 10 * time.Second
+
+const stampWait = 30 * time.Second
 
 // sendCheck gives the Dispatcher the result of a check, with no output, so
 // that its rows hold the check before the agent's next call. The check's
@@ -78,8 +76,7 @@ func (e *execution) sendCheck(ctx context.Context, result dispatcherapi.CheckRes
 	}
 }
 
-// stamp gives the commit and the clean-tree flag of the work tree. A
-// stamp is both or none: with no commit, the check has no stamp.
+// A stamp is both or none: with no commit, the check has no stamp.
 func (e *execution) stamp(ctx context.Context, environ []string) (head string, clean bool) {
 	ctx, cancel := context.WithTimeout(ctx, stampWait)
 	defer cancel()
@@ -93,5 +90,3 @@ func (e *execution) stamp(ctx context.Context, environ []string) (head string, c
 	}
 	return strings.TrimSpace(head), strings.TrimSpace(changes) == ""
 }
-
-const stampWait = 30 * time.Second

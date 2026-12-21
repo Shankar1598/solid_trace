@@ -40,13 +40,10 @@ const PRPath = "/pr"
 // CheckPath is the path of a check call on the socket.
 const CheckPath = "/check"
 
-// StagePath is the path of a stage call on the socket.
 const StagePath = "/stage"
 
-// TicketPath is the path of a ticket call on the socket.
 const TicketPath = "/ticket"
 
-// StatusPath is the path of a status call on the socket.
 const StatusPath = "/status"
 
 const prTimeout = 4 * time.Minute
@@ -102,24 +99,18 @@ func Check(ctx context.Context, path string, run dispatcherapi.CheckRun) ([]disp
 	return answer.Checks, err
 }
 
-// Stage sends a stage call to the wrapper on the socket at path, and gives
-// the Dispatcher's answer.
 func Stage(ctx context.Context, path string, event dispatcherapi.StageEvent) (dispatcherapi.StageAnswer, error) {
 	var answer dispatcherapi.StageAnswer
 	err := call(ctx, Client(path), path, StagePath, event, &answer)
 	return answer, err
 }
 
-// Ticket sends a ticket call to the wrapper on the socket at path, and
-// gives the Dispatcher's answer.
 func Ticket(ctx context.Context, path string, event dispatcherapi.TicketEvent) (dispatcherapi.StageAnswer, error) {
 	var answer dispatcherapi.StageAnswer
 	err := call(ctx, Client(path), path, TicketPath, event, &answer)
 	return answer, err
 }
 
-// Status asks the wrapper on the socket at path for the Run stage and the
-// Build tickets of the Run.
 func Status(ctx context.Context, path string) (dispatcherapi.Stages, error) {
 	var stages dispatcherapi.Stages
 	err := call(ctx, Client(path), path, StatusPath, struct{}{}, &stages)
