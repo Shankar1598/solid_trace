@@ -43,7 +43,7 @@ class McpController < ActionController::API
     @bearer = BearerToken.authenticate(secret, issuer: issuer)
     @bearer = nil if @bearer&.oauth? && !Oauth::Issuer.same_resource?(@bearer.resource, issuer.mcp_resource)
     if @bearer
-      @bearer.record_use
+      @bearer.record_use(user_agent: request.user_agent)
     else
       response.set_header("WWW-Authenticate", challenge(token_sent: secret.present?))
       render json: { error: "Send an API token as Authorization: Bearer st_…. Make one in Settings → API tokens & MCP." },

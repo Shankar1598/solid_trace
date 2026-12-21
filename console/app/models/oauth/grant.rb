@@ -3,6 +3,8 @@
 module Oauth
   class Grant < ApplicationRecord
     TOUCH_EVERY = 1.minute
+    # The User-Agent of the SolidTrace CLI: solidtrace/v0.34.4, or solidtrace/dev from a checkout.
+    CLI_USER_AGENT = %r{\Asolidtrace/(dev|v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?)\z}
 
     belongs_to :user
     belongs_to :client, class_name: "Oauth::Client", foreign_key: :oauth_client_id, inverse_of: :grants
@@ -35,11 +37,18 @@ module Oauth
       update_column(:revoked_at, Time.current) if revoked_at.nil?
     end
 
-    def touch_last_used
-      now = Time.current
-      return if last_used_at && last_used_at > now - TOUCH_EVERY
+    def self.cli_version(user_agent)
+      version = user_agent.to_s[CLI_USER_AGENT, 1]
+      version if version && version.length <= 64
+    end
 
-      update_column(:last_used_at, now)
+    def touch_last_used(user_agent: nil)
+      now = Time.current
+      changes = {}
+      changes[:last_used_at] = now unless last_used_at && last_used_at > now - TOUCH_EVERY
+      version = self.class.cli_version(user_agent)
+      changes[:client_version] = version if version && version != client_version
+      update_columns(changes) if changes.any?
     end
 
     private

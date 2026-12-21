@@ -42,6 +42,7 @@ class UserSettingsController < ApplicationController
       organization: { name: grant.organization.name, slug: grant.organization.slug },
       approved_via: grant.approved_via,
       user_agent: grant.user_agent,
+      client_version: grant.client_version,
       approved_at: grant.approved_at.iso8601,
       last_used_at: grant.last_used_at&.iso8601,
     }

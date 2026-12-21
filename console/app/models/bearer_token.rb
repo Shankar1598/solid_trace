@@ -95,7 +95,7 @@ class BearerToken
     @record.client.client_id if oauth?
   end
 
-  def record_use
-    @record.touch_last_used
+  def record_use(user_agent: nil)
+    oauth? ? @record.touch_last_used(user_agent: user_agent) : @record.touch_last_used
   end
 end

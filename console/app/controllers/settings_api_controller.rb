@@ -54,6 +54,6 @@ class SettingsApiController < ActionController::API
       return render json: { error: "two_factor_required", error_description: TWO_FACTOR }, status: :forbidden
     end
 
-    @bearer.record_use
+    @bearer.record_use(user_agent: request.user_agent)
   end
 end

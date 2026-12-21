@@ -47,6 +47,18 @@ class OauthSignedInClientsTest < ActionDispatch::IntegrationTest
     assert_equal Time.current.iso8601, signed_in_clients.first["last_used_at"]
   end
 
+  test "the row shows the CLI version of the last refresh from the SolidTrace CLI, and none for other clients" do
+    tokens = signed_in
+    assert_mcp_works tokens["access_token"]
+    assert_nil signed_in_clients.first["client_version"]
+
+    post oauth_token_url, params: { grant_type: "refresh_token", refresh_token: tokens["refresh_token"], client_id: @client_id },
+                          headers: { "User-Agent" => "solidtrace/v0.34.4" }
+    assert_response :ok
+
+    assert_equal "v0.34.4", signed_in_clients.first["client_version"]
+  end
+
   test "the page under an Organization lists the same clients, also those for another Organization" do
     signed_in(organization: @beta)
 
