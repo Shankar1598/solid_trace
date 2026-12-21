@@ -47,7 +47,6 @@ export interface RunBoard {
   would_refuse: RunBoardRefusal[]
 }
 
-// The deferred prop of the Run page: the board, or why there is none.
 export interface RunBoardAnswer {
   board: RunBoard | null
   error: string | null

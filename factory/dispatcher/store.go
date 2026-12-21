@@ -738,8 +738,7 @@ func (s *store) runWithExecutions(organizationID, id string, at time.Time) (disp
 	return s.readRun(organizationID, id, at, false)
 }
 
-// runWithBoard is runWithExecutions with the stage fields, for the read of one
-// Run. They are in the snapshot of the Executions.
+// runWithBoard also reads the stage fields, in the snapshot of the Executions.
 func (s *store) runWithBoard(organizationID, id string, at time.Time) (dispatcherapi.Run, error) {
 	return s.readRun(organizationID, id, at, true)
 }
