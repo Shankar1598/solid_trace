@@ -23,6 +23,8 @@ const (
 	maxTicketList     = 20
 	maxTicketTitle    = 200
 	maxTestCommand    = 4096
+	maxCheckCommand   = 4096
+	maxRunChecks      = 1000
 	maxStageWordRunes = 64
 	noRunStage        = ""
 	noTicketStage     = ""
@@ -389,12 +391,26 @@ func (s *store) stagesOf(runID string) (dispatcherapi.Stages, error) {
 	return dispatcherapi.Stages{Stage: stage, Tickets: tickets}, err
 }
 
+// saveCheck keeps at most maxRunChecks rows for the Run: the insert and the
+// delete of the oldest rows are one transaction.
 func (s *store) saveCheck(runID, executionID string, c dispatcherapi.CheckResult, at time.Time) error {
-	_, err := s.db.Exec(`INSERT INTO run_checks (run_id, execution_id, name, command, exit_status, passed, started_at,
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO run_checks (run_id, execution_id, name, command, exit_status, passed, started_at,
 		duration_ms, head_commit, clean, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, runID, executionID, c.Name,
 		c.Command, c.ExitStatus, c.Passed, c.StartedAt.UnixMicro(), c.DurationMS, c.HeadCommit, c.Clean,
-		at.UnixMicro())
-	return err
+		at.UnixMicro()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM run_checks WHERE run_id = ? AND seq <= (
+		SELECT seq FROM run_checks WHERE run_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
+		runID, runID, maxRunChecks); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *store) recordPRCall(runID, executionID, head string, at time.Time) error {
@@ -481,10 +497,10 @@ func checkTicketEvent(in dispatcherapi.TicketEvent) string {
 
 func checkCheckResult(c dispatcherapi.CheckResult) string {
 	switch {
-	case len(c.Command) > dispatcherapi.MaxCheckText || len(c.Name) > dispatcherapi.MaxCheckText ||
+	case len(c.Command) > maxCheckCommand || len(c.Name) > dispatcherapi.MaxCheckText ||
 		!utf8.ValidString(c.Command+c.Name):
-		return fmt.Sprintf("a check has a command and a name of UTF-8 text, at most %d bytes each",
-			dispatcherapi.MaxCheckText)
+		return fmt.Sprintf("a check has a command of UTF-8 text with at most %d bytes, and a name with at most %d bytes",
+			maxCheckCommand, dispatcherapi.MaxCheckText)
 	case c.HeadCommit != "" && !validHeadCommit(c.HeadCommit):
 		return "a head commit is 40 to 64 lower case hex digits"
 	}

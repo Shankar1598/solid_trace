@@ -41,12 +41,12 @@ import { cn } from '@/lib/utils'
 import { runChange, type MemoryVersion, type WithPath } from '@/lib/factoryMemory'
 import {
   BOARD_IDLE,
-  BOARD_REFRESH_MS,
   boardIsActive,
   boardNotice,
   boardRefreshed,
   canReadBoard,
   lastBoard,
+  nextBoardWait,
   runBoardView,
   type BoardRefreshEvent,
   type RunBoard as RunBoardData,
@@ -107,7 +107,7 @@ function useRunBoard(answer: RunBoardAnswer | null | undefined, runActive: boole
     setState(current.current)
   }
   const active = boardIsActive(last.current, answer, runActive)
-  useEvery(BOARD_REFRESH_MS, active, () => {
+  useEvery(nextBoardWait(state.failures), active, () => {
     if (!canReadBoard(current.current, active, document.hidden)) return
     step('read')
     router.reload({

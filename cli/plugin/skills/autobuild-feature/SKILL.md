@@ -59,8 +59,8 @@ Keep the files of the build in `run=$(git rev-parse --git-common-dir)/solidtrace
 
 The Dispatcher keeps the **Run stage** of the Run (`criteria`, `design`, `build`, `final_review`, `pr`) and the stage of each **Build ticket** (`contract`, `build`, `verify`, `clean_up`, `review`, `fixing`, `done`, `dropped`). The Run page shows them. A ticket id is the id of the design note's ticket. `step.sh` records the facts that it knows (see above). You and the subagents record the rest, with the commands of the steps below.
 
-- `step.sh` never stops the build. With no `solidtrace`, or an older one, it prints one note line and ends as before. A direct call of `solidtrace stage` or `solidtrace ticket` is different: an older CLI exits 2 with `unknown command`, and with no CLI the shell exits 127. Go on after it. Where a record follows another command with `;`, end it with `|| true`.
-- Do not retry a record. A retried `fail` counts twice.
+- `step.sh` never stops the build. With no `solidtrace`, or an older one, it prints one note line and ends as before. A direct call of `solidtrace stage` or `solidtrace ticket` is different: an older CLI exits 2 with `unknown command`, and with no CLI the shell exits 127. Go on after it. Where a record follows a decision block, join them as steps 3 and 5 show: `&& { <record> || true; }`. A refused block then fails the call and runs no record, and a failed record does not fail the call. Do not join them with `;` after a heredoc: bash cannot parse it.
+- Do not retry a record at once: a retried `fail` counts twice. When a record prints `could not record`, run `solidtrace status`. Run the record again only when the stage of the ticket (or of the Run) did not move.
 - You run `solidtrace stage` only at "design approved" (step 3). The Dispatcher moves the Run to `final_review` and `pr` itself.
 - The contract writer records its commits with `solidtrace ticket <id> contract --contract <SHA> --test '<command>'`: one `--contract` for each commit and one `--test` for each command. Steps 5.1, 5.3 and 6.1 point here.
 
@@ -90,13 +90,26 @@ With no stages printed, continue from `$run/tickets.tsv` and git.
    1. Spawn the designer. Its brief says: first run `solidtrace stage design`; stop after the note; and at the end run `solidtrace ticket <id> add --title "<title>"` for each ticket of the note, in order.
    2. Read the note in full, and decide. Accept an `implementer: opus` mark only when its reason is one of those four risks. For each other reason, such as the look or the copy of a page, the ticket gets Sonnet: the verifier and the review check that risk.
    3. Add your decisions at the end of `design.md`, under **Decisions**, so that each contract writer reads them.
-   4. In one Bash call, run the decision block (`solidtrace review block`, with a decision for each choice), then `; solidtrace stage build || true`. The design is approved.
+   4. In one Bash call, run the decision block (`solidtrace review block`, with a decision for each choice) and then the record, as this code block does. The design is approved.
+
+      ```bash
+      solidtrace review block <<'EOF' && { solidtrace stage build || true; }
+      {"version": 3, "decisions": [ ... ]}
+      EOF
+      ```
 
    The designer is then done. For a design question that the note does not answer during a ticket, decide. For a large one, spawn a fresh designer with the note and the question: it changes the note.
 
 4. **Record the decisions.** Record a decision block with `solidtrace review block`, as `${CLAUDE_SKILL_DIR}/../code-review/findings.md` says in The decision block, each time you choose between options that a reviewer could choose differently, and each time the person decides something. Tell each subagent to do the same in its own transcript, and give it that file's full path.
 
-5. **Build each ticket on a contract.** For each ticket, in order, keep one fail count that starts at 0. To drop a ticket, record a decision block for it, and run `; solidtrace ticket <id> drop || true` in the same Bash call, after the block. Add the ticket's facts: its start (the feature branch's tip) and its paths in each repository that it changes.
+5. **Build each ticket on a contract.** For each ticket, in order, keep one fail count that starts at 0. To drop a ticket, record a decision block for it, and run `solidtrace ticket <id> drop` in the same Bash call, after the block, as this code block does. Add the ticket's facts: its start (the feature branch's tip) and its paths in each repository that it changes.
+
+   ```bash
+   solidtrace review block <<'EOF' && { solidtrace ticket <id> drop || true; }
+   {"version": 3, "decisions": [ ... ]}
+   EOF
+   ```
+
    1. **Contract.** Spawn a fresh contract writer in the ticket's worktree, with the path of `design.md` and the ticket's id. It writes tests from the ticket's criteria that fail now and pass when the ticket is done, and commits them alone, with the trailer `Contract: <ticket>`. After the commit, it runs `ticket <id> contract` (see "The stages"). It replies with the commit's SHA in each repository and the commands that run the tests. Add each SHA as a `contract` fact and each command as a `test` fact.
    2. **Red check.** Run `step.sh "$run" red <ticket>`. Each command must be red, and fail on an assertion, not on a build or load error. When one is not, resume the contract writer with the output.
    3. **Build.** Write the brief: the goal, the ticket's criteria, the design note's path, the paths that the ticket may change, the test commands, the live check, and what is out of scope. Spawn the implementer, with `opus` when you accepted the note's mark in step 3. Its rules: make the contract tests pass and commit; never change a contract test; when a test looks wrong, stop and say why. When it says that a test is wrong, decide. To change the test, resume the ticket's contract writer with your decision. It commits the fix on top of the contract commit, with the same trailer, and runs `ticket <id> contract` (see "The stages") for the fix commit and each changed command. Rebase the implementer's commits on it, and add the fix's SHA as a `contract` fact.

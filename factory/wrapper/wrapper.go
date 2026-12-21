@@ -620,6 +620,12 @@ func (e *execution) sendReport(w http.ResponseWriter, r *http.Request, report *d
 	}
 	commit := e.addArtifacts(report)
 	a, err := e.client.call(ctx, "report", report)
+	if err == nil && a.status == http.StatusBadRequest && slices.ContainsFunc(report.Checks, stamped) {
+		// An older Dispatcher refuses the stamp of a check with 400. The
+		// same report goes again once, without the stamps. A 400 for
+		// another reason comes back to the agent from the second call.
+		a, err = e.client.call(ctx, "report", withoutStamps(report))
+	}
 	if err != nil && e.isMarked() {
 		commit(false)
 		writeProblem(w, http.StatusConflict, errMarked.Error()+": the report stopped")
@@ -638,6 +644,17 @@ func (e *execution) sendReport(w http.ResponseWriter, r *http.Request, report *d
 	e.reported = true
 	e.reportDelivered = report.DeliveredMessages
 	return a, true
+}
+
+func stamped(c dispatcherapi.CheckResult) bool { return c.HeadCommit != "" || c.Clean }
+
+func withoutStamps(report *dispatcherapi.Report) *dispatcherapi.Report {
+	plain := *report
+	plain.Checks = slices.Clone(report.Checks)
+	for i := range plain.Checks {
+		plain.Checks[i].HeadCommit, plain.Checks[i].Clean = "", false
+	}
+	return &plain
 }
 
 func (e *execution) owesReport() bool {

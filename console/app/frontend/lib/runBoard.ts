@@ -72,6 +72,12 @@ export const TICKET_STAGES: { stage: string; label: string }[] = [
 ]
 
 export const BOARD_REFRESH_MS = 5_000
+export const BOARD_BACKOFF_CAP_MS = 60_000
+
+// The wait before the next read: 5 s, and twice as long after each failed read in a row, up to 60 s.
+export function nextBoardWait(failures: number): number {
+  return Math.min(BOARD_BACKOFF_CAP_MS, BOARD_REFRESH_MS * 2 ** Math.max(0, failures))
+}
 
 export interface RunBoardCard {
   id: string
@@ -132,18 +138,18 @@ export const BOARD_FAILED = 'The board did not refresh. It shows the last answer
 
 export interface BoardRefresh {
   reading: boolean
-  failed: boolean
+  failures: number
 }
 
 export type BoardRefreshEvent = 'read' | 'succeeded' | 'failed' | 'finished'
 
-export const BOARD_IDLE: BoardRefresh = { reading: false, failed: false }
+export const BOARD_IDLE: BoardRefresh = { reading: false, failures: 0 }
 
 export function boardRefreshed(state: BoardRefresh, event: BoardRefreshEvent): BoardRefresh {
   switch (event) {
     case 'read': return { ...state, reading: true }
-    case 'succeeded': return { ...state, failed: false }
-    case 'failed': return { ...state, failed: true }
+    case 'succeeded': return { ...state, failures: 0 }
+    case 'failed': return { ...state, failures: state.failures + 1 }
     case 'finished': return { ...state, reading: false }
   }
 }
@@ -164,5 +170,5 @@ export function canReadBoard(state: BoardRefresh, active: boolean, hidden: boole
 export function boardNotice(last: RunBoard | null, answer: RunBoardAnswer | null | undefined, state: BoardRefresh): string | null {
   if (!last) return null
   if (answer?.error) return `The Dispatcher did not give the board: ${answer.error}`
-  return state.failed ? BOARD_FAILED : null
+  return state.failures > 0 ? BOARD_FAILED : null
 }
