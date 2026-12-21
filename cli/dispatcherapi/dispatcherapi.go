@@ -212,6 +212,25 @@ type Run struct {
 	// Memory are the versions of the Factory memory that the Run wrote,
 	// oldest first, with no text. Only the read of one Run gives them.
 	Memory []MemoryVersion `json:"memory,omitempty"`
+	// Stage is the Run stage (RunStageCriteria to RunStagePR). Only the
+	// read of one Run gives it, and the fields below, in the same snapshot
+	// as the Executions. None of them is in the JSON of a Run with no
+	// stage records, except Active.
+	Stage string `json:"stage,omitempty"`
+	// Tickets are the Run's Build tickets, in the order of their add, each
+	// with its LastCheck.
+	Tickets []BuildTicket `json:"tickets,omitempty"`
+	// NotApplied are the last 200 changes that the Dispatcher did not
+	// apply, oldest first.
+	NotApplied []StageChange `json:"not_applied,omitempty"`
+	// WouldRefuse are the last 20 would-refuse rows, oldest first.
+	WouldRefuse []WouldRefuse `json:"would_refuse,omitempty"`
+	// HeadCommit is the head commit of the board: the head commit of the
+	// newest check or would-refuse row of the Run.
+	HeadCommit string `json:"head_commit,omitempty"`
+	// Active is true while the Run is an Active Run (as the glossary says,
+	// with a Run that a person took over).
+	Active bool `json:"active,omitempty"`
 	// DataDisk is the data disk of a dev environment's last VM (nil for a
 	// task Run, and before the create of its first VM).
 	DataDisk *DataDisk `json:"data_disk,omitempty"`
