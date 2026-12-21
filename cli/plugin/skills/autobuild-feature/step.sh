@@ -18,6 +18,12 @@
 #        each contract commit and each test of the repository and no path limit.
 # red    runs each test command of the ticket. A test command that passes is not red.
 #
+# It records the stages with the solidtrace CLI: "add branch <repository> start" records the Run stage criteria,
+# a red check where each command is red records "ticket <ticket> red", and "guard <ticket>" records
+# "ticket <ticket> guard" when it passes and "ticket <ticket> fail" when it fails. "guard branch" records nothing.
+# A record never changes the exit code or the stdout. Its output goes to stderr. With no solidtrace, or one
+# that has no such command, it is one note line at most.
+#
 # It exits 1 when a guard check fails or a test command is not red, and 2 on a usage error.
 set -uo pipefail
 
@@ -26,6 +32,19 @@ usage() {
   sed -n '4,7p' "$0" | sed 's/^# *//' >&2
   exit 2
 }
+# record <solidtrace arguments>: record one stage. It never fails and never prints on stdout.
+record() {
+  command -v solidtrace >/dev/null 2>&1 || return 0
+  local out rc=0
+  out=$(solidtrace "$@" 2>&1 </dev/null) || rc=$?
+  if ((rc == 2)) && [[ $out == *"unknown command"* ]]; then
+    echo "step.sh: this solidtrace has no $1 command: no stage recorded" >&2
+  elif [[ -n $out ]]; then
+    printf '%s\n' "$out" >&2
+  fi
+  return 0
+}
+
 (($# >= 3)) || usage
 run=$1 verb=$2 ticket=$3
 facts=$run/steps.tsv
@@ -35,6 +54,7 @@ if [[ $verb == add ]]; then
   case $5 in start | path | test | contract) ;; *) usage ;; esac
   [[ $6 == *$'\n'* || $3$4 == *$'\t'* ]] && usage
   printf '%s\t%s\t%s\t%s\n' "$3" "$4" "$5" "$6" >>"$facts"
+  [[ $3 == branch && $5 == start ]] && record stage criteria
   exit 0
 fi
 if [[ $verb != guard && $verb != red ]] || (($# != 3)); then usage; fi
@@ -72,6 +92,7 @@ if [[ $verb == red ]]; then
     echo "step.sh: the ticket $ticket has no test command" >&2
     exit 2
   }
+  ((failed)) || record ticket "$ticket" red
   exit "$failed"
 fi
 
@@ -93,4 +114,7 @@ while IFS= read -r repo; do
   echo "== $repo"
   (cd "$repo" && "$here/guard.sh" "${args[@]}") || failed=1
 done <<<"$repos"
+if [[ $ticket != branch ]]; then
+  if ((failed)); then record ticket "$ticket" fail; else record ticket "$ticket" guard; fi
+fi
 exit "$failed"
