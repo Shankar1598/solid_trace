@@ -23,6 +23,7 @@ export interface SignedInClientRow {
   organization: { name: string, slug: string }
   approved_via: 'browser' | 'device'
   user_agent: string | null
+  client_version: string | null
   approved_at: string
   last_used_at: string | null
 }
@@ -77,6 +78,7 @@ export function SignedInClientsCard({ clients }: { clients: SignedInClientRow[] 
                   <div className="text-xs text-muted-foreground">
                     Approved {date(client.approved_at)}
                     {' · '}{client.last_used_at ? `Last used ${formatDistanceToNow(new Date(client.last_used_at))} ago` : 'Never used'}
+                    {client.client_version && <>{' · '}CLI {client.client_version}</>}
                   </div>
                 </div>
                 <Button

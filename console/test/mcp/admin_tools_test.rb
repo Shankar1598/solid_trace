@@ -280,6 +280,20 @@ class McpAdminToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/settings/organization_users", answer.link
   end
 
+  test "list_members gives an admin each member's live CLI sign-ins with their versions, and a member none" do
+    InstanceSetting.current.update!(console_url: "https://console.example.com")
+    signed_in(@member, Oauth::Client.first_party, client_version: "v0.34.4", last_used_at: Time.utc(2026, 12, 20, 10))
+    claude_code = Oauth::Client.create!(kind: "dcr", client_id: "claude-code", name: "Claude Code",
+                                        redirect_uris: [ "http://localhost:4567/callback" ])
+    signed_in(@member, claude_code, client_version: "v0.30.0")
+
+    answer = call_tool(:list_members, user: @admin)
+
+    assert_equal({ "Ada" => [], "Bob" => [ { "version" => "v0.34.4", "last_used_at" => "2026-12-20T10:00:00Z" } ] },
+                 answer.json["members"].to_h { |member| [ member["name"], member["cli_sign_ins"] ] })
+    assert(call_tool(:list_members, user: @member).json["members"].none? { |member| member.key?("cli_sign_ins") })
+  end
+
   test "an admin's invite_member invites someone new, emails them, and answers their invite link" do
     answer = nil
     assert_enqueued_emails 1 do
@@ -325,5 +339,14 @@ class McpAdminToolsTest < ActiveSupport::TestCase
 
     assert answer.error?
     assert_equal "Only an Organization admin can invite members.", answer.text
+  end
+
+  private
+
+  def signed_in(user, client, **columns)
+    grant = Oauth::Grant.create!(user: user, client: client, organization: @acme, scopes: [ "mcp" ],
+                                 resources: [ "https://console.example.com/mcp" ], approved_via: "browser",
+                                 approved_at: Time.current, **columns)
+    Oauth::Token.issue_pair!(grant: grant, resource: "https://console.example.com/mcp")
   end
 end

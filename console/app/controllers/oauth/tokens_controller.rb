@@ -53,7 +53,7 @@ module Oauth
       tokens = token.rotate!(resource: resource)
       return invalid_refresh(revoke: grant) unless tokens
 
-      grant.touch_last_used
+      grant.touch_last_used(user_agent: request.user_agent)
       render json: {
         access_token: tokens[:access_token],
         token_type: "Bearer",

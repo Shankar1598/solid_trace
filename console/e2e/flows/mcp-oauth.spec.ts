@@ -28,9 +28,9 @@ test.afterAll(() => {
 
 const base64url = (bytes: Buffer) => bytes.toString('base64url')
 
-async function mcpWhoami(client: APIRequestContext, token: string) {
+async function mcpWhoami(client: APIRequestContext, token: string, userAgent?: string) {
   return client.post('/mcp', {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json, text/event-stream' },
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json, text/event-stream', ...(userAgent && { 'User-Agent': userAgent }) },
     data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whoami', arguments: {} } },
   })
 }
@@ -84,7 +84,7 @@ test('an MCP client signs in through the browser, calls POST /mcp, and is revoke
   const tokens = await exchanged.json()
   expect(tokens.access_token).toMatch(/^sto_/)
   expect(tokens.refresh_token).toMatch(/^str_/)
-  const called = await mcpWhoami(client, tokens.access_token)
+  const called = await mcpWhoami(client, tokens.access_token, 'solidtrace/v0.34.4')
   expect(called.status()).toBe(200)
   expect(await called.text()).toContain(ADMIN.email)
 
@@ -93,7 +93,7 @@ test('an MCP client signs in through the browser, calls POST /mcp, and is revoke
   await expect(row).toContainText('Not checked')
   await expect(row).toContainText('127.0.0.1')
   await expect(row).toContainText(new RegExp(`${ORG_NAME} · Browser · Chrome on \\w+`))
-  await expect(row).toContainText('Last used less than a minute ago')
+  await expect(row).toContainText('Last used less than a minute ago · CLI v0.34.4')
   await row.getByRole('button', { name: `Revoke ${clientName} in ${ORG_NAME}` }).click()
   const confirm = page.getByRole('alertdialog')
   await expect(confirm).toContainText(`This client can no longer act as you in ${ORG_NAME}.`)
