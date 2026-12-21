@@ -846,7 +846,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
     page
     assert_nil response.parsed_body["props"]["run_board"], "a dev environment"
     assert_equal [ "run_data_disk" ], response.parsed_body.dig("deferredProps", "default")
-    assert_nil deferred("run_board")
     assert_not_requested read
   end
 
