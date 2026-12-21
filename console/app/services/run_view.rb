@@ -14,6 +14,7 @@ class RunView
     "report" => "report.outcome", "pr_opened" => "run.pr.url", "pr_outcome" => "run.pr.outcome",
     "logs_not_sent" => "logs.reason",
   }.freeze
+  CHECK_KEYS = %w[name command exit_status passed started_at head_commit clean].freeze
   # The Run Logs' times come from the agent VM's clock, and the last ones
   # arrive after the end of their Execution.
   LOGS_MARGIN = 1.minute
@@ -84,7 +85,7 @@ class RunView
     check = ticket["last_check"]
     { id: ticket["id"], title: ticket["title"], stage: ticket["stage"], fail_count: ticket["fail_count"].to_i,
       contract_commits: Array(ticket["contract_commits"]), test_commands: Array(ticket["test_commands"]),
-      last_check: check.is_a?(Hash) ? check.slice("name", "command", "exit_status", "passed", "started_at", "head_commit", "clean") : nil,
+      last_check: check.is_a?(Hash) ? { "name" => "", "clean" => false }.merge(check.slice(*CHECK_KEYS).compact) : nil,
       not_applied: changes }
   end
 

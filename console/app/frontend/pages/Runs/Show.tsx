@@ -39,7 +39,19 @@ import {
 } from '@/lib/runs'
 import { cn } from '@/lib/utils'
 import { runChange, type MemoryVersion, type WithPath } from '@/lib/factoryMemory'
-import { BOARD_REFRESH_MS, runBoardView, type RunBoard as RunBoardData, type RunBoardAnswer } from '@/lib/runBoard'
+import {
+  BOARD_IDLE,
+  BOARD_REFRESH_MS,
+  boardIsActive,
+  boardNotice,
+  boardRefreshed,
+  canReadBoard,
+  lastBoard,
+  runBoardView,
+  type BoardRefreshEvent,
+  type RunBoard as RunBoardData,
+  type RunBoardAnswer,
+} from '@/lib/runBoard'
 import { RunBoard } from './components/RunBoard'
 
 interface RunProps {
@@ -85,27 +97,29 @@ function None({ text = 'None' }: { text?: string }) {
   return <span className="text-muted-foreground">{text}</span>
 }
 
-const BOARD_FAILED = 'The board did not refresh. It shows the last answer.'
-
-// The board polls while the Run is active, and keeps the last board when a read fails.
-function useRunBoard(answer: RunBoardAnswer | null | undefined) {
-  const [failed, setFailed] = useState(false)
-  const reading = useRef(false)
+// The board polls while it is active, and keeps the last board when a read fails.
+function useRunBoard(answer: RunBoardAnswer | null | undefined, runActive: boolean) {
+  const [state, setState] = useState(BOARD_IDLE)
+  const current = useRef(BOARD_IDLE)
   const last = useRef<RunBoardData | null>(null)
-  if (answer?.board) last.current = answer.board
-  useEvery(BOARD_REFRESH_MS, last.current?.active === true, () => {
-    if (reading.current) return
-    reading.current = true
+  last.current = lastBoard(last.current, answer)
+  const step = (event: BoardRefreshEvent) => {
+    current.current = boardRefreshed(current.current, event)
+    setState(current.current)
+  }
+  const active = boardIsActive(last.current, answer, runActive)
+  useEvery(BOARD_REFRESH_MS, active, () => {
+    if (!canReadBoard(current.current, active, document.hidden)) return
+    step('read')
     router.reload({
       only: ['run_board'],
-      onSuccess: () => setFailed(false),
-      onHttpException: () => { setFailed(true); return false },
-      onNetworkError: () => { setFailed(true); return false },
-      onFinish: () => { reading.current = false },
+      onSuccess: () => step('succeeded'),
+      onHttpException: () => { step('failed'); return false },
+      onNetworkError: () => { step('failed'); return false },
+      onFinish: () => step('finished'),
     })
   })
-  const error = answer?.error ? `The Dispatcher did not give the board: ${answer.error}` : failed ? BOARD_FAILED : null
-  return { board: last.current, stage: last.current?.stage ?? '', notice: last.current ? error : null }
+  return { board: last.current, notice: boardNotice(last.current, answer, state) }
 }
 
 export default function RunShow({ run: view, run_memory, run_data_disk, run_board }: {
@@ -115,7 +129,7 @@ export default function RunShow({ run: view, run_memory, run_data_disk, run_boar
   run_board?: RunBoardAnswer | null
 }) {
   const run = view.run
-  const { board, stage, notice } = useRunBoard(run_board)
+  const { board, notice } = useRunBoard(run_board, run.active)
   const boardView = runBoardView(board)
   const tone = stateTone(run.state)
   return (
@@ -138,47 +152,49 @@ export default function RunShow({ run: view, run_memory, run_data_disk, run_boar
         }
         actions={view.stop.can && <StopButton path={view.stop.path} />}
       />
-      {!view.event_store.available && (
-        <Card className="border-destructive/40" data-notice="event-store-error">
-          <CardContent className="flex items-start gap-2 py-4 text-sm text-destructive">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            {view.event_store.error}
-          </CardContent>
-        </Card>
-      )}
-      {view.event_store.available && (
-        <div className="space-y-4">
-          {boardView && <RunBoard view={boardView} stage={stage} notice={notice} />}
-          {view.stop.sent_state && view.stop.sent_state !== run.state && (
-            <div className="border border-info/40 bg-info/10 px-3 py-2 text-sm" data-notice="stop-sent">
-              The Dispatcher says that the Run is {stateText(view.stop.sent_state).toLowerCase()}. The stop event shows here when it arrives.
+      <div className="space-y-4">
+        {boardView && <RunBoard view={boardView} notice={notice} />}
+        {!view.event_store.available && (
+          <Card className="border-destructive/40" data-notice="event-store-error">
+            <CardContent className="flex items-start gap-2 py-4 text-sm text-destructive">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              {view.event_store.error}
+            </CardContent>
+          </Card>
+        )}
+        {view.event_store.available && (
+          <>
+            {view.stop.sent_state && view.stop.sent_state !== run.state && (
+              <div className="border border-info/40 bg-info/10 px-3 py-2 text-sm" data-notice="stop-sent">
+                The Dispatcher says that the Run is {stateText(view.stop.sent_state).toLowerCase()}. The stop event shows here when it arrives.
+              </div>
+            )}
+            <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr] xl:items-start">
+              <div className="min-w-0 space-y-4 max-xl:order-1 xl:col-start-1">
+                {view.take_over && <TakeOver takeOver={view.take_over} />}
+                {view.environment && <Environment run={run} environment={view.environment} dataDisk={run_data_disk} listPath={view.list_path} />}
+                {!isEnvironment(run) && (view.report
+                  ? <Report report={view.report} message={view.commands.message} />
+                  : <Section title="Report"><None text={run.active ? 'No report yet. The agent writes one when it ends its work or needs a person.' : 'The agent wrote no report.'} /></Section>)}
+              </div>
+              <div className="min-w-0 max-xl:contents xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:space-y-4">
+                <div className="max-xl:order-2"><Facts view={view} /></div>
+                <div className="max-xl:order-4"><Commands commands={view.commands} /></div>
+              </div>
+              <div className="min-w-0 space-y-4 max-xl:order-3 xl:col-start-1">
+                <Executions executions={view.executions} />
+                {!isEnvironment(run) && (
+                  <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
+                    {run_memory ? <Memory memory={run_memory} /> : <></>}
+                  </Deferred>
+                )}
+                <Events title="Interventions" events={view.interventions} empty="No person steered this Run." />
+                <Events title="Events" events={view.events} empty="No events." start={view.events[0]?.time} />
+              </div>
             </div>
-          )}
-          <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr] xl:items-start">
-            <div className="min-w-0 space-y-4 max-xl:order-1 xl:col-start-1">
-              {view.take_over && <TakeOver takeOver={view.take_over} />}
-              {view.environment && <Environment run={run} environment={view.environment} dataDisk={run_data_disk} listPath={view.list_path} />}
-              {!isEnvironment(run) && (view.report
-                ? <Report report={view.report} message={view.commands.message} />
-                : <Section title="Report"><None text={run.active ? 'No report yet. The agent writes one when it ends its work or needs a person.' : 'The agent wrote no report.'} /></Section>)}
-            </div>
-            <div className="min-w-0 max-xl:contents xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:space-y-4">
-              <div className="max-xl:order-2"><Facts view={view} /></div>
-              <div className="max-xl:order-4"><Commands commands={view.commands} /></div>
-            </div>
-            <div className="min-w-0 space-y-4 max-xl:order-3 xl:col-start-1">
-              <Executions executions={view.executions} />
-              {!isEnvironment(run) && (
-                <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
-                  {run_memory ? <Memory memory={run_memory} /> : <></>}
-                </Deferred>
-              )}
-              <Events title="Interventions" events={view.interventions} empty="No person steered this Run." />
-              <Events title="Events" events={view.events} empty="No events." start={view.events[0]?.time} />
-            </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </div>
     </DashboardLayout>
   )
 }

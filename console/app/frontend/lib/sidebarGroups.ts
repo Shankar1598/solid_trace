@@ -3,22 +3,20 @@ import type { StorageLike } from './recentQueries'
 
 const keyOf = (group: SidebarGroupId) => `solidtrace.sidebarGroup.${group}`
 
-const OLD_GROUP_KEYS: Partial<Record<SidebarGroupId, string>> = { kitchen: 'solidtrace.sidebarGroup.coding_agents' }
+const CODING_AGENTS_KEY = 'solidtrace.sidebarGroup.coding_agents'
 
-function savedChoice(storage: StorageLike, group: SidebarGroupId): string | null {
-  const choice = storage.getItem(keyOf(group))
-  const oldKey = OLD_GROUP_KEYS[group]
-  if (choice !== null || !oldKey) return choice
-  const old = storage.getItem(oldKey)
-  if (old === null) return null
-  storage.setItem(keyOf(group), old)
-  storage.removeItem(oldKey)
-  return old
+// The Kitchen group was the Coding agents group. A choice saved under the old key moves to the new key once.
+function moveCodingAgentsChoice(storage: StorageLike) {
+  const old = storage.getItem(CODING_AGENTS_KEY)
+  if (old === null) return
+  if (storage.getItem(keyOf('kitchen')) === null) storage.setItem(keyOf('kitchen'), old)
+  storage.removeItem(CODING_AGENTS_KEY)
 }
 
 export function groupOpen(storage: StorageLike | null, group: SidebarGroupId, onChildPage: boolean): boolean {
   try {
-    const choice = storage ? savedChoice(storage, group) : null
+    if (storage && group === 'kitchen') moveCodingAgentsChoice(storage)
+    const choice = storage ? storage.getItem(keyOf(group)) : null
     return onChildPage || choice === 'open'
   } catch {
     return onChildPage

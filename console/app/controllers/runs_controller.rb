@@ -6,6 +6,8 @@ class RunsController < ApplicationController
   before_action :open_file_as_full_page, only: :artifacts
   before_action :set_current_org
 
+  LATER_PROPS = { run_memory: :memory, run_board: :board, run_data_disk: :data_disk }.freeze
+
   def index
     view = RunsView.new(organization: @current_org, range: range, filters: RunsView.filters(params))
     props = view.to_h.merge(settings_path: agent_session_settings_path(org_slug: @current_org.slug))
@@ -15,18 +17,9 @@ class RunsController < ApplicationController
 
   def show
     view = RunView.new(organization: @current_org, id: params[:id])
-    raise ActiveRecord::RecordNotFound unless view.found?
-
-    slug = @current_org.slug
-    props = view.to_h do |kind, value|
-      kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_artifacts_path(org_slug: slug, id: params[:id], path: value)
-    end
-    props[:list_path] = runs_path(org_slug: slug)
-    props[:stop] = { can: Dispatcher.on?(@current_org) && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
-                     sent_state: flash[:run_state].presence }
-    deferred = props[:environment].present? ? { run_data_disk: method(:data_disk) } : { run_memory: method(:memory), run_board: method(:board) }
-    later = Dispatcher.on?(@current_org) ? deferred.transform_values { |loader| InertiaRails.defer { loader.call(params[:id]) } } : { deferred.keys.first => nil }
-    render inertia: "Runs/Show", props: { run: props, **later }
+    run = -> { @run_props ||= run_props(view) }
+    environment = partial_reload? ? environment_run? : run.call[:environment].present?
+    render inertia: "Runs/Show", props: { run: run, **later_props(later_keys(environment)) }
   end
 
   def artifacts
@@ -61,6 +54,48 @@ class RunsController < ApplicationController
   end
 
   private
+
+  def partial_reload?
+    request.headers["X-Inertia-Partial-Component"] == "Runs/Show"
+  end
+
+  # A partial reload reads no Run from EventStore. It knows a dev environment from the full load of its page.
+  def environment_run?
+    session[:environment_run] == params[:id]
+  end
+
+  def remember_environment(environment)
+    if environment
+      session[:environment_run] = params[:id]
+    elsif environment_run?
+      session.delete(:environment_run)
+    end
+  end
+
+  def run_props(view)
+    raise ActiveRecord::RecordNotFound unless view.found?
+
+    slug = @current_org.slug
+    props = view.to_h do |kind, value|
+      kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_artifacts_path(org_slug: slug, id: params[:id], path: value)
+    end
+    props[:list_path] = runs_path(org_slug: slug)
+    props[:stop] = { can: Dispatcher.on?(@current_org) && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
+                     sent_state: flash[:run_state].presence }
+    remember_environment(props[:environment].present?)
+    props
+  end
+
+  def later_keys(environment)
+    environment ? [ :run_data_disk ] : [ :run_memory, :run_board ]
+  end
+
+  def later_props(keys)
+    loaders = LATER_PROPS.slice(*keys)
+    return loaders.transform_values { nil } unless Dispatcher.on?(@current_org)
+
+    loaders.transform_values { |name| InertiaRails.defer { send(name, params[:id]) } }
+  end
 
   def memory(id)
     read = dispatcher_read(id)

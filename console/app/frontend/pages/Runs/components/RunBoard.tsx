@@ -3,12 +3,12 @@ import { WarningNotice } from '@/components/WarningNotice'
 import { cn } from '@/lib/utils'
 import { type RunBoardView } from '@/lib/runBoard'
 
-export function RunBoard({ view, stage, notice }: { view: RunBoardView; stage: string; notice: string | null }) {
+export function RunBoard({ view, notice }: { view: RunBoardView; notice: string | null }) {
   return (
     <Panel title="Build tickets" data-section="run-board">
       <div className="space-y-4 p-4 text-sm">
         {notice && <WarningNotice notice="run-board-error">{notice}</WarningNotice>}
-        <ol data-run-stage={stage} aria-label="Run stage" className="flex flex-wrap gap-1.5">
+        <ol data-run-stage={view.stage} aria-label="Run stage" className="flex flex-wrap gap-1.5">
           {view.stages.map(s => (
             <li
               key={s.stage}
@@ -19,7 +19,7 @@ export function RunBoard({ view, stage, notice }: { view: RunBoardView; stage: s
             </li>
           ))}
         </ol>
-        <div className="grid grid-cols-[repeat(8,minmax(9rem,1fr))] gap-2 overflow-x-auto">
+        <div className="grid gap-2 overflow-x-auto" style={{ gridTemplateColumns: `repeat(${view.columns.length}, minmax(9rem, 1fr))` }}>
           {view.columns.map(column => (
             <div key={column.stage} data-stage-column={column.stage} className="min-w-0 space-y-2">
               <h3 className="text-xs font-semibold text-muted-foreground">{column.label} <span className="font-mono">{column.cards.length}</span></h3>

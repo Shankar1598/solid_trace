@@ -16,7 +16,7 @@ A Run is one piece of work that the factory's Dispatcher gives to an agent. A me
 
 ## How to get to it (user POV)
 
-- Sidebar link `Runs`. It is there only when the Organization has a Dispatcher URL.
+- Sidebar group **Kitchen**, link `Runs`. It is there only when the Organization has a Dispatcher URL.
 - `solidtrace start`, `solidtrace runs`, `solidtrace stop`, `solidtrace message`, `solidtrace take-over`, `solidtrace interrupt` and `solidtrace wait` in a terminal, after `solidtrace login --device`.
 - The Project page's Factory section (`/<org>/projects/<project>`).
 - Settings → Integrations → New, kind `Factory`, then a Monitor that tells it.
@@ -43,6 +43,6 @@ Preconditions:
 
 - The fakes are the Runner (each Execution is a local wrapper process), Claude Code (a scripted harness), the Forge and the Tracker. The Dispatcher, the wrapper, the CLI, Console, EventStore and ClickHouse are real. Do not report forge or tracker behavior as verified from these flows.
 - `factoryFlow.start` sets the install's `console_url` and the flow Organization's `dispatcher_url` with `rails runner`, and `stop` puts them back. A flow that is killed in the middle leaves `dispatcher_url` set. Fix it with `"$V" run -- bin/rails runner 'Organization.find_by!(slug: "solid-trace-org").update!(dispatcher_url: nil)'`, or use a new stack.
-- The Runs link is not in the sidebar until the Organization's Dispatcher URL is set. A page without the link on a fresh stack is correct.
+- The Runs link is not in the Kitchen group until the Organization's Dispatcher URL is set. A page without the link on a fresh stack is correct.
 - The first run of a factory flow builds Go binaries, which takes up to 4 minutes. The `beforeAll` timeout is 420 s.
 - `bin/factory-demo` uses `--console-url` and `--ingest-url` with the default dev ports. Always give the stack's own ports, or the demo changes the dev stack on :4001.

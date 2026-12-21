@@ -82,6 +82,7 @@ export interface RunBoardCard {
 }
 
 export interface RunBoardView {
+  stage: string
   stages: { stage: string; label: string; current: boolean }[]
   columns: { stage: string; label: string; cards: RunBoardCard[] }[]
   notApplied: string[]
@@ -107,10 +108,11 @@ function wouldRefuseText(row: RunBoardRefusal): string {
   return `Would refuse ${at}${reasons.length > 0 ? `: ${reasons.join('; ')}` : ''}`
 }
 
-// null: no board to show. A Run with no Build ticket looks as it did before the board.
+// null when the Run has no Build tickets, so the page shows no board.
 export function runBoardView(board: RunBoard | null | undefined): RunBoardView | null {
   if (!board || board.tickets.length === 0) return null
   return {
+    stage: board.stage,
     stages: RUN_STAGES.map(s => ({ ...s, current: s.stage === board.stage })),
     columns: TICKET_STAGES.map(column => ({
       ...column,
@@ -125,4 +127,45 @@ export function runBoardView(board: RunBoard | null | undefined): RunBoardView |
     notApplied: board.not_applied.map(c => c.reason),
     wouldRefuse: board.would_refuse.map(wouldRefuseText),
   }
+}
+
+export const BOARD_FAILED = 'The board did not refresh. It shows the last answer.'
+
+export interface BoardRefresh {
+  reading: boolean
+  failed: boolean
+}
+
+export type BoardRefreshEvent = 'read' | 'succeeded' | 'failed' | 'finished'
+
+export const BOARD_IDLE: BoardRefresh = { reading: false, failed: false }
+
+export function boardRefreshed(state: BoardRefresh, event: BoardRefreshEvent): BoardRefresh {
+  switch (event) {
+    case 'read': return { ...state, reading: true }
+    case 'succeeded': return { ...state, failed: false }
+    case 'failed': return { ...state, failed: true }
+    case 'finished': return { ...state, reading: false }
+  }
+}
+
+// The last board stays when an answer has none, for example when the Dispatcher did not answer.
+export function lastBoard(last: RunBoard | null, answer: RunBoardAnswer | null | undefined): RunBoard | null {
+  return answer?.board ?? last
+}
+
+// With no board yet, an answer of the Dispatcher that gave none (an error) leaves the Run's own state to decide.
+export function boardIsActive(last: RunBoard | null, answer: RunBoardAnswer | null | undefined, runActive: boolean): boolean {
+  if (last) return last.active
+  return answer != null && runActive
+}
+
+export function canReadBoard(state: BoardRefresh, active: boolean, hidden: boolean): boolean {
+  return active && !hidden && !state.reading
+}
+
+export function boardNotice(last: RunBoard | null, answer: RunBoardAnswer | null | undefined, state: BoardRefresh): string | null {
+  if (!last) return null
+  if (answer?.error) return `The Dispatcher did not give the board: ${answer.error}`
+  return state.failed ? BOARD_FAILED : null
 }

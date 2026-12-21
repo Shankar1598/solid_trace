@@ -58,10 +58,11 @@ module McpTools
       final_review or pr; empty for a Run with no Run stage), head_commit (the commit of the newest check or
       would-refuse row), tickets, not_applied and would_refuse. Each of tickets has id, title, stage (contract, build,
       verify, clean_up, review, fixing, done or dropped), fail_count, contract_commits, test_commands, last_check (the
-      newest check of one of its test commands at head_commit, with command, passed, exit_status, started_at,
-      head_commit and clean; null when there is none) and its own not_applied: the changes that the Dispatcher did not
-      apply, each with event, from, to, reason, actor and at. The not_applied of board holds the not-applied changes of
-      the Run stage and of a ticket that does not exist. would_refuse lists the rows that say what a gate on the PR would
+      newest check of one of its test commands at head_commit, with name (empty when the check has none), command,
+      passed, exit_status, started_at, head_commit and clean; null when there is none) and its own not_applied: the
+      changes that the Dispatcher did not apply, each with ticket, event, from, to, reason, actor and at. The not_applied
+      of board holds the not-applied changes of the Run stage (an empty ticket) and of a ticket that does not exist, with
+      the same keys. would_refuse lists the rows that say what a gate on the PR would
       have refused, and it refuses nothing: execution_id, head_commit, open_tickets (each with id and stage),
       no_check_passed (true when no clean check passed at head_commit) and refuses. A Run with no Build tickets has
       empty tickets. board is null, with board_error, when the Dispatcher does not answer.
