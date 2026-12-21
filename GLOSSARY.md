@@ -469,8 +469,8 @@ Where a whole **Run** is in a build with the `autobuild-feature` skill: criteria
 _Avoid_: step (alone), phase, status
 
 **Build ticket**:
-One small part of an `autobuild-feature` build, with its own contract tests: contract, build, verify, clean_up, review, fixing, done or dropped. The agent that runs the build records each change of its stage with `solidtrace ticket`, and the Run page shows each one as a card. It is not a **Tracker ticket** (an item of the team's issue tracker) or an **Agent task** (a step in an agent's own list). The CLI command keeps the short name `ticket`.
-_Avoid_: ticket (alone), task, card
+One small part of an `autobuild-feature` build, with its own contract tests. Its stage is contract, build, verify, clean_up, review, fixing, done or dropped. `step.sh`, the designer, the contract writers and the lead of the build record each change of its stage with `solidtrace ticket`, and the Run page shows each ticket as a card. It is not a **Tracker ticket** (an item of the team's issue tracker) or an **Agent task** (a step in an agent's own list). The CLI command keeps the short name `ticket`.
+_Avoid_: ticket (alone), task
 
 **Hand-back**:
 The end of a **Take-over** in which the person gives the **Run** back to the agent, with a message or none. The work that the person did not commit is saved, and a headless **Execution** continues the same **Agent session** with that work and the message, to its report and PR. Only the person who took the Run over, or an Admin, can hand it back. A take-over that is idle for the idle limit, and has no report, also ends as a hand-back, with the message that the person left.
