@@ -18,8 +18,8 @@ class RunsController < ApplicationController
   def show
     view = RunView.new(organization: @current_org, id: params[:id])
     run = -> { @run_props ||= run_props(view) }
-    environment = partial_reload? ? environment_run? : run.call[:environment].present?
-    render inertia: "Runs/Show", props: { run: run, **later_props(later_keys(environment)) }
+    keys = partial_reload? ? LATER_PROPS.keys : later_keys(run.call[:environment].present?)
+    render inertia: "Runs/Show", props: { run: run, **later_props(keys) }
   end
 
   def artifacts
@@ -59,19 +59,6 @@ class RunsController < ApplicationController
     request.headers["X-Inertia-Partial-Component"] == "Runs/Show"
   end
 
-  # A partial reload reads no Run from EventStore. It knows a dev environment from the full load of its page.
-  def environment_run?
-    session[:environment_run] == params[:id]
-  end
-
-  def remember_environment(environment)
-    if environment
-      session[:environment_run] = params[:id]
-    elsif environment_run?
-      session.delete(:environment_run)
-    end
-  end
-
   def run_props(view)
     raise ActiveRecord::RecordNotFound unless view.found?
 
@@ -82,7 +69,6 @@ class RunsController < ApplicationController
     props[:list_path] = runs_path(org_slug: slug)
     props[:stop] = { can: Dispatcher.on?(@current_org) && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
                      sent_state: flash[:run_state].presence }
-    remember_environment(props[:environment].present?)
     props
   end
 
