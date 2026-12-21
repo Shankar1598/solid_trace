@@ -12,10 +12,9 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// A 404 of the Dispatcher is an older Dispatcher: the agent's CLI tells it
-// apart from an older wrapper, whose socket has no such route, with the
-// same status.
-func (e *execution) relayStageCall(verb, usage string, body func() any) http.HandlerFunc {
+// relayStageCall sends the agent's call to the Dispatcher under verb and gives
+// back its answer. command is the name that the agent ran, for the messages.
+func (e *execution) relayStageCall(verb, command, usage string, body func() any) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var send any = struct{}{}
 		if body != nil {
@@ -29,23 +28,26 @@ func (e *execution) relayStageCall(verb, usage string, body func() any) http.Han
 		defer stop()
 		defer context.AfterFunc(e.marked, stop)()
 		if e.isMarked() {
-			writeProblem(w, http.StatusConflict, errMarked.Error()+": a "+verb+" call now does not count")
+			writeProblem(w, http.StatusConflict, errMarked.Error()+": a "+command+" call now does not count")
 			return
 		}
 		e.mu.Lock()
 		ending := e.ending
 		e.mu.Unlock()
 		if ending {
-			writeProblem(w, http.StatusConflict, "the Execution is ending: a "+verb+" call now does not count")
+			writeProblem(w, http.StatusConflict, "the Execution is ending: a "+command+" call now does not count")
 			return
 		}
 		a, err := e.client.call(ctx, verb, send)
 		switch {
 		case err != nil && e.isMarked():
-			writeProblem(w, http.StatusConflict, errMarked.Error()+": the "+verb+" call stopped")
+			writeProblem(w, http.StatusConflict, errMarked.Error()+": the "+command+" call stopped")
 		case err != nil:
 			writeProblem(w, http.StatusBadGateway, "the wrapper could not send the call: "+err.Error())
 		case a.status == http.StatusNotFound:
+			// An older Dispatcher has no route for the verb. The agent's CLI
+			// reads this 404 as it reads the 404 of an older wrapper, whose
+			// socket has no such route: the factory does not know the call.
 			writeProblem(w, http.StatusNotFound, "the Dispatcher does not know this call")
 		case a.status/100 != 2:
 			writeProblem(w, a.status, a.message)
@@ -56,9 +58,12 @@ func (e *execution) relayStageCall(verb, usage string, body func() any) http.Han
 	}
 }
 
-const checkRecordWait = 10 * time.Second
-
-const stampWait = 30 * time.Second
+const (
+	// checkRecordWait is the time that a check's record gets at the Dispatcher.
+	checkRecordWait = 10 * time.Second
+	// stampWait is the time that the stamp's two git commands get together.
+	stampWait = 30 * time.Second
+)
 
 // sendCheck gives the Dispatcher the result of a check, with no output, so
 // that its rows hold the check before the agent's next call. The check's
@@ -76,7 +81,10 @@ func (e *execution) sendCheck(ctx context.Context, result dispatcherapi.CheckRes
 	}
 }
 
-// A stamp is both or none: with no commit, the check has no stamp.
+// stamp gives the head commit of the work tree and whether the tree is clean.
+// It is both or none: with no commit, the check has no stamp. git takes no
+// optional lock, so its status does not write .git/index while the agent
+// runs git.
 func (e *execution) stamp(ctx context.Context, environ []string) (head string, clean bool) {
 	ctx, cancel := context.WithTimeout(ctx, stampWait)
 	defer cancel()
@@ -84,7 +92,7 @@ func (e *execution) stamp(ctx context.Context, environ []string) (head string, c
 	if err != nil {
 		return "", false
 	}
-	changes, _, err := e.git(ctx, environ, e.workDir, "status", "--porcelain", "--untracked-files=normal")
+	changes, _, err := e.git(ctx, environ, e.workDir, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
 		return "", false
 	}

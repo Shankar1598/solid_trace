@@ -565,11 +565,11 @@ func (e *execution) serveSocket(environ []string) (*http.Server, error) {
 	mux.HandleFunc("POST "+agentsocket.ReportPath, e.report)
 	mux.HandleFunc("POST "+agentsocket.CheckPath, func(w http.ResponseWriter, r *http.Request) { e.check(w, r, environ) })
 	mux.HandleFunc("POST "+agentsocket.PRPath, func(w http.ResponseWriter, r *http.Request) { e.pr(w, r, environ) })
-	mux.HandleFunc("POST "+agentsocket.StagePath, e.relayStageCall("stage",
+	mux.HandleFunc("POST "+agentsocket.StagePath, e.relayStageCall("stage", "stage",
 		"the body must be a JSON object with stage", func() any { return new(dispatcherapi.StageEvent) }))
-	mux.HandleFunc("POST "+agentsocket.TicketPath, e.relayStageCall("ticket",
+	mux.HandleFunc("POST "+agentsocket.TicketPath, e.relayStageCall("ticket", "ticket",
 		"the body must be a JSON object with ticket and event", func() any { return new(dispatcherapi.TicketEvent) }))
-	mux.HandleFunc("POST "+agentsocket.StatusPath, e.relayStageCall("stages", "", nil))
+	mux.HandleFunc("POST "+agentsocket.StatusPath, e.relayStageCall("stages", "status", "", nil))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "the agent's socket has no "+r.Method+" "+r.URL.Path)
 	})
@@ -686,7 +686,10 @@ func (e *execution) pr(w http.ResponseWriter, r *http.Request, environ []string)
 	text.HeadCommit = tip
 	a, err := e.client.callPR(ctx, text)
 	if err == nil && a.status == http.StatusBadRequest {
-		// An older Dispatcher refuses the body that has a head_commit.
+		// Any 400 to a pr call with head_commit goes again without it. An
+		// older Dispatcher that refuses the field then still opens the PR.
+		// A 400 for another reason (a bad title) comes back to the agent
+		// from the second call.
 		text.HeadCommit = ""
 		a, err = e.client.callPR(ctx, text)
 	}

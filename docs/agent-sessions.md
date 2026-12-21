@@ -879,13 +879,19 @@ The wrapper adds the factory's commands to the system prompt of each harness (`c
 - `solidtrace pr --title TEXT --description TEXT`: push the Run's branch and open its PR.
 - `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`.
 
-The agent has three more commands, for an `autobuild-feature` Run. The system prompt does not list them: the skill tells the agent to use them. Each one sends its call through the wrapper's socket to the Dispatcher, which records the Run stage and the stage of each Build ticket. None of them stops a Run. When a command cannot record (it is not in a Run, the wrapper or the Dispatcher is older and does not know the call, or the call fails), it prints one note line and exits 0. Wrong arguments exit 2.
+The agent has three more commands, for an `autobuild-feature` Run. The system prompt does not list them: the skill tells the agent to use them. Each one sends its call through the wrapper's socket to the Dispatcher. The Dispatcher records the Run stage and the stage of each Build ticket. None of them stops a Run. A command that cannot record prints one note line and exits 0. This happens when:
+
+- the command is not in a Run,
+- the wrapper or the Dispatcher is older and does not know the call, or
+- the call fails.
+
+Wrong arguments exit 2.
 
 - `solidtrace stage STAGE`: record the Run stage (`criteria`, `design` or `build`).
 - `solidtrace ticket ID EVENT [--title TEXT] [--contract SHA]... [--test COMMAND]...`: record that a step of the Build ticket ID ended. The Dispatcher moves the ticket, or keeps the call as a "not applied" row with its reason, and the command prints which.
 - `solidtrace status`: print the Run stage and each Build ticket with its stage.
 
-The wrapper stamps each `solidtrace check` with the head commit of the work tree when the check starts, and with a flag that tells if the tree was clean. It sends the check, with no output, to the Dispatcher before it answers the agent. At `solidtrace pr`, the wrapper adds the commit that it pushed, so that the Dispatcher can record what a gate on `pr` would refuse. It refuses nothing: the PR opens in all cases. A Dispatcher that does not know the commit gets the same call again without it.
+The wrapper stamps each `solidtrace check` with two values. One is the head commit of the work tree when the check starts. The other is a flag that tells if the tree was clean. The wrapper sends the check, with no output, to the Dispatcher before it answers the agent. At `solidtrace pr`, the wrapper adds the commit that it pushed. The Dispatcher then records what a gate on `pr` would refuse. The wrapper refuses nothing: the PR opens in all cases. When the Dispatcher refuses the commit with a 400, the wrapper sends the same call again without it.
 
 When the Project's **Agent task list** is on, the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list) comes after the commands. Claude Code keeps the system prompt of the first request of the conversation. A resume uses it again until a compaction.
 
