@@ -202,7 +202,8 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		d.identity = &identityCheck{jwksURL: d.runner.JWKSURL(), http: options.HTTP, now: options.Now}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/task", d.wrapper(d.task))
 		for a, next := range map[runAction]executionHandler{actionReport: d.report, actionPR: d.pr,
-			actionSessionToken: d.token, actionIdleHandBack: d.takeOverIdle, actionCompareEnd: d.compareEnd} {
+			actionSessionToken: d.token, actionIdleHandBack: d.takeOverIdle, actionCompareEnd: d.compareEnd,
+			actionStage: d.stage, actionTicket: d.ticket, actionStages: d.stages, actionChecks: d.checks} {
 			mux.HandleFunc(a.route(), d.wrapper(refusedByExecutionKind(a, next)))
 		}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/end", d.wrapper(d.end))

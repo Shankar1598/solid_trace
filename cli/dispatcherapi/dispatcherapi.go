@@ -271,6 +271,9 @@ const (
 type PRText struct {
 	Title       string `json:"title,omitempty"`
 	Description string `json:"description,omitempty"`
+	// HeadCommit is the commit that the wrapper pushed. Only the wrapper
+	// sets it: the wrapper drops what the agent sends in it.
+	HeadCommit string `json:"head_commit,omitempty"`
 }
 
 // PRBudget is the most time that the Dispatcher gives the forge for a
@@ -424,6 +427,13 @@ type CheckResult struct {
 	// Output is the last MaxCheckLines lines of stdout and stderr
 	// together, at most MaxCheckOutput bytes.
 	Output string `json:"output"`
+	// HeadCommit is the commit that the check's work tree had when the
+	// check started ("" is a check with no stamp: an older wrapper, or
+	// git failed).
+	HeadCommit string `json:"head_commit,omitempty"`
+	// Clean is true when the work tree had no change and no untracked
+	// file when the check started.
+	Clean bool `json:"clean,omitempty"`
 }
 
 // CheckAnswer is the answer to a check call: the checks that it ran.
@@ -2231,4 +2241,135 @@ func (c *Client) send(ctx context.Context, method, path string, body []byte, tok
 		return nil, fmt.Errorf("reach the Dispatcher at %s: %w", c.URL, err)
 	}
 	return resp, nil
+}
+
+// The Run stages, in order (a Run's stage). "" is a Run with no Run stage.
+const (
+	RunStageCriteria    = "criteria"
+	RunStageDesign      = "design"
+	RunStageBuild       = "build"
+	RunStageFinalReview = "final_review"
+	RunStagePR          = "pr"
+)
+
+// The ticket stages (BuildTicket.Stage). TicketDone and TicketDropped are
+// end stages.
+const (
+	TicketContract = "contract"
+	TicketBuild    = "build"
+	TicketVerify   = "verify"
+	TicketCleanUp  = "clean_up"
+	TicketReview   = "review"
+	TicketFixing   = "fixing"
+	TicketDone     = "done"
+	TicketDropped  = "dropped"
+)
+
+// The ticket events (TicketEvent.Event). Each names the step that ended.
+const (
+	EventAdd      = "add"
+	EventContract = "contract"
+	EventRed      = "red"
+	EventGuard    = "guard"
+	EventFail     = "fail"
+	EventVerified = "verified"
+	EventCleaned  = "cleaned"
+	EventFix      = "fix"
+	EventFixed    = "fixed"
+	EventDone     = "done"
+	EventDrop     = "drop"
+)
+
+// The actor kinds of a StageChange.
+const (
+	// StageActorAgent is an agent. Its Person.ID is the Execution's id.
+	StageActorAgent = "agent"
+	// StageActorDispatcher is a rule of the Dispatcher.
+	StageActorDispatcher = "dispatcher"
+)
+
+// StageEvent is the body of 'solidtrace stage STAGE': socket POST /stage,
+// Dispatcher POST /executions/{id}/stage.
+type StageEvent struct {
+	Stage string `json:"stage"`
+}
+
+// TicketEvent is the body of 'solidtrace ticket ID EVENT': socket POST
+// /ticket, Dispatcher POST /executions/{id}/ticket.
+type TicketEvent struct {
+	Ticket          string   `json:"ticket"`
+	Event           string   `json:"event"`
+	Title           string   `json:"title,omitempty"`
+	ContractCommits []string `json:"contract_commits,omitempty"`
+	TestCommands    []string `json:"test_commands,omitempty"`
+}
+
+// StageAnswer is the answer to a stage or a ticket call. Applied false is
+// an illegal change: the Dispatcher kept it as a not-applied row.
+type StageAnswer struct {
+	Applied bool        `json:"applied"`
+	Change  StageChange `json:"change"`
+	// Stage is the Run stage after the call.
+	Stage string `json:"stage"`
+	// Ticket is the ticket after a ticket call (nil: no such ticket).
+	Ticket *BuildTicket `json:"ticket,omitempty"`
+}
+
+// Stages is the answer to 'solidtrace status': socket POST /status,
+// Dispatcher POST /executions/{id}/stages.
+type Stages struct {
+	Stage   string        `json:"stage"`
+	Tickets []BuildTicket `json:"tickets"`
+}
+
+// BuildTicket is one Build ticket of a Run.
+type BuildTicket struct {
+	ID              string    `json:"id"`
+	Title           string    `json:"title"`
+	Stage           string    `json:"stage"`
+	FailCount       int       `json:"fail_count"`
+	ContractCommits []string  `json:"contract_commits"`
+	TestCommands    []string  `json:"test_commands"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	// LastCheck is only in the Run read: the newest check of one of the
+	// ticket's test commands at the Run's head commit (nil: none).
+	LastCheck *CheckResult `json:"last_check,omitempty"`
+}
+
+// StageChange is one row of the Dispatcher's stage changes.
+type StageChange struct {
+	// Ticket is "" for a change of the Run stage.
+	Ticket string `json:"ticket,omitempty"`
+	Event  string `json:"event"`
+	// From is "" for none.
+	From string `json:"from"`
+	// To is, when the change was not applied, the asked stage of a stage
+	// call, else "".
+	To      string `json:"to"`
+	Applied bool   `json:"applied"`
+	// Reason is why the change was not applied.
+	Reason string `json:"reason,omitempty"`
+	// Actor has Kind StageActorAgent or StageActorDispatcher.
+	Actor Person    `json:"actor"`
+	At    time.Time `json:"at"`
+}
+
+// TicketStage is a Build ticket and its stage.
+type TicketStage struct {
+	ID    string `json:"id"`
+	Stage string `json:"stage"`
+}
+
+// WouldRefuse is what a gate on pr would refuse. It refuses nothing.
+type WouldRefuse struct {
+	ExecutionID string `json:"execution_id"`
+	HeadCommit  string `json:"head_commit"`
+	// OpenTickets are the tickets that are not done or dropped.
+	OpenTickets []TicketStage `json:"open_tickets"`
+	// NoCheckPassed is true when no clean check passed at HeadCommit.
+	NoCheckPassed bool `json:"no_check_passed"`
+	// Refuses is true when OpenTickets is not empty or NoCheckPassed.
+	Refuses bool      `json:"refuses"`
+	At      time.Time `json:"at"`
 }
