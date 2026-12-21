@@ -1,7 +1,7 @@
 
 export type NavSection = 'overview' | 'issues' | 'logs' | 'performance' | 'dashboards' | 'monitors' | 'fleet' | 'agent_sessions' | 'review_records' | 'artifacts' | 'factory_memory' | 'runs' | 'projects' | 'settings'
 
-export type SidebarGroupId = 'coding_agents'
+export type SidebarGroupId = 'kitchen'
 
 export type SidebarLink = { section: NavSection; label: string; href: string }
 
@@ -19,9 +19,10 @@ export function sidebarItems(slug: string, factoryOn: boolean): SidebarEntry[] {
     link('dashboards', 'Dashboards'),
     link('monitors', 'Monitors'),
     {
-      group: 'coding_agents',
-      label: 'Coding agents',
+      group: 'kitchen',
+      label: 'Kitchen',
       children: [
+        ...(factoryOn ? [link('runs', 'Runs')] : []),
         link('fleet', 'Fleet'),
         link('agent_sessions', 'Agent sessions'),
         link('review_records', 'Review records'),
@@ -29,7 +30,6 @@ export function sidebarItems(slug: string, factoryOn: boolean): SidebarEntry[] {
         ...(factoryOn ? [link('factory_memory', 'Factory memory')] : []),
       ],
     },
-    ...(factoryOn ? [link('runs', 'Runs')] : []),
     link('projects', 'Projects'),
     link('settings', 'Settings', 'settings/organization'),
   ]

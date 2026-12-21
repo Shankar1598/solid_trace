@@ -3,12 +3,26 @@ import type { StorageLike } from './recentQueries'
 
 const keyOf = (group: SidebarGroupId) => `solidtrace.sidebarGroup.${group}`
 
+// The key that a group had before its rename. A choice under it moves to the new key.
+const OLD_GROUP_KEYS: Partial<Record<SidebarGroupId, string>> = { kitchen: 'solidtrace.sidebarGroup.coding_agents' }
+
+function savedChoice(storage: StorageLike, group: SidebarGroupId): string | null {
+  const choice = storage.getItem(keyOf(group))
+  const oldKey = OLD_GROUP_KEYS[group]
+  if (choice !== null || !oldKey) return choice
+  const old = storage.getItem(oldKey)
+  if (old === null) return null
+  storage.setItem(keyOf(group), old)
+  storage.removeItem(oldKey)
+  return old
+}
+
 export function groupOpen(storage: StorageLike | null, group: SidebarGroupId, onChildPage: boolean): boolean {
-  if (onChildPage) return true
   try {
-    return storage?.getItem(keyOf(group)) === 'open'
+    const choice = storage ? savedChoice(storage, group) : null
+    return onChildPage || choice === 'open'
   } catch {
-    return false
+    return onChildPage
   }
 }
 

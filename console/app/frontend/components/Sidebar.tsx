@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Link, usePage } from '@inertiajs/react'
-import { Gauge, List, GitMerge, Settings, LogOut, ScrollText, Search, LayoutDashboard, BellRing, Bot, Workflow, Check, ChevronsUpDown, Timer, ChevronRight, SquareTerminal, ClipboardCheck, Images, BrainCircuit, Radar } from 'lucide-react'
+import { Gauge, List, GitMerge, Settings, LogOut, ScrollText, Search, LayoutDashboard, BellRing, ChefHat, Workflow, Check, ChevronsUpDown, Timer, ChevronRight, SquareTerminal, ClipboardCheck, Images, BrainCircuit, Radar } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { navSection, orgSwitchUrl, sidebarItems, type NavSection, type SidebarGroup, type SidebarGroupId, type SidebarLink } from '@/lib/nav'
 import { groupOpen, saveGroupOpen } from '@/lib/sidebarGroups'
@@ -18,7 +18,7 @@ const SECTION_ICONS: Record<NavSection, typeof Gauge> = {
   fleet: Radar, agent_sessions: SquareTerminal, review_records: ClipboardCheck, artifacts: Images, factory_memory: BrainCircuit, runs: Workflow, projects: GitMerge, settings: Settings,
 }
 
-const GROUP_ICONS: Record<SidebarGroupId, typeof Gauge> = { coding_agents: Bot }
+const GROUP_ICONS: Record<SidebarGroupId, typeof Gauge> = { kitchen: ChefHat }
 
 const entryClass = (lit: boolean) => cn(
   "flex w-full items-center gap-3 px-3 py-2 text-sm font-medium transition-colors",

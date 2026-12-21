@@ -65,6 +65,39 @@ class RunView
       deletes_at: disk["deletes_at"], deleted_at: disk["deleted_at"] }
   end
 
+  # The board of a Run, from the Dispatcher's read of it: the Run stage, each Build ticket with its last check and
+  # its changes that were not applied, the changes of the Run stage and of a ticket that does not exist, and the
+  # would-refuse rows. The page and get_run give it as it is.
+  def self.board(dispatcher_run)
+    changes = Array(dispatcher_run["not_applied"]).map { |c| board_change(c) }
+    tickets = Array(dispatcher_run["tickets"])
+    ids = tickets.map { |t| t["id"] }
+    {
+      active: dispatcher_run["active"] == true, stage: dispatcher_run["stage"].to_s, head_commit: dispatcher_run["head_commit"].to_s,
+      tickets: tickets.map { |t| board_ticket(t, changes.select { |c| c[:ticket] == t["id"] }) },
+      not_applied: changes.reject { |c| ids.include?(c[:ticket]) },
+      would_refuse: Array(dispatcher_run["would_refuse"]).map { |r| board_refusal(r) },
+    }
+  end
+
+  def self.board_ticket(ticket, changes)
+    check = ticket["last_check"]
+    { id: ticket["id"], title: ticket["title"], stage: ticket["stage"], fail_count: ticket["fail_count"].to_i,
+      contract_commits: Array(ticket["contract_commits"]), test_commands: Array(ticket["test_commands"]),
+      last_check: check.is_a?(Hash) ? check.slice("name", "command", "exit_status", "passed", "started_at", "head_commit", "clean") : nil,
+      not_applied: changes }
+  end
+
+  def self.board_change(change)
+    { ticket: change["ticket"].to_s, event: change["event"], from: change["from"].to_s, to: change["to"].to_s,
+      reason: change["reason"].to_s, actor: change["actor"], at: change["at"] }
+  end
+
+  def self.board_refusal(row)
+    { execution_id: row["execution_id"], head_commit: row["head_commit"], open_tickets: Array(row["open_tickets"]),
+      no_check_passed: row["no_check_passed"] == true, refuses: row["refuses"] == true, at: row["at"] }
+  end
+
   def self.start_steps(events)
     times = {}
     events.each do |log|

@@ -1,6 +1,8 @@
+import { useRef, useState } from 'react'
 import { Deferred, Link, router } from '@inertiajs/react'
 import { format } from 'date-fns'
 import { AlertTriangle, Check, ChevronRight, Copy, FileText, GitPullRequest, Square, X } from 'lucide-react'
+import { useEvery } from '@/components/AutoRefreshPicker'
 import { copyText } from '@/components/copyText'
 import { Markdown } from '@/components/Markdown'
 import { StateLabel, railClass } from '@/components/StateSignal'
@@ -37,6 +39,8 @@ import {
 } from '@/lib/runs'
 import { cn } from '@/lib/utils'
 import { runChange, type MemoryVersion, type WithPath } from '@/lib/factoryMemory'
+import { BOARD_REFRESH_MS, runBoardView, type RunBoard as RunBoardData, type RunBoardAnswer } from '@/lib/runBoard'
+import { RunBoard } from './components/RunBoard'
 
 interface RunProps {
   event_store: { available: boolean; error?: string }
@@ -81,12 +85,38 @@ function None({ text = 'None' }: { text?: string }) {
   return <span className="text-muted-foreground">{text}</span>
 }
 
-export default function RunShow({ run: view, run_memory, run_data_disk }: {
+const BOARD_FAILED = 'The board did not refresh. It shows the last answer.'
+
+// The board polls while the Run is active, and keeps the last board when a read fails.
+function useRunBoard(answer: RunBoardAnswer | null | undefined) {
+  const [failed, setFailed] = useState(false)
+  const reading = useRef(false)
+  const last = useRef<RunBoardData | null>(null)
+  if (answer?.board) last.current = answer.board
+  useEvery(BOARD_REFRESH_MS, last.current?.active === true, () => {
+    if (reading.current) return
+    reading.current = true
+    router.reload({
+      only: ['run_board'],
+      onSuccess: () => setFailed(false),
+      onHttpException: () => { setFailed(true); return false },
+      onNetworkError: () => { setFailed(true); return false },
+      onFinish: () => { reading.current = false },
+    })
+  })
+  const error = answer?.error ? `The Dispatcher did not give the board: ${answer.error}` : failed ? BOARD_FAILED : null
+  return { board: last.current, stage: last.current?.stage ?? '', notice: last.current ? error : null }
+}
+
+export default function RunShow({ run: view, run_memory, run_data_disk, run_board }: {
   run: RunProps
   run_memory?: RunMemory | null
   run_data_disk?: RunDataDiskAnswer | null
+  run_board?: RunBoardAnswer | null
 }) {
   const run = view.run
+  const { board, stage, notice } = useRunBoard(run_board)
+  const boardView = runBoardView(board)
   const tone = stateTone(run.state)
   return (
     <DashboardLayout>
@@ -118,6 +148,7 @@ export default function RunShow({ run: view, run_memory, run_data_disk }: {
       )}
       {view.event_store.available && (
         <div className="space-y-4">
+          {boardView && <RunBoard view={boardView} stage={stage} notice={notice} />}
           {view.stop.sent_state && view.stop.sent_state !== run.state && (
             <div className="border border-info/40 bg-info/10 px-3 py-2 text-sm" data-notice="stop-sent">
               The Dispatcher says that the Run is {stateText(view.stop.sent_state).toLowerCase()}. The stop event shows here when it arrives.

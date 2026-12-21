@@ -53,6 +53,18 @@ module McpTools
       Each version has its Project, name, version, deleted, hash, writer, written_at, and a link to the version on the page of the file.
       A version has no text: get_memory reads the text.
       memory is null, with memory_error, when the Dispatcher does not answer.
+      While the Factory is on, a task Run has board: the Run's stage of the Dispatcher and its Build tickets, from the
+      same read as memory. board has active (true while the Run is an Active Run), stage (criteria, design, build,
+      final_review or pr; empty for a Run with no Run stage), head_commit (the commit of the newest check or
+      would-refuse row), tickets, not_applied and would_refuse. Each of tickets has id, title, stage (contract, build,
+      verify, clean_up, review, fixing, done or dropped), fail_count, contract_commits, test_commands, last_check (the
+      newest check of one of its test commands at head_commit, with command, passed, exit_status, started_at,
+      head_commit and clean; null when there is none) and its own not_applied: the changes that the Dispatcher did not
+      apply, each with event, from, to, reason, actor and at. The not_applied of board holds the not-applied changes of
+      the Run stage and of a ticket that does not exist. would_refuse lists the rows that say what a gate on the PR would
+      have refused, and it refuses nothing: execution_id, head_commit, open_tickets (each with id and stage),
+      no_check_passed (true when no clean check passed at head_commit) and refuses. A Run with no Build tickets has
+      empty tickets. board is null, with board_error, when the Dispatcher does not answer.
       list_runs lists the Runs, start_run starts one, hand_back_run hands a taken-over Run back, and message_run,
       interrupt_run and stop_run message, interrupt and stop one.
     TEXT
@@ -70,6 +82,7 @@ module McpTools
       factory = factory_run(id) if Dispatcher.on?(organization)
       environment = RunView.environment(answer["run"], Array(answer["events"]))
       detail = detail.merge(run_memory(factory)) if factory
+      detail = detail.merge(run_board(factory)) if factory && !environment
       detail = environment.merge(factory ? run_data_disk(factory) : {}).merge(detail) if environment
       json(detail, link: links.run(organization, id))
     end
@@ -98,6 +111,12 @@ module McpTools
       return { memory: nil, memory_error: factory[:error] } if factory[:error]
 
       { memory: with_memory_links(factory[:run]["memory"], version: true) }
+    end
+
+    def run_board(factory)
+      return { board: nil, board_error: factory[:error] } if factory[:error]
+
+      { board: RunView.board(factory[:run]) }
     end
 
     def run_data_disk(factory)

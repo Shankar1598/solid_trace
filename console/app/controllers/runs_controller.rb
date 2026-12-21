@@ -24,9 +24,9 @@ class RunsController < ApplicationController
     props[:list_path] = runs_path(org_slug: slug)
     props[:stop] = { can: Dispatcher.on?(@current_org) && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
                      sent_state: flash[:run_state].presence }
-    key, loader = props[:environment].present? ? [ :run_data_disk, method(:data_disk) ] : [ :run_memory, method(:memory) ]
-    later = Dispatcher.on?(@current_org) ? InertiaRails.defer { loader.call(params[:id]) } : nil
-    render inertia: "Runs/Show", props: { run: props, key => later }
+    deferred = props[:environment].present? ? { run_data_disk: method(:data_disk) } : { run_memory: method(:memory), run_board: method(:board) }
+    later = Dispatcher.on?(@current_org) ? deferred.transform_values { |loader| InertiaRails.defer { loader.call(params[:id]) } } : { deferred.keys.first => nil }
+    render inertia: "Runs/Show", props: { run: props, **later }
   end
 
   def artifacts
@@ -63,21 +63,30 @@ class RunsController < ApplicationController
   private
 
   def memory(id)
-    result = Dispatcher::Result.of { dispatcher_run(id)["memory"] }
-    versions = Array(result.answer).map do |version|
+    read = dispatcher_read(id)
+    versions = Array(read.answer&.dig("memory")).map do |version|
       version.merge("path" => factory_memory_file_path(org_slug: @current_org.slug, project: version["project"],
         name: version["name"], version: version["version"]))
     end
-    { versions: versions, error: result.error }
+    { versions: versions, error: read.error }
   end
 
   def data_disk(id)
-    result = Dispatcher::Result.of { RunView.data_disk(dispatcher_run(id)) }
-    { disk: result.answer, error: result.error }
+    read = dispatcher_read(id)
+    { disk: read.answer && RunView.data_disk(read.answer), error: read.error }
   end
 
-  def dispatcher_run(id)
-    RunView.dispatcher_run(user: current_user, organization: @current_org, id: id)
+  def board(id)
+    read = dispatcher_read(id)
+    { board: read.answer && RunView.board(read.answer), error: read.error }
+  end
+
+  # The deferred props of one request read the Run from the Dispatcher once.
+  def dispatcher_read(id)
+    @dispatcher_reads ||= {}
+    @dispatcher_reads[id] ||= Dispatcher::Result.of do
+      RunView.dispatcher_run(user: current_user, organization: @current_org, id: id)
+    end
   end
 
   def range
