@@ -19,15 +19,18 @@ import (
 )
 
 const (
-	maxBuildTickets   = 50
-	maxTicketList     = 20
-	maxTicketTitle    = 200
-	maxTestCommand    = 4096
-	maxCheckCommand   = 4096
-	maxRunChecks      = 1000
-	maxStageWordRunes = 64
-	noRunStage        = ""
-	noTicketStage     = ""
+	maxBuildTickets    = 50
+	maxTicketList      = 20
+	maxTicketTitle     = 200
+	maxTestCommand     = 4096
+	maxCheckCommand    = 4096
+	maxRunChecks       = 1000
+	maxNotAppliedKept  = 1000
+	maxAppliedKept     = 1000
+	maxWouldRefuseKept = 100
+	maxStageWordRunes  = 64
+	noRunStage         = ""
+	noTicketStage      = ""
 )
 
 var (
@@ -158,10 +161,22 @@ func ticketOf(q rowReader, runID, id string) (*dispatcherapi.BuildTicket, error)
 	return &tickets[0], nil
 }
 
+// appendChange keeps at most maxNotAppliedKept not-applied rows and at most maxAppliedKept applied rows for the
+// Run (the rows of rule 1 are applied rows): the insert and the delete of the oldest rows are in the caller's
+// transaction.
 func appendChange(tx *sql.Tx, runID string, c dispatcherapi.StageChange) error {
-	_, err := tx.Exec(`INSERT INTO stage_changes (run_id, ticket_id, event, from_stage, to_stage, applied, reason,
+	if _, err := tx.Exec(`INSERT INTO stage_changes (run_id, ticket_id, event, from_stage, to_stage, applied, reason,
 		actor_kind, actor_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, runID, c.Ticket, c.Event, c.From, c.To,
-		c.Applied, c.Reason, c.Actor.Kind, c.Actor.ID, c.At.UnixMicro())
+		c.Applied, c.Reason, c.Actor.Kind, c.Actor.ID, c.At.UnixMicro()); err != nil {
+		return err
+	}
+	keep := maxNotAppliedKept
+	if c.Applied {
+		keep = maxAppliedKept
+	}
+	_, err := tx.Exec(`DELETE FROM stage_changes WHERE run_id = ? AND applied = ? AND seq <= (
+		SELECT seq FROM stage_changes WHERE run_id = ? AND applied = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
+		runID, c.Applied, runID, c.Applied, keep)
 	return err
 }
 
@@ -457,8 +472,13 @@ func writeWouldRefuse(tx *sql.Tx, runID, executionID, head string, at time.Time)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO would_refuse (run_id, execution_id, head_commit, open_tickets, no_check_passed, at)
-		VALUES (?, ?, ?, ?, ?, ?)`, runID, executionID, head, list, !passed, at.UnixMicro())
+	if _, err = tx.Exec(`INSERT INTO would_refuse (run_id, execution_id, head_commit, open_tickets, no_check_passed, at)
+		VALUES (?, ?, ?, ?, ?, ?)`, runID, executionID, head, list, !passed, at.UnixMicro()); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`DELETE FROM would_refuse WHERE run_id = ? AND seq <= (
+		SELECT seq FROM would_refuse WHERE run_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
+		runID, runID, maxWouldRefuseKept)
 	return err
 }
 
