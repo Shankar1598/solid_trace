@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -15,11 +16,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/solidtrace/cli/dispatcherapi"
-)
-
-const (
-	eventStageRule = "rule"
-	eventStagePR   = "pr"
 )
 
 const (
@@ -38,12 +34,18 @@ var (
 	headCommitRegex     = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 )
 
+func validHeadCommit(s string) bool { return headCommitRegex.MatchString(s) }
+
 type ticketMove struct {
 	to   string
 	fail bool
 }
 
 type ticketKey struct{ stage, event string }
+
+// ticketTable has the legal changes of a Build ticket. Its key is the stage
+// before the event and the event. "to" is the stage after: "" keeps the stage.
+// "fail" is true when the event adds 1 to the ticket's fail count.
 
 var ticketTable, ticketEvents = func() (map[ticketKey]ticketMove, map[string]bool) {
 	m := map[ticketKey]ticketMove{
@@ -85,6 +87,8 @@ func endTicketStage(stage string) bool {
 	return stage == dispatcherapi.TicketDone || stage == dispatcherapi.TicketDropped
 }
 
+// runStageOrder gives the order of the Run stages. A call of the CLI moves the
+// Run stage only forward, up to build: the Dispatcher's rules set the others.
 var runStageOrder = map[string]int{noRunStage: 0, dispatcherapi.RunStageCriteria: 1, dispatcherapi.RunStageDesign: 2,
 	dispatcherapi.RunStageBuild: 3, dispatcherapi.RunStageFinalReview: 4, dispatcherapi.RunStagePR: 5}
 
@@ -92,7 +96,8 @@ func askableRunStage(stage string) bool {
 	return runStageOrder[stage] >= 1 && runStageOrder[stage] <= runStageOrder[dispatcherapi.RunStageBuild]
 }
 
-var errTicketList = errors.New("a ticket has at most 20 contract commits and 20 test commands")
+var errTicketList = fmt.Errorf("a ticket has at most %d contract commits and %d test commands", maxTicketList,
+	maxTicketList)
 
 type rowReader interface {
 	Query(query string, args ...any) (*sql.Rows, error)
@@ -172,7 +177,9 @@ func moveRunStage(tx *sql.Tx, runID, event, from, to string, actor dispatcherapi
 	return change, appendChange(tx, runID, change)
 }
 
-func applyRule1(tx *sql.Tx, runID string, at time.Time) error {
+// A Run in build or final_review is in final_review when each of its tickets
+// is done or dropped, and in build when not. A Run with no ticket stays.
+func syncRunStageWithTickets(tx *sql.Tx, runID string, at time.Time) error {
 	stage, err := runStage(tx, runID)
 	if err != nil {
 		return err
@@ -191,7 +198,7 @@ func applyRule1(tx *sql.Tx, runID string, at time.Time) error {
 	if want == stage {
 		return nil
 	}
-	_, err = moveRunStage(tx, runID, eventStageRule, stage, want,
+	_, err = moveRunStage(tx, runID, dispatcherapi.EventRule, stage, want,
 		dispatcherapi.Person{Kind: dispatcherapi.StageActorDispatcher}, at)
 	return err
 }
@@ -213,7 +220,7 @@ func (s *store) stageCall(runID, executionID, asked string, at time.Time) (dispa
 			At: at}
 		err = appendChange(tx, runID, answer.Change)
 	} else if answer.Change, err = moveRunStage(tx, runID, asked, from, asked, actor, at); err == nil {
-		err = applyRule1(tx, runID, at)
+		err = syncRunStageWithTickets(tx, runID, at)
 	}
 	if err != nil {
 		return answer, err
@@ -319,7 +326,7 @@ func (s *store) ticketCall(runID, executionID string, in dispatcherapi.TicketEve
 		if err := appendChange(tx, runID, change); err != nil {
 			return answer, err
 		}
-		if err := applyRule1(tx, runID, at); err != nil {
+		if err := syncRunStageWithTickets(tx, runID, at); err != nil {
 			return answer, err
 		}
 		answer.Change = change
@@ -353,17 +360,35 @@ func saveTicket(tx *sql.Tx, runID string, t dispatcherapi.BuildTicket) error {
 	return err
 }
 
+// connReader reads on one connection, so a BEGIN DEFERRED on it fixes one snapshot for all reads.
+type connReader struct{ conn *sql.Conn }
+
+func (c connReader) Query(query string, args ...any) (*sql.Rows, error) {
+	return c.conn.QueryContext(context.Background(), query, args...)
+}
+
+func (c connReader) QueryRow(query string, args ...any) *sql.Row {
+	return c.conn.QueryRowContext(context.Background(), query, args...)
+}
+
+// BEGIN DEFERRED takes no write lock (the database's default is IMMEDIATE).
 func (s *store) stagesOf(runID string) (dispatcherapi.Stages, error) {
-	tx, err := s.db.Begin()
+	ctx := context.Background()
+	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return dispatcherapi.Stages{}, err
 	}
-	defer tx.Rollback()
-	stage, err := runStage(tx, runID)
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN DEFERRED"); err != nil {
+		return dispatcherapi.Stages{}, err
+	}
+	defer func() { _, _ = conn.ExecContext(ctx, "ROLLBACK") }()
+	q := connReader{conn}
+	stage, err := runStage(q, runID)
 	if err != nil {
 		return dispatcherapi.Stages{}, err
 	}
-	tickets, err := ticketsOf(tx, runID)
+	tickets, err := ticketsOf(q, runID)
 	return dispatcherapi.Stages{Stage: stage, Tickets: tickets}, err
 }
 
@@ -386,7 +411,7 @@ func (s *store) recordPRCall(runID, executionID, head string, at time.Time) erro
 		return err
 	}
 	if stage != noRunStage && stage != dispatcherapi.RunStagePR {
-		if _, err := moveRunStage(tx, runID, eventStagePR, stage, dispatcherapi.RunStagePR, agentActor(executionID),
+		if _, err := moveRunStage(tx, runID, dispatcherapi.EventPR, stage, dispatcherapi.RunStagePR, agentActor(executionID),
 			at); err != nil {
 			return err
 		}
@@ -427,7 +452,7 @@ func writeWouldRefuse(tx *sql.Tx, runID, executionID, head string, at time.Time)
 // encoding/json turns each byte that is not UTF-8 into U+FFFD.
 func lossyText(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, utf8.RuneError) }
 
-func stageWord(w string) bool {
+func singleLineWord(w string) bool {
 	return w != "" && utf8.ValidString(w) && utf8.RuneCountInString(w) <= maxStageWordRunes &&
 		!strings.ContainsFunc(w, unicode.IsControl)
 }
@@ -436,13 +461,13 @@ func checkTicketEvent(in dispatcherapi.TicketEvent) string {
 	switch {
 	case !ticketIDPattern.MatchString(in.Ticket):
 		return "a ticket id has 1 to 64 letters, digits, '.', '_' and '-', and starts with a letter or a digit"
-	case !stageWord(in.Event):
-		return "an event is one line of text of at most 64 characters"
+	case !singleLineWord(in.Event):
+		return fmt.Sprintf("an event is one line of text of at most %d characters", maxStageWordRunes)
 	case lossyText(in.Title) || utf8.RuneCountInString(in.Title) > maxTicketTitle ||
 		strings.ContainsFunc(in.Title, unicode.IsControl):
-		return "a title is one line of UTF-8 text of at most 200 characters"
+		return fmt.Sprintf("a title is one line of UTF-8 text of at most %d characters", maxTicketTitle)
 	case len(in.ContractCommits) > maxTicketList || len(in.TestCommands) > maxTicketList:
-		return "a ticket has at most 20 contract commits and 20 test commands"
+		return errTicketList.Error()
 	}
 	for _, c := range in.ContractCommits {
 		if !contractCommitRegex.MatchString(c) {
@@ -451,7 +476,7 @@ func checkTicketEvent(in dispatcherapi.TicketEvent) string {
 	}
 	for _, c := range in.TestCommands {
 		if lossyText(c) || strings.ContainsRune(c, 0) || len(c) > maxTestCommand {
-			return "a test command is UTF-8 text with no NUL, of at most 4096 bytes"
+			return fmt.Sprintf("a test command is UTF-8 text with no NUL, of at most %d bytes", maxTestCommand)
 		}
 	}
 	return ""
@@ -463,7 +488,7 @@ func checkCheckResult(c dispatcherapi.CheckResult) string {
 		!utf8.ValidString(c.Command+c.Name):
 		return fmt.Sprintf("a check has a command and a name of UTF-8 text, at most %d bytes each",
 			dispatcherapi.MaxCheckText)
-	case c.HeadCommit != "" && !headCommitRegex.MatchString(c.HeadCommit):
+	case c.HeadCommit != "" && !validHeadCommit(c.HeadCommit):
 		return "a head commit is 40 to 64 lower case hex digits"
 	}
 	return ""
@@ -482,8 +507,9 @@ func (d *Dispatcher) stage(w http.ResponseWriter, r *http.Request, e storedExecu
 	if !decode(w, r, &call, "the body must be a JSON object with stage") {
 		return
 	}
-	if !stageWord(call.Stage) {
-		writeProblem(w, http.StatusBadRequest, "a stage is one line of text of at most 64 characters")
+	if !singleLineWord(call.Stage) {
+		writeProblem(w, http.StatusBadRequest,
+			fmt.Sprintf("a stage is one line of text of at most %d characters", maxStageWordRunes))
 		return
 	}
 	if d.refuseNotRunning(w, e) {

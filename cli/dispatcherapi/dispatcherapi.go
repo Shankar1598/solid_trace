@@ -2280,6 +2280,14 @@ const (
 	EventDrop     = "drop"
 )
 
+// The events of the rows that the Dispatcher writes for a rule (StageChange.Event).
+// EventRule is the move of the Run stage after a change of a Build ticket.
+// EventPR is the move of the Run stage to pr at a pr call.
+const (
+	EventRule = "rule"
+	EventPR   = "pr"
+)
+
 const (
 	// StageActorAgent is an agent. Its Person.ID is the Execution's id.
 	StageActorAgent = "agent"
@@ -2321,6 +2329,7 @@ type Stages struct {
 	Tickets []BuildTicket `json:"tickets"`
 }
 
+// BuildTicket is one Build ticket of a Run, with its stage and its checks.
 type BuildTicket struct {
 	ID              string    `json:"id"`
 	Title           string    `json:"title"`
@@ -2335,6 +2344,8 @@ type BuildTicket struct {
 	LastCheck *CheckResult `json:"last_check,omitempty"`
 }
 
+// StageChange is one row of the log of stage changes of a Run: a change of
+// the Run stage or of a Build ticket, applied or not.
 type StageChange struct {
 	// Ticket is "" for a change of the Run stage.
 	Ticket string `json:"ticket,omitempty"`
@@ -2352,6 +2363,7 @@ type StageChange struct {
 	At    time.Time `json:"at"`
 }
 
+// TicketStage is a Build ticket's id and its stage.
 type TicketStage struct {
 	ID    string `json:"id"`
 	Stage string `json:"stage"`
