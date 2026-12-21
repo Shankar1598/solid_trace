@@ -2280,7 +2280,6 @@ const (
 	EventDrop     = "drop"
 )
 
-// The actor kinds of a StageChange.
 const (
 	// StageActorAgent is an agent. Its Person.ID is the Execution's id.
 	StageActorAgent = "agent"
@@ -2322,7 +2321,6 @@ type Stages struct {
 	Tickets []BuildTicket `json:"tickets"`
 }
 
-// BuildTicket is one Build ticket of a Run.
 type BuildTicket struct {
 	ID              string    `json:"id"`
 	Title           string    `json:"title"`
@@ -2337,7 +2335,6 @@ type BuildTicket struct {
 	LastCheck *CheckResult `json:"last_check,omitempty"`
 }
 
-// StageChange is one row of the Dispatcher's stage changes.
 type StageChange struct {
 	// Ticket is "" for a change of the Run stage.
 	Ticket string `json:"ticket,omitempty"`
@@ -2355,7 +2352,6 @@ type StageChange struct {
 	At    time.Time `json:"at"`
 }
 
-// TicketStage is a Build ticket and its stage.
 type TicketStage struct {
 	ID    string `json:"id"`
 	Stage string `json:"stage"`

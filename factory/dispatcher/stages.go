@@ -17,7 +17,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The events of a change of the Run stage that no stage call asks for.
 const (
 	eventStageRule = "rule"
 	eventStagePR   = "pr"
@@ -39,8 +38,6 @@ var (
 	headCommitRegex     = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 )
 
-// ticketMove is a legal row of the ticket table: the stage after ("" keeps
-// the stage) and whether the event counts a fail.
 type ticketMove struct {
 	to   string
 	fail bool
@@ -48,9 +45,6 @@ type ticketMove struct {
 
 type ticketKey struct{ stage, event string }
 
-// ticketTable is the table of the ticket events. The key is the stage
-// before (noTicketStage is no ticket) and the event. Each other pair is
-// not applied.
 var ticketTable, ticketEvents = func() (map[ticketKey]ticketMove, map[string]bool) {
 	m := map[ticketKey]ticketMove{
 		{noTicketStage, dispatcherapi.EventAdd}:                   {to: dispatcherapi.TicketContract},
@@ -84,7 +78,6 @@ var ticketTable, ticketEvents = func() (map[ticketKey]ticketMove, map[string]boo
 	return m, events
 }()
 
-// openTicketStages are the ticket stages that are not end stages.
 var openTicketStages = []string{dispatcherapi.TicketContract, dispatcherapi.TicketBuild, dispatcherapi.TicketVerify,
 	dispatcherapi.TicketCleanUp, dispatcherapi.TicketReview, dispatcherapi.TicketFixing}
 
@@ -92,8 +85,6 @@ func endTicketStage(stage string) bool {
 	return stage == dispatcherapi.TicketDone || stage == dispatcherapi.TicketDropped
 }
 
-// runStageOrder gives the place of each Run stage. A call from the CLI
-// asks only for a stage up to build, and only forward (or the same stage).
 var runStageOrder = map[string]int{noRunStage: 0, dispatcherapi.RunStageCriteria: 1, dispatcherapi.RunStageDesign: 2,
 	dispatcherapi.RunStageBuild: 3, dispatcherapi.RunStageFinalReview: 4, dispatcherapi.RunStagePR: 5}
 
@@ -101,8 +92,6 @@ func askableRunStage(stage string) bool {
 	return runStageOrder[stage] >= 1 && runStageOrder[stage] <= runStageOrder[dispatcherapi.RunStageBuild]
 }
 
-// errTicketList is a ticket call that is legal and would give a ticket
-// more than maxTicketList contract commits or test commands.
 var errTicketList = errors.New("a ticket has at most 20 contract commits and 20 test commands")
 
 type rowReader interface {
@@ -142,8 +131,6 @@ func scanTickets(rows *sql.Rows) ([]dispatcherapi.BuildTicket, error) {
 
 const ticketColumns = `id, title, stage, fail_count, contract_commits, test_commands, created_at, updated_at`
 
-// ticketsOf gives the Build tickets of a Run, in the order that they were
-// added.
 func ticketsOf(q rowReader, runID string) ([]dispatcherapi.BuildTicket, error) {
 	rows, err := q.Query(`SELECT `+ticketColumns+` FROM build_tickets WHERE run_id = ? ORDER BY created_at, rowid`,
 		runID)
@@ -165,7 +152,6 @@ func ticketOf(q rowReader, runID, id string) (*dispatcherapi.BuildTicket, error)
 	return &tickets[0], nil
 }
 
-// appendChange appends one row of stage_changes.
 func appendChange(tx *sql.Tx, runID string, c dispatcherapi.StageChange) error {
 	_, err := tx.Exec(`INSERT INTO stage_changes (run_id, ticket_id, event, from_stage, to_stage, applied, reason,
 		actor_kind, actor_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, runID, c.Ticket, c.Event, c.From, c.To,
@@ -177,7 +163,6 @@ func agentActor(executionID string) dispatcherapi.Person {
 	return dispatcherapi.Person{Kind: dispatcherapi.StageActorAgent, ID: executionID}
 }
 
-// moveRunStage sets the Run stage and appends the applied row.
 func moveRunStage(tx *sql.Tx, runID, event, from, to string, actor dispatcherapi.Person,
 	at time.Time) (dispatcherapi.StageChange, error) {
 	change := dispatcherapi.StageChange{Event: event, From: from, To: to, Applied: true, Actor: actor, At: at}
@@ -187,9 +172,6 @@ func moveRunStage(tx *sql.Tx, runID, event, from, to string, actor dispatcherapi
 	return change, appendChange(tx, runID, change)
 }
 
-// applyRule1 is rule 1 of the Dispatcher: when the Run stage is build or
-// final_review and the Run has tickets, the Run stage is final_review when
-// each ticket is done or dropped, and build when not.
 func applyRule1(tx *sql.Tx, runID string, at time.Time) error {
 	stage, err := runStage(tx, runID)
 	if err != nil {
@@ -214,7 +196,6 @@ func applyRule1(tx *sql.Tx, runID string, at time.Time) error {
 	return err
 }
 
-// stageCall is the stage call: it keeps one row, applied or not.
 func (s *store) stageCall(runID, executionID, asked string, at time.Time) (dispatcherapi.StageAnswer, error) {
 	var answer dispatcherapi.StageAnswer
 	tx, err := s.db.Begin()
@@ -227,15 +208,12 @@ func (s *store) stageCall(runID, executionID, asked string, at time.Time) (dispa
 		return answer, err
 	}
 	actor := agentActor(executionID)
-	switch reason := refuseRunStage(from, asked); {
-	case reason != "":
+	if reason := refuseRunStage(from, asked); reason != "" {
 		answer.Change = dispatcherapi.StageChange{Event: asked, From: from, To: asked, Reason: reason, Actor: actor,
 			At: at}
 		err = appendChange(tx, runID, answer.Change)
-	default:
-		if answer.Change, err = moveRunStage(tx, runID, asked, from, asked, actor, at); err == nil {
-			err = applyRule1(tx, runID, at)
-		}
+	} else if answer.Change, err = moveRunStage(tx, runID, asked, from, asked, actor, at); err == nil {
+		err = applyRule1(tx, runID, at)
 	}
 	if err != nil {
 		return answer, err
@@ -247,8 +225,6 @@ func (s *store) stageCall(runID, executionID, asked string, at time.Time) (dispa
 	return answer, tx.Commit()
 }
 
-// refuseRunStage is the reason that the Run stage table does not apply a
-// call that asks for a stage from the Run's stage. "" is a legal call.
 func refuseRunStage(from, asked string) string {
 	switch {
 	case runStageOrder[asked] == 0:
@@ -261,8 +237,6 @@ func refuseRunStage(from, asked string) string {
 	return ""
 }
 
-// refuseTicketEvent is the reason that the ticket table does not apply an
-// event to a ticket (nil is no ticket). "" is a legal event.
 func refuseTicketEvent(id, event string, ticket *dispatcherapi.BuildTicket, tickets int) string {
 	stage := noTicketStage
 	if ticket != nil {
@@ -294,7 +268,6 @@ func addUnique(have, add []string) []string {
 	return out
 }
 
-// ticketCall is the ticket call: it keeps one row, applied or not.
 func (s *store) ticketCall(runID, executionID string, in dispatcherapi.TicketEvent, at time.Time) (dispatcherapi.StageAnswer, error) {
 	var answer dispatcherapi.StageAnswer
 	tx, err := s.db.Begin()
@@ -402,9 +375,6 @@ func (s *store) saveCheck(runID, executionID string, c dispatcherapi.CheckResult
 	return err
 }
 
-// recordPRCall is what a pr call records, in one transaction: rule 2 (the
-// Run stage becomes pr), and, with the commit that the wrapper pushed, the
-// would-refuse row.
 func (s *store) recordPRCall(runID, executionID, head string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -454,19 +424,14 @@ func writeWouldRefuse(tx *sql.Tx, runID, executionID, head string, at time.Time)
 	return err
 }
 
-// lossyText is true for text with U+FFFD. A JSON encoder turns each byte
-// that is not UTF-8 into U+FFFD, so this is the form that text which was
-// not UTF-8 has when it reaches the Dispatcher.
+// encoding/json turns each byte that is not UTF-8 into U+FFFD.
 func lossyText(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, utf8.RuneError) }
 
-// stageWord checks the word of a stage call or a ticket event: text of one
-// line that fits a row.
 func stageWord(w string) bool {
 	return w != "" && utf8.ValidString(w) && utf8.RuneCountInString(w) <= maxStageWordRunes &&
 		!strings.ContainsFunc(w, unicode.IsControl)
 }
 
-// checkTicketEvent is the reason that a ticket call is over the limits.
 func checkTicketEvent(in dispatcherapi.TicketEvent) string {
 	switch {
 	case !ticketIDPattern.MatchString(in.Ticket):
