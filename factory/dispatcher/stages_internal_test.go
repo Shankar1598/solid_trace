@@ -815,7 +815,7 @@ func TestTheChecksCallRefusesACheckOverTheLimitsAndRecordsNothing(t *testing.T) 
 		t.Errorf("the refused checks made %d rows", n)
 	}
 	for name, body := range map[string]map[string]any{
-		"a command of MaxCheckText":      with("command", strings.Repeat("c", dispatcherapi.MaxCheckText)),
+		"a command of 4096 bytes":        with("command", strings.Repeat("c", 4096)),
 		"no head commit":                 with("head_commit", ""),
 		"a head commit of 64 hex digits": with("head_commit", strings.Repeat("0f", 32)),
 	} {
