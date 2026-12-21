@@ -36,6 +36,8 @@ func newStagesWorld(t *testing.T, runIDs ...string) *stagesWorld {
 	t.Cleanup(solidTrace.Close)
 	solidTrace.Token(adminCallerToken, recorder.Answer{Sub: "1", Scope: "run_events:write",
 		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "admin"}}})
+	solidTrace.Token(stagesReaderToken, recorder.Answer{Sub: "100", Username: "ana@example.com", Scope: "factory",
+		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "member"}}})
 	path := filepath.Join(t.TempDir(), "dispatcher.sqlite3")
 	key, _ := base64.StdEncoding.DecodeString(testEncryptionKey)
 	s, err := openStore(path, key)

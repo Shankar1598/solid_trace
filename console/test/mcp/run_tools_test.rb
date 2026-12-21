@@ -321,6 +321,76 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_match "did not answer in time", silent.json["data_disk_error"]
   end
 
+  BOARD_HEAD = "3f1c2ab9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3"
+
+  def board_run
+    agent = { kind: "agent", id: "ex_9" }
+    { id: "r1", memory: [], stage: "build", head_commit: BOARD_HEAD, active: true,
+      tickets: [
+        { id: "T1", title: "Dispatcher", stage: "review", fail_count: 1, contract_commits: [ "9abcdef" ],
+          test_commands: [ "go test ./dispatcher/" ], created_at: "2026-11-15T10:00:00Z", updated_at: "2026-11-15T10:20:00Z",
+          last_check: { name: "", command: "go test ./dispatcher/", exit_status: 0, passed: true, started_at: "2026-11-15T10:19:00Z",
+                        duration_ms: 1200, output: "", head_commit: BOARD_HEAD, clean: true } },
+        { id: "T2", title: "Console", stage: "contract", fail_count: 0, contract_commits: [], test_commands: [],
+          created_at: "2026-11-15T10:00:01Z", updated_at: "2026-11-15T10:00:01Z" }
+      ],
+      not_applied: [
+        { event: "criteria", from: "build", to: "criteria", applied: false, actor: agent, at: "2026-11-15T10:05:00Z",
+          reason: "the Run stage is build: it does not move back to criteria" },
+        { ticket: "T2", event: "guard", from: "contract", to: "", applied: false, actor: agent, at: "2026-11-15T10:06:00Z",
+          reason: "T2: guard is not legal in contract" }
+      ],
+      would_refuse: [
+        { execution_id: "ex_9", head_commit: BOARD_HEAD, open_tickets: [ { id: "T1", stage: "review" }, { id: "T2", stage: "contract" } ],
+          no_check_passed: false, refuses: true, at: "2026-11-15T10:21:00Z" }
+      ] }
+  end
+
+  test "get_run gives a task Run's board while the Factory is on: the Run stage, the tickets with their stages, the changes that were not applied and the would-refuse rows" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    stub_run("r1", summary("r1", state: "running", active: true), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
+    read = stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: board_run.to_json)
+
+    got = call_tool(:get_run, user: @user, run: "r1")
+
+    assert_not got.error?
+    board = got.json["board"]
+    assert_kind_of Hash, board
+    assert_equal [ true, "build", BOARD_HEAD ], board.values_at("active", "stage", "head_commit")
+    assert_equal [ [ "T1", "review", 1 ], [ "T2", "contract", 0 ] ], board["tickets"].map { |t| t.values_at("id", "stage", "fail_count") }
+    assert_equal [ true, BOARD_HEAD, true ], board.dig("tickets", 0, "last_check").values_at("passed", "head_commit", "clean")
+    assert_nil board.dig("tickets", 1, "last_check")
+    assert_equal [ "T2: guard is not legal in contract" ], board.dig("tickets", 1, "not_applied").map { |c| c["reason"] }
+    assert_equal [ "the Run stage is build: it does not move back to criteria" ], board["not_applied"].map { |c| c["reason"] }
+    assert_equal [ [ "ex_9", BOARD_HEAD, [ "T1", "T2" ], false, true ] ],
+      board["would_refuse"].map { |r| [ *r.values_at("execution_id", "head_commit"), r["open_tickets"].map { |o| o["id"] }, *r.values_at("no_check_passed", "refuses") ] }
+    assert_equal [], got.json["memory"]
+    assert_requested read, times: 1
+    %w[board board_error stage tickets fail_count last_check head_commit not_applied would_refuse open_tickets no_check_passed].each do |field|
+      assert_match field, McpTools::GetRun.description
+    end
+
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_timeout
+    silent = call_tool(:get_run, user: @user, run: "r1")
+    assert_not silent.error?
+    assert silent.json.key?("board"), "board is null when the Dispatcher does not answer"
+    assert_nil silent.json["board"]
+    assert_match "did not answer in time", silent.json["board_error"].to_s
+  end
+
+  test "get_run gives no board with the Factory off or for a dev environment" do
+    stub_run("r1", summary("r1", state: "running", active: true), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
+    assert_not call_tool(:get_run, user: @user, run: "r1").json.key?("board"), "the Factory is off"
+
+    @acme.update!(dispatcher_url: DISPATCHER)
+    run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1")
+    stub_run("r1", run, [ event(1, "2026-11-15T10:00:00Z", "queued") ])
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: board_run.to_json)
+    assert_not call_tool(:get_run, user: @user, run: "r1").json.key?("board"), "a dev environment"
+  end
+
   test "get_run gives no attach command for a Closed dev environment, also when its last state is taken_over" do
     stub_run("r1", summary("r1", state: "taken_over", closed: true, run_kind: "environment"),
       [ event(1, "2026-11-15T10:00:00Z", "queued"),

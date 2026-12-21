@@ -62,9 +62,16 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect.poll(() => solidtrace(admin(), ['runs', 'get', ...dispatcher, runId]).out,
     { message: `Run ${runId} is done\n${flow.log()}`, timeout: 90_000, intervals: [1_000] }).toMatch(/^State:\s+done$/m)
 
-  await page.goto(`/${ORG}/issues`)
   const nav = page.getByRole('navigation', { name: 'Main' })
-  const group = nav.getByRole('button', { name: 'Coding agents' })
+  const group = nav.getByRole('button', { name: 'Kitchen' })
+  await page.goto(`/${ORG}/runs/${runId}`)
+  await expect(group).toHaveAttribute('aria-expanded', 'true')
+  await expect(nav.getByRole('link', { name: 'Runs', exact: true }), 'one Runs link: no top-level Runs').toHaveCount(1)
+  const kitchenLinks = nav.locator('[data-sidebar-group="kitchen"] a')
+  await expect(kitchenLinks).toHaveText(['Runs', 'Fleet', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
+  await expect(kitchenLinks.first()).toHaveAttribute('aria-current', 'page')
+
+  await page.goto(`/${ORG}/issues`)
   if ((await group.getAttribute('aria-expanded')) === 'false') await group.click()
   const entries = nav.locator('a').filter({ hasText: /^(Agent sessions|Review records|Artifacts|Factory memory)$/ })
   await expect(entries).toHaveText(['Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])

@@ -44,7 +44,9 @@ test('only an Admin edits the Factory section; a member sees it read-only', asyn
   await memberPage.goto(`/${ORG}/runs`)
   await signIn(memberPage, member(), origin)
   await page.goto(`/${ORG}/runs`)
-  await expect(page.getByRole('link', { name: 'Runs', exact: true })).toBeVisible()
+  const kitchen = page.getByRole('navigation', { name: 'Main' }).locator('[data-sidebar-group="kitchen"]')
+  await expect(kitchen.getByRole('button', { name: 'Kitchen' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(kitchen.getByRole('link', { name: 'Runs', exact: true })).toHaveAttribute('aria-current', 'page')
 
   const dispatcher = ['--dispatcher', stack().dispatcher_url]
   let r = solidtrace(admin(), ['connections', 'set', 'forge', '--kind', 'bitbucket', ...dispatcher], stack().forge_token)

@@ -353,6 +353,15 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     end
   end
 
+
+  test "the server instructions and list_agent_sessions name Kitchen, the sidebar group of the Agent sessions, and not coding agents" do
+    texts = { "the server instructions" => McpServer.build(user: @member, request_url: CONSOLE_URL).instructions,
+              "list_agent_sessions" => McpTools::ListAgentSessions.description }
+    texts.each do |name, text|
+      assert_match "Kitchen", text, name
+      assert_no_match(/coding agents/i, text, name)
+    end
+  end
   private
 
   def row(id, user_id:, cost:, run_id: "", project: "", folder: "", effort: "high", title: id == CART ? "Cart page" : "")

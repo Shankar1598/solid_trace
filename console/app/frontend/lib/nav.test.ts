@@ -139,19 +139,30 @@ describe('where switching Organization lands', () => {
 
 describe('the sidebar entries', () => {
   const labels = (factoryOn: boolean) => sidebarItems('acme', factoryOn).map(e => e.label)
-  const codingAgents = () => sidebarItems('acme', false).find((e): e is SidebarGroup => 'children' in e)!
+  const kitchen = (factoryOn: boolean) => sidebarItems('acme', factoryOn).find((e): e is SidebarGroup => 'children' in e)!
+  const childLabels = (factoryOn: boolean) => kitchen(factoryOn).children.map(c => c.label)
 
-  it('have no Runs entry on an install with no Dispatcher URL', () => {
-    expect(labels(false)).toEqual(['Overview', 'Issues', 'Logs', 'Performance', 'Dashboards', 'Monitors', 'Coding agents', 'Projects', 'Settings'])
+  it('have the Kitchen group, and no top-level Runs entry, with the Factory on and off', () => {
+    const top = ['Overview', 'Issues', 'Logs', 'Performance', 'Dashboards', 'Monitors', 'Kitchen', 'Projects', 'Settings']
+    expect(labels(false)).toEqual(top)
+    expect(labels(true)).toEqual(top)
+    for (const factoryOn of [false, true]) {
+      expect(kitchen(factoryOn)).toMatchObject({ group: 'kitchen', label: 'Kitchen' })
+    }
   })
 
-  it('have the Runs entry after Coding agents when the Factory is on', () => {
-    expect(labels(true).slice(6, 9)).toEqual(['Coding agents', 'Runs', 'Projects'])
-    expect(sidebarItems('acme', true).find(e => e.label === 'Runs')).toEqual({ section: 'runs', label: 'Runs', href: '/acme/runs' })
+  it('have Runs as the first child of Kitchen when the Factory is on', () => {
+    expect(kitchen(true).children[0]).toEqual({ section: 'runs', label: 'Runs', href: '/acme/runs' })
+    expect(childLabels(true)).toEqual(['Runs', 'Fleet', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
   })
 
-  it('group Fleet, Agent sessions, Review records and Artifacts under Coding agents, and nowhere else', () => {
-    expect(codingAgents().children).toEqual([
+  it('have no Runs entry anywhere when the Factory is off', () => {
+    expect(childLabels(false)).not.toContain('Runs')
+    expect(labels(false)).not.toContain('Runs')
+  })
+
+  it('group Fleet, Agent sessions, Review records and Artifacts under Kitchen, and nowhere else', () => {
+    expect(kitchen(false).children).toEqual([
       { section: 'fleet', label: 'Fleet', href: '/acme/fleet' },
       { section: 'agent_sessions', label: 'Agent sessions', href: '/acme/agent_sessions' },
       { section: 'review_records', label: 'Review records', href: '/acme/review_records' },
@@ -163,16 +174,17 @@ describe('the sidebar entries', () => {
   })
 
   it('have no Factory memory entry with the Factory off, and have it after Artifacts with the Factory on', () => {
-    expect(codingAgents().children.map(c => c.label)).not.toContain('Factory memory')
-    const on = sidebarItems('acme', true).find((e): e is SidebarGroup => 'children' in e)!
-    expect(on.children.map(c => c.label)).toEqual(['Fleet', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
-    expect(on.children[4]).toEqual({ section: 'factory_memory', label: 'Factory memory', href: '/acme/factory_memory' })
+    expect(childLabels(false)).not.toContain('Factory memory')
+    expect(kitchen(true).children[5]).toEqual({ section: 'factory_memory', label: 'Factory memory', href: '/acme/factory_memory' })
     expect(labels(true)).not.toContain('Factory memory')
   })
 
-  it('light the group\'s child of each of its pages', () => {
-    const children = codingAgents().children
+  it('light the group\'s child of each of its pages, Runs on the Runs list and a Run\'s page', () => {
+    const children = kitchen(true).children
     const lit = (url: string) => children.filter(c => c.section === navSection(url)).map(c => c.label)
+    expect(lit('/acme/runs')).toEqual(['Runs'])
+    expect(lit('/acme/runs?state=running')).toEqual(['Runs'])
+    expect(lit('/acme/runs/abc')).toEqual(['Runs'])
     expect(lit('/acme/fleet')).toEqual(['Fleet'])
     expect(lit('/acme/agent_sessions?range=30d')).toEqual(['Agent sessions'])
     expect(lit('/acme/agent_sessions/abc')).toEqual(['Agent sessions'])
@@ -180,6 +192,7 @@ describe('the sidebar entries', () => {
     expect(lit('/acme/review_records/record?key=https%3A%2F%2Fgithub.com%2Facme%2Fshop%2Fpull%2F7')).toEqual(['Review records'])
     expect(lit('/acme/artifacts')).toEqual(['Artifacts'])
     expect(lit('/acme/artifacts/0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41')).toEqual(['Artifacts'])
+    expect(lit('/acme/factory_memory/shop/db.md')).toEqual(['Factory memory'])
     expect(lit('/acme/issues')).toEqual([])
     expect(lit('/acme/settings/agent_sessions')).toEqual([])
   })
