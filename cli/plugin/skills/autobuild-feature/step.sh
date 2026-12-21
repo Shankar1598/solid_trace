@@ -32,7 +32,6 @@ usage() {
   sed -n '4,7p' "$0" | sed 's/^# *//' >&2
   exit 2
 }
-# record <solidtrace arguments>: record one stage. It never fails and never prints on stdout.
 record() {
   command -v solidtrace >/dev/null 2>&1 || return 0
   local out rc=0
