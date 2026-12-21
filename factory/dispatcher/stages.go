@@ -29,7 +29,7 @@ const (
 )
 
 var (
-	ticketIDPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	ticketIDRegex       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	contractCommitRegex = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 	headCommitRegex     = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 )
@@ -46,7 +46,6 @@ type ticketKey struct{ stage, event string }
 // ticketTable has the legal changes of a Build ticket. Its key is the stage
 // before the event and the event. "to" is the stage after: "" keeps the stage.
 // "fail" is true when the event adds 1 to the ticket's fail count.
-
 var ticketTable, ticketEvents = func() (map[ticketKey]ticketMove, map[string]bool) {
 	m := map[ticketKey]ticketMove{
 		{noTicketStage, dispatcherapi.EventAdd}:                   {to: dispatcherapi.TicketContract},
@@ -177,8 +176,6 @@ func moveRunStage(tx *sql.Tx, runID, event, from, to string, actor dispatcherapi
 	return change, appendChange(tx, runID, change)
 }
 
-// A Run in build or final_review is in final_review when each of its tickets
-// is done or dropped, and in build when not. A Run with no ticket stays.
 func syncRunStageWithTickets(tx *sql.Tx, runID string, at time.Time) error {
 	stage, err := runStage(tx, runID)
 	if err != nil {
@@ -459,7 +456,7 @@ func singleLineWord(w string) bool {
 
 func checkTicketEvent(in dispatcherapi.TicketEvent) string {
 	switch {
-	case !ticketIDPattern.MatchString(in.Ticket):
+	case !ticketIDRegex.MatchString(in.Ticket):
 		return "a ticket id has 1 to 64 letters, digits, '.', '_' and '-', and starts with a letter or a digit"
 	case !singleLineWord(in.Event):
 		return fmt.Sprintf("an event is one line of text of at most %d characters", maxStageWordRunes)

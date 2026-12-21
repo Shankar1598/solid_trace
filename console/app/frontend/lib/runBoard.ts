@@ -108,7 +108,6 @@ function wouldRefuseText(row: RunBoardRefusal): string {
   return `Would refuse ${at}${reasons.length > 0 ? `: ${reasons.join('; ')}` : ''}`
 }
 
-// null when the Run has no Build tickets, so the page shows no board.
 export function runBoardView(board: RunBoard | null | undefined): RunBoardView | null {
   if (!board || board.tickets.length === 0) return null
   return {
@@ -149,12 +148,10 @@ export function boardRefreshed(state: BoardRefresh, event: BoardRefreshEvent): B
   }
 }
 
-// The last board stays when an answer has none, for example when the Dispatcher did not answer.
 export function lastBoard(last: RunBoard | null, answer: RunBoardAnswer | null | undefined): RunBoard | null {
   return answer?.board ?? last
 }
 
-// With no board yet, an answer of the Dispatcher that gave none (an error) leaves the Run's own state to decide.
 export function boardIsActive(last: RunBoard | null, answer: RunBoardAnswer | null | undefined, runActive: boolean): boolean {
   if (last) return last.active
   return answer != null && runActive

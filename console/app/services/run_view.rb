@@ -66,9 +66,6 @@ class RunView
       deletes_at: disk["deletes_at"], deleted_at: disk["deleted_at"] }
   end
 
-  # The board of a Run, from the Dispatcher's read of it: the Run stage, each Build ticket with its last check and
-  # its changes that were not applied, the changes of the Run stage and of a ticket that does not exist, and the
-  # would-refuse rows. The page and get_run give it as it is.
   def self.board(dispatcher_run)
     changes = Array(dispatcher_run["not_applied"]).map { |c| board_change(c) }
     tickets = Array(dispatcher_run["tickets"])

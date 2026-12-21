@@ -102,7 +102,6 @@ class RunsController < ApplicationController
     { board: read.answer && RunView.board(read.answer), error: read.error }
   end
 
-  # The deferred props of one request read the Run from the Dispatcher once.
   def dispatcher_read(id)
     @dispatcher_reads ||= {}
     @dispatcher_reads[id] ||= Dispatcher::Result.of do

@@ -97,7 +97,6 @@ function None({ text = 'None' }: { text?: string }) {
   return <span className="text-muted-foreground">{text}</span>
 }
 
-// The board polls while it is active, and keeps the last board when a read fails.
 function useRunBoard(answer: RunBoardAnswer | null | undefined, runActive: boolean) {
   const [state, setState] = useState(BOARD_IDLE)
   const current = useRef(BOARD_IDLE)

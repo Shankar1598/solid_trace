@@ -59,15 +59,10 @@ func (e *execution) relayStageCall(verb, command, usage string, body func() any)
 }
 
 const (
-	// checkRecordWait is the time that a check's record gets at the Dispatcher.
 	checkRecordWait = 10 * time.Second
-	// stampWait is the time that the stamp's two git commands get together.
-	stampWait = 30 * time.Second
+	stampWait       = 30 * time.Second
 )
 
-// sendCheck gives the Dispatcher the result of a check, with no output, so
-// that its rows hold the check before the agent's next call. The check's
-// answer does not depend on it: a failure is only logged.
 func (e *execution) sendCheck(ctx context.Context, result dispatcherapi.CheckResult) {
 	ctx, cancel := context.WithTimeout(ctx, checkRecordWait)
 	defer cancel()
