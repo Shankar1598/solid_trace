@@ -43,6 +43,7 @@ import {
   BOARD_IDLE,
   boardIsActive,
   boardNotice,
+  boardReadResult,
   boardRefreshed,
   canReadBoard,
   lastBoard,
@@ -112,7 +113,7 @@ function useRunBoard(answer: RunBoardAnswer | null | undefined, runActive: boole
     step('read')
     router.reload({
       only: ['run_board'],
-      onSuccess: () => step('succeeded'),
+      onSuccess: page => step(boardReadResult(page.props.run_board as RunBoardAnswer | null | undefined)),
       onHttpException: () => { step('failed'); return false },
       onNetworkError: () => { step('failed'); return false },
       onFinish: () => step('finished'),

@@ -154,6 +154,10 @@ export function boardRefreshed(state: BoardRefresh, event: BoardRefreshEvent): B
   }
 }
 
+export function boardReadResult(answer: RunBoardAnswer | null | undefined): 'succeeded' | 'failed' {
+  return answer?.error ? 'failed' : 'succeeded'
+}
+
 export function lastBoard(last: RunBoard | null, answer: RunBoardAnswer | null | undefined): RunBoard | null {
   return answer?.board ?? last
 }
