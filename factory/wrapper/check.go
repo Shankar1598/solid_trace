@@ -64,7 +64,9 @@ func (e *execution) check(w http.ResponseWriter, r *http.Request, environ []stri
 			writeProblem(w, http.StatusConflict, problem)
 			return
 		}
+		head, clean := e.stamp(ctx, environ)
 		result := e.runCheck(ctx, environ, c)
+		result.HeadCommit, result.Clean = head, clean
 		if ctx.Err() != nil {
 			e.record(key, nil)
 			if e.isMarked() {
@@ -73,6 +75,7 @@ func (e *execution) check(w http.ResponseWriter, r *http.Request, environ []stri
 			return
 		}
 		e.record(key, &result)
+		e.sendCheck(ctx, result)
 		answer.Checks = append(answer.Checks, result)
 	}
 	w.Header().Set("Content-Type", "application/json")
