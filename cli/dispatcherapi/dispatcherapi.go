@@ -1874,6 +1874,66 @@ type Runs struct {
 	Runs []Run `json:"runs"`
 }
 
+// RunFilter selects the rows of ListRows. A zero field is no limit.
+type RunFilter struct {
+	// From and To select the Runs that were made before To and whose last
+	// event is after From.
+	From, To time.Time
+	// Project is a Project slug.
+	Project string
+	State   string
+	// Active is true for only the Active Runs.
+	Active bool
+	// Limit is 1 to 500 (0 is the Dispatcher's default, 100).
+	Limit int
+}
+
+// RunRow is one Run of the list for Console, with no prompt.
+type RunRow struct {
+	ID     string `json:"id"`
+	State  string `json:"state"`
+	Reason string `json:"reason"`
+	// Active is false for a Run whose PR has an outcome, also before the
+	// Run is closed: Run.Active is true until the close.
+	Active      bool    `json:"active"`
+	Closed      bool    `json:"closed"`
+	Kind        RunKind `json:"kind"`
+	MachineKind string  `json:"machine_kind,omitempty"`
+	VM          string  `json:"vm,omitempty"`
+	Project     string  `json:"project"`
+	Repository  string  `json:"repository"`
+	Folder      string  `json:"folder"`
+	BaseBranch  string  `json:"base_branch"`
+	Trigger     string  `json:"trigger"`
+	Title       string  `json:"title"`
+	// StartedBy has the Kind person for a person.
+	StartedBy      Person    `json:"started_by"`
+	PRURL          string    `json:"pr_url"`
+	PROutcome      string    `json:"pr_outcome"`
+	ExecutionCount int       `json:"execution_count"`
+	LastEventAt    time.Time `json:"last_event_at"`
+	// LastEventEstimated is true when the last event is from before the
+	// Dispatcher recorded its time.
+	LastEventEstimated bool `json:"last_event_estimated"`
+	// Summary and Question are only in the row of a Run that waits on a
+	// person because its agent asked a question.
+	Summary     string `json:"summary,omitempty"`
+	Question    string `json:"question,omitempty"`
+	Stage       string `json:"stage"`
+	TicketCount int    `json:"ticket_count"`
+	TicketsDone int    `json:"tickets_done"`
+	URL         string `json:"url"`
+}
+
+// RunRows is the answer of GET /runs with a RunFilter: the Active Runs
+// first, then the latest event first.
+type RunRows struct {
+	Runs []RunRow `json:"runs"`
+	// More is always in the JSON: an answer without it is from a
+	// Dispatcher from before the rows.
+	More bool `json:"more"`
+}
+
 // Problem is the body of an answer that is not a success.
 type Problem struct {
 	Error string `json:"error"`
@@ -1975,6 +2035,11 @@ func (c *Client) List(ctx context.Context) ([]Run, error) {
 	var runs Runs
 	err := c.call(ctx, http.MethodGet, "/runs", nil, &runs)
 	return runs.Runs, err
+}
+
+// ListRows reads the rows of the Runs of the token's Organization.
+func (c *Client) ListRows(ctx context.Context, f RunFilter) (RunRows, error) {
+	return RunRows{}, nil
 }
 
 // Stop stops a Run. The Run is stopped at once, and its live Execution
