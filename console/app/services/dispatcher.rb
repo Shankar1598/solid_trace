@@ -35,7 +35,7 @@ class Dispatcher
   READ_TIMEOUT = 10
   SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze
   STATUS_PATH = "/api/v1/status"
-  # The first release whose Dispatcher gives the Run state that Console reads. Only the texts use it.
+  # The first release whose Dispatcher gives the Run state that Console reads.
   NEEDED_VERSION = "v0.36.0"
 
   def self.on?(organization)

@@ -1882,7 +1882,8 @@ const (
 	MaxRunRows     = 500
 )
 
-// RunFilter selects the rows of ListRows. A zero field is no limit.
+// RunFilter selects the rows of ListRows. A zero From, To, Project, State
+// or Active selects all.
 type RunFilter struct {
 	// From and To select the Runs that were made before To and whose last
 	// event is after From.

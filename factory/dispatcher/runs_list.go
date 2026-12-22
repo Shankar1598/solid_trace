@@ -17,8 +17,6 @@ const maxRowText = 1000
 
 const rowClosedSQL = `(r.closed_at IS NOT NULL OR r.pr_outcome != '')`
 
-// rowActiveSQL is not activeRunSQL: a Run whose PR has an outcome is not
-// active here, also before its close.
 const rowActiveSQL = `(NOT ` + rowClosedSQL + ` AND (r.pr_url != '' OR r.state IN ('` + dispatcherapi.StateQueued + `', '` +
 	dispatcherapi.StateRunning + `', '` + dispatcherapi.StateWaitingOnPerson + `', '` +
 	dispatcherapi.StateWaitingOnAccountLimit + `', '` + dispatcherapi.StateTakenOver + `')))`
