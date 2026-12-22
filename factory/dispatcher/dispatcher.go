@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -473,6 +474,10 @@ func (d *Dispatcher) getRun(w http.ResponseWriter, r *http.Request, p person) {
 }
 
 func (d *Dispatcher) listRuns(w http.ResponseWriter, r *http.Request, p person) {
+	if query := r.URL.Query(); slices.ContainsFunc(runFilterNames, query.Has) {
+		d.listRunRows(w, query, p)
+		return
+	}
 	runs, err := d.store.runs(p.organization.id, listLimit)
 	if err != nil {
 		d.serverError(w, "list Runs", err)
@@ -498,8 +503,12 @@ func (d *Dispatcher) listActiveRuns(w http.ResponseWriter, r *http.Request, p pe
 
 func (d *Dispatcher) withURL(run dispatcherapi.Run, p person) dispatcherapi.Run {
 	run.Organization = p.organization.slug
-	run.URL = d.config.SolidTraceURL + "/" + run.Organization + "/runs/" + run.ID
+	run.URL = d.runURL(p, run.ID)
 	return run
+}
+
+func (d *Dispatcher) runURL(p person, id string) string {
+	return d.config.SolidTraceURL + "/" + p.organization.slug + "/runs/" + id
 }
 
 func (d *Dispatcher) serverError(w http.ResponseWriter, what string, err error) {

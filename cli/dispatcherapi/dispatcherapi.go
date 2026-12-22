@@ -6,6 +6,7 @@ package dispatcherapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +18,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1874,6 +1876,12 @@ type Runs struct {
 	Runs []Run `json:"runs"`
 }
 
+// The rows of ListRows with no RunFilter.Limit, and the largest Limit.
+const (
+	DefaultRunRows = 100
+	MaxRunRows     = 500
+)
+
 // RunFilter selects the rows of ListRows. A zero field is no limit.
 type RunFilter struct {
 	// From and To select the Runs that were made before To and whose last
@@ -1884,7 +1892,7 @@ type RunFilter struct {
 	State   string
 	// Active is true for only the Active Runs.
 	Active bool
-	// Limit is 1 to 500 (0 is the Dispatcher's default, 100).
+	// Limit is 1 to MaxRunRows (0 is DefaultRunRows).
 	Limit int
 }
 
@@ -2037,9 +2045,27 @@ func (c *Client) List(ctx context.Context) ([]Run, error) {
 	return runs.Runs, err
 }
 
-// ListRows reads the rows of the Runs of the token's Organization.
+// ListRows reads the rows of the Runs of the token's Organization. It
+// always sends a limit: with no parameter, the Dispatcher answers as to
+// List.
 func (c *Client) ListRows(ctx context.Context, f RunFilter) (RunRows, error) {
-	return RunRows{}, nil
+	query := url.Values{"limit": {strconv.Itoa(cmp.Or(f.Limit, DefaultRunRows))}}
+	for name, at := range map[string]time.Time{"from": f.From, "to": f.To} {
+		if !at.IsZero() {
+			query.Set(name, at.Format(time.RFC3339Nano))
+		}
+	}
+	for name, value := range map[string]string{"project": f.Project, "state": f.State} {
+		if value != "" {
+			query.Set(name, value)
+		}
+	}
+	if f.Active {
+		query.Set("active", "1")
+	}
+	var rows RunRows
+	err := c.call(ctx, http.MethodGet, "/runs?"+query.Encode(), nil, &rows)
+	return rows, err
 }
 
 // Stop stops a Run. The Run is stopped at once, and its live Execution
