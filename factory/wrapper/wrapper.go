@@ -565,6 +565,11 @@ func (e *execution) serveSocket(environ []string) (*http.Server, error) {
 	mux.HandleFunc("POST "+agentsocket.ReportPath, e.report)
 	mux.HandleFunc("POST "+agentsocket.CheckPath, func(w http.ResponseWriter, r *http.Request) { e.check(w, r, environ) })
 	mux.HandleFunc("POST "+agentsocket.PRPath, func(w http.ResponseWriter, r *http.Request) { e.pr(w, r, environ) })
+	mux.HandleFunc("POST "+agentsocket.StagePath, e.relayStageCall("stage", "stage",
+		"the body must be a JSON object with stage", func() any { return new(dispatcherapi.StageEvent) }))
+	mux.HandleFunc("POST "+agentsocket.TicketPath, e.relayStageCall("ticket", "ticket",
+		"the body must be a JSON object with ticket and event", func() any { return new(dispatcherapi.TicketEvent) }))
+	mux.HandleFunc("POST "+agentsocket.StatusPath, e.relayStageCall("stages", "status", "", nil))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "the agent's socket has no "+r.Method+" "+r.URL.Path)
 	})
@@ -615,6 +620,12 @@ func (e *execution) sendReport(w http.ResponseWriter, r *http.Request, report *d
 	}
 	commit := e.addArtifacts(report)
 	a, err := e.client.call(ctx, "report", report)
+	if err == nil && a.status == http.StatusBadRequest && slices.ContainsFunc(report.Checks, stamped) {
+		// An older Dispatcher refuses the stamp of a check with 400. The
+		// same report goes again once, without the stamps. A 400 for
+		// another reason comes back to the agent from the second call.
+		a, err = e.client.call(ctx, "report", withoutStamps(report))
+	}
 	if err != nil && e.isMarked() {
 		commit(false)
 		writeProblem(w, http.StatusConflict, errMarked.Error()+": the report stopped")
@@ -633,6 +644,17 @@ func (e *execution) sendReport(w http.ResponseWriter, r *http.Request, report *d
 	e.reported = true
 	e.reportDelivered = report.DeliveredMessages
 	return a, true
+}
+
+func stamped(c dispatcherapi.CheckResult) bool { return c.HeadCommit != "" || c.Clean }
+
+func withoutStamps(report *dispatcherapi.Report) *dispatcherapi.Report {
+	plain := *report
+	plain.Checks = slices.Clone(report.Checks)
+	for i := range plain.Checks {
+		plain.Checks[i].HeadCommit, plain.Checks[i].Clean = "", false
+	}
+	return &plain
 }
 
 func (e *execution) owesReport() bool {
@@ -664,7 +686,8 @@ func (e *execution) pr(w http.ResponseWriter, r *http.Request, environ []string)
 		writeProblem(w, http.StatusConflict, "the Execution is ending: the wrapper pushes the Run's branch, and opens no PR now")
 		return
 	}
-	if err := e.pushForPR(ctx, environ); err != nil {
+	tip, err := e.pushForPR(ctx, environ)
+	if err != nil {
 		fmt.Fprintln(e.log, "wrapper: the push for a pr call:", err)
 		if e.isMarked() {
 			writeProblem(w, http.StatusConflict, errMarked.Error()+": the pr call stopped")
@@ -677,7 +700,16 @@ func (e *execution) pr(w http.ResponseWriter, r *http.Request, environ []string)
 		writeProblem(w, http.StatusConflict, errMarked.Error()+": the wrapper opens no PR now")
 		return
 	}
+	text.HeadCommit = tip
 	a, err := e.client.callPR(ctx, text)
+	if err == nil && a.status == http.StatusBadRequest {
+		// Any 400 to a pr call with head_commit goes again without it. An
+		// older Dispatcher that refuses the field then still opens the PR.
+		// A 400 for another reason (a bad title) comes back to the agent
+		// from the second call.
+		text.HeadCommit = ""
+		a, err = e.client.callPR(ctx, text)
+	}
 	if err != nil && e.isMarked() {
 		writeProblem(w, http.StatusConflict, errMarked.Error()+": the pr call stopped")
 		return

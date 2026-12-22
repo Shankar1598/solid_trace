@@ -6,6 +6,8 @@ class RunsController < ApplicationController
   before_action :open_file_as_full_page, only: :artifacts
   before_action :set_current_org
 
+  LATER_PROPS = { run_memory: :memory, run_board: :board, run_data_disk: :data_disk }.freeze
+
   def index
     view = RunsView.new(organization: @current_org, range: range, filters: RunsView.filters(params))
     props = view.to_h.merge(settings_path: agent_session_settings_path(org_slug: @current_org.slug))
@@ -15,18 +17,9 @@ class RunsController < ApplicationController
 
   def show
     view = RunView.new(organization: @current_org, id: params[:id])
-    raise ActiveRecord::RecordNotFound unless view.found?
-
-    slug = @current_org.slug
-    props = view.to_h do |kind, value|
-      kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_artifacts_path(org_slug: slug, id: params[:id], path: value)
-    end
-    props[:list_path] = runs_path(org_slug: slug)
-    props[:stop] = { can: Dispatcher.on?(@current_org) && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
-                     sent_state: flash[:run_state].presence }
-    key, loader = props[:environment].present? ? [ :run_data_disk, method(:data_disk) ] : [ :run_memory, method(:memory) ]
-    later = Dispatcher.on?(@current_org) ? InertiaRails.defer { loader.call(params[:id]) } : nil
-    render inertia: "Runs/Show", props: { run: props, key => later }
+    run = -> { @run_props ||= run_props(view) }
+    keys = partial_reload? ? LATER_PROPS.keys : later_keys(run.call[:environment].present?)
+    render inertia: "Runs/Show", props: { run: run, **later_props(keys) }
   end
 
   def artifacts
@@ -62,22 +55,58 @@ class RunsController < ApplicationController
 
   private
 
+  def partial_reload?
+    request.headers["X-Inertia-Partial-Component"] == "Runs/Show"
+  end
+
+  def run_props(view)
+    raise ActiveRecord::RecordNotFound unless view.found?
+
+    slug = @current_org.slug
+    props = view.to_h do |kind, value|
+      kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_artifacts_path(org_slug: slug, id: params[:id], path: value)
+    end
+    props[:list_path] = runs_path(org_slug: slug)
+    props[:stop] = { can: Dispatcher.on?(@current_org) && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
+                     sent_state: flash[:run_state].presence }
+    props
+  end
+
+  def later_keys(environment)
+    environment ? [ :run_data_disk ] : [ :run_memory, :run_board ]
+  end
+
+  def later_props(keys)
+    loaders = LATER_PROPS.slice(*keys)
+    return loaders.transform_values { nil } unless Dispatcher.on?(@current_org)
+
+    loaders.transform_values { |name| InertiaRails.defer { send(name, params[:id]) } }
+  end
+
   def memory(id)
-    result = Dispatcher::Result.of { dispatcher_run(id)["memory"] }
-    versions = Array(result.answer).map do |version|
+    read = dispatcher_read(id)
+    versions = Array(read.answer&.dig("memory")).map do |version|
       version.merge("path" => factory_memory_file_path(org_slug: @current_org.slug, project: version["project"],
         name: version["name"], version: version["version"]))
     end
-    { versions: versions, error: result.error }
+    { versions: versions, error: read.error }
   end
 
   def data_disk(id)
-    result = Dispatcher::Result.of { RunView.data_disk(dispatcher_run(id)) }
-    { disk: result.answer, error: result.error }
+    read = dispatcher_read(id)
+    { disk: read.answer && RunView.data_disk(read.answer), error: read.error }
   end
 
-  def dispatcher_run(id)
-    RunView.dispatcher_run(user: current_user, organization: @current_org, id: id)
+  def board(id)
+    read = dispatcher_read(id)
+    { board: read.answer && RunView.board(read.answer), error: read.error }
+  end
+
+  def dispatcher_read(id)
+    @dispatcher_reads ||= {}
+    @dispatcher_reads[id] ||= Dispatcher::Result.of do
+      RunView.dispatcher_run(user: current_user, organization: @current_org, id: id)
+    end
   end
 
   def range

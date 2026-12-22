@@ -39,6 +39,13 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 		d.serverError(w, "read the Run's PR", err)
 		return
 	}
+	if target.prID == 0 && text.Title == "" {
+		writeProblem(w, http.StatusBadRequest, "the Run has no PR yet: the first pr needs a title")
+		return
+	}
+	if err := d.store.recordPRCall(e.runID, e.id, text.HeadCommit, d.now().UTC()); err != nil {
+		d.log.Error("could not record the pr call's stage and would-refuse row", "run", e.runID, "error", err)
+	}
 	settings, err := d.store.settings(e.organizationID, e.projectID)
 	if errors.Is(err, errNotFound) {
 		writeProblem(w, http.StatusConflict, "the Project has no Factory settings")
@@ -75,10 +82,6 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 			link = target.prURL
 		}
 		writeJSON(w, http.StatusOK, dispatcherapi.PR{ID: target.prID, URL: link})
-		return
-	}
-	if text.Title == "" {
-		writeProblem(w, http.StatusBadRequest, "the Run has no PR yet: the first pr needs a title")
 		return
 	}
 	got, err := f.OpenPR(ctx, target.repository, forge.NewPR{Source: dispatcherapi.RunBranch(e.runID),
@@ -139,6 +142,8 @@ func checkPRText(t dispatcherapi.PRText) string {
 		return "a PR's title can have at most 255 characters"
 	case len(t.Description) > maxReportText:
 		return "a PR's description can have at most 64 KiB"
+	case t.HeadCommit != "" && !validHeadCommit(t.HeadCommit):
+		return "a PR's head commit is 40 to 64 lower case hex digits"
 	}
 	return ""
 }

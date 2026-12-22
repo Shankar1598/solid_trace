@@ -359,23 +359,23 @@ func (e *execution) push(environ []string, saved string) string {
 	return e.pushFailed(fmt.Sprintf("the push of the Run's branch before the end failed (%v); its commits are in %s", err, wip))
 }
 
-func (e *execution) pushForPR(ctx context.Context, environ []string) error {
+func (e *execution) pushForPR(ctx context.Context, environ []string) (string, error) {
 	tip, err := readBranch(filepath.Join(e.checkout, ".git"), e.task.Branch)
 	if err != nil {
-		return fmt.Errorf("read the Run's branch %s: %w", e.task.Branch, err)
+		return "", fmt.Errorf("read the Run's branch %s: %w", e.task.Branch, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, pushWait)
 	defer cancel()
 	run, done, err := e.pushRepository(ctx, environ)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer done()
 	if err := run("push", "--quiet", "--no-verify", "--", e.task.CloneURL, tip+":refs/heads/"+e.task.Branch); err != nil {
-		return fmt.Errorf("the push of the Run's branch %s failed (%s): %w", e.task.Branch, pushAdvice(err), err)
+		return "", fmt.Errorf("the push of the Run's branch %s failed (%s): %w", e.task.Branch, pushAdvice(err), err)
 	}
 	e.remoteTip.Store(tip)
-	return nil
+	return tip, nil
 }
 
 func pushAdvice(err error) string {

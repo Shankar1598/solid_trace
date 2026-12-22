@@ -211,7 +211,7 @@ test('a member opens Artifacts after sign-in, plays the video at 0.5x, and finds
   await expectMarks(tile(DELETED), 'deleted')
   await expect(tile(image.json.id).locator('img')).toHaveCount(1)
   const nav = page.getByRole('navigation', { name: 'Main' })
-  await expect(nav.getByRole('button', { name: 'Coding agents' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(nav.getByRole('button', { name: 'Kitchen' })).toHaveAttribute('aria-expanded', 'true')
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Artifacts')
   await shot(page, 'artifacts-list')
 

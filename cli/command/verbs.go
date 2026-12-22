@@ -563,6 +563,44 @@ solidtrace schedules delete ID
 `,
 		},
 		{
+			name:     "stage",
+			synopsis: "stage STAGE  Inside a Run: record the Run stage",
+			run:      stage,
+			help: `solidtrace stage STAGE
+    Inside a Run only: record the Run stage (criteria, design or
+    build) of an autobuild Run. The Dispatcher keeps each call. A move
+    that the Dispatcher does not allow, such as a move back, changes
+    nothing: the command prints "not applied" and the reason. The
+    command always exits 0 when it cannot record, so a Run goes on.
+`,
+		},
+		{
+			name:     "ticket",
+			synopsis: "ticket ID EVENT  Inside a Run: record the stage of a Build ticket",
+			run:      ticket,
+			help: `solidtrace ticket ID EVENT [--title TEXT] [--contract SHA]...
+        [--test COMMAND]...
+    Inside a Run only: tell the Dispatcher that a step of the Build
+    ticket ID ended. EVENT is add, contract, red, guard, fail,
+    verified, cleaned, fix, fixed, done or drop. The Dispatcher moves
+    the ticket and prints the move, or prints "not applied" and the
+    reason. --title sets the title. --contract adds a commit of the
+    ticket's contract tests, and --test adds a command that runs them:
+    repeat each flag for more. The command always exits 0 when it
+    cannot record, so a Run goes on.
+`,
+		},
+		{
+			name:     "status",
+			synopsis: "status  Inside a Run: show the Run stage and the Build tickets",
+			run:      status,
+			help: `solidtrace status
+    Inside a Run only: print the Run stage, and the stage of each Build
+    ticket with its title and its count of failed guards. The command
+    always exits 0 when it cannot read, so a Run goes on.
+`,
+		},
+		{
 			name:     "review",
 			synopsis: "review sessions|digest|check|record|fixed|block|final|models  The tools of the review skills",
 			run:      reviewCommand,

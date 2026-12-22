@@ -464,6 +464,14 @@ _Avoid_: Run selector, chooser
 One step of the start of a **Run**'s terminal, from the ask for the start until a person can **Attach**. There are seven, in this order: queued, VM created, placed, started, cloned, setup returned and shell ready. A start has only its own start steps: VM created only when the **Dispatcher** creates a VM for it, and cloned and setup returned only for a **Dev environment** (a **Take-over** goes from started to shell ready). The Dispatcher records the time of each; the wrapper sends the last three. The CLI shows them in its status block while it waits for the terminal (`solidtrace env start`, `start --interactive`, `take-over` and `attach`). For a Dev environment, the Run page and the MCP tool `get_run` show them too.
 _Avoid_: step (alone), stage, phase
 
+**Run stage**:
+Where a whole **Run** is in a build with the `autobuild-feature` skill: criteria, design, build, final_review or pr. The skill records the first three through the wrapper (`solidtrace stage`); the **Dispatcher** moves the Run to final_review when each **Build ticket** is done or dropped, and to pr when the Run opens its PR. A Run that does not use `autobuild-feature` has none. It is not a **Start step**, which is only the start of a terminal.
+_Avoid_: step (alone), phase, status
+
+**Build ticket**:
+One small part of an `autobuild-feature` build, with its own contract tests. Its stage is contract, build, verify, clean_up, review, fixing, done or dropped. `step.sh`, the designer, the contract writers and the lead of the build record each change of its stage with `solidtrace ticket`, and the Run page shows each ticket as a card. It is not a **Tracker ticket** (an item of the team's issue tracker) or an **Agent task** (a step in an agent's own list). The CLI command keeps the short name `ticket`.
+_Avoid_: ticket (alone), task
+
 **Hand-back**:
 The end of a **Take-over** in which the person gives the **Run** back to the agent, with a message or none. The work that the person did not commit is saved, and a headless **Execution** continues the same **Agent session** with that work and the message, to its report and PR. Only the person who took the Run over, or an Admin, can hand it back. A take-over that is idle for the idle limit, and has no report, also ends as a hand-back, with the message that the person left.
 _Avoid_: release, detach, give back (alone)
@@ -518,6 +526,7 @@ _Avoid_: command, mention, slash command
 - A **Run** works in the repository that its **Project**'s **Factory settings** name, and its record is in the **Agent Project**
 - A **Run** that reports done shows its **Run artifacts**; with no check that passed, it shows the flag "no artifacts"
 - A **Run** has one or more **Executions**, and usually one **Agent session**, which each Execution continues
+- A **Run** that uses `autobuild-feature` has one **Run stage** and one or more **Build tickets**, each with its own stage; the Dispatcher keeps both, and the Run page shows them
 - The **Dispatcher** starts each **Execution** of a **Run**; SolidTrace keeps the Run's record
 - A **Dev environment** has one **Execution**, a **Take-over** by the person who started it, on a VM of its own that no other Run uses; after a lost VM, a new Execution continues it on the same VM, or on a new VM of its own with the same **Data disk**
 - A **Data disk** belongs to one person, **Project**, base branch and machine kind; it is on one VM of a **Dev environment** at most, and the next Dev environment of the same key gets it

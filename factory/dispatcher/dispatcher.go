@@ -202,7 +202,8 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		d.identity = &identityCheck{jwksURL: d.runner.JWKSURL(), http: options.HTTP, now: options.Now}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/task", d.wrapper(d.task))
 		for a, next := range map[runAction]executionHandler{actionReport: d.report, actionPR: d.pr,
-			actionSessionToken: d.token, actionIdleHandBack: d.takeOverIdle, actionCompareEnd: d.compareEnd} {
+			actionSessionToken: d.token, actionIdleHandBack: d.takeOverIdle, actionCompareEnd: d.compareEnd,
+			actionStage: d.stage, actionTicket: d.ticket, actionStages: d.stages, actionChecks: d.checks} {
 			mux.HandleFunc(a.route(), d.wrapper(refusedByExecutionKind(a, next)))
 		}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/end", d.wrapper(d.end))
@@ -456,7 +457,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 }
 
 func (d *Dispatcher) getRun(w http.ResponseWriter, r *http.Request, p person) {
-	run, err := d.store.runWithExecutions(p.organization.id, r.PathValue("id"), d.now())
+	run, err := d.store.runWithBoard(p.organization.id, r.PathValue("id"), d.now())
 	if errors.Is(err, errNotFound) {
 		writeProblem(w, http.StatusNotFound, "no Run "+r.PathValue("id")+" in this Organization")
 		return

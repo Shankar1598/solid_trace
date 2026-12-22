@@ -26,6 +26,10 @@ const (
 	actionCompareEnd
 	actionIdleHandBack
 	actionSessionToken
+	actionStage
+	actionTicket
+	actionStages
+	actionChecks
 )
 
 var actionPaths = map[runAction]string{
@@ -39,6 +43,10 @@ var actionPaths = map[runAction]string{
 	actionCompareEnd:    "/executions/{id}/compare-end",
 	actionIdleHandBack:  "/executions/{id}/idle",
 	actionSessionToken:  "/executions/{id}/token",
+	actionStage:         "/executions/{id}/stage",
+	actionTicket:        "/executions/{id}/ticket",
+	actionStages:        "/executions/{id}/stages",
+	actionChecks:        "/executions/{id}/checks",
 }
 
 func (a runAction) route() string { return "POST " + dispatcherapi.Path + actionPaths[a] }
@@ -55,6 +63,10 @@ var environmentRefusals = map[runAction]string{
 	actionCompareEnd:    "the Run is a dev environment: it has no Stop hook and takes no message",
 	actionIdleHandBack:  "the Run is a dev environment: its wrapper ends it at its idle limit, with no hand-back",
 	actionSessionToken:  "the Run is a dev environment: it has no Agent session to upload",
+	actionStage:         "the Run is a dev environment: it has no Run stage",
+	actionTicket:        "the Run is a dev environment: it has no Build tickets",
+	actionStages:        "the Run is a dev environment: it has no Run stage and no Build tickets",
+	actionChecks:        "the Run is a dev environment: it keeps no checks",
 }
 
 func kindRefusal(kind dispatcherapi.RunKind, a runAction) string {

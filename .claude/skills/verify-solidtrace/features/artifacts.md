@@ -18,7 +18,7 @@ An agent that runs `open-pr` or `update-pr` uploads the screenshots, videos, HTM
 ## How to get to it (user POV)
 
 - A link in a PR body that `open-pr` or `update-pr` wrote: `Screenshot: <caption>`, `Video: <caption>`, `Page: <caption>` or `Text: <caption>`.
-- Sidebar group **Coding agents**, link **Artifacts**, which opens `/<org>/artifacts`.
+- Sidebar group **Kitchen**, link **Artifacts**, which opens `/<org>/artifacts`.
 - The Artifacts list on an Agent session's page and on a Review record's page.
 - Settings → Agent sessions, Artifact Retention (Organization admins).
 - The CLI: `solidtrace artifact add`, signed in with `solidtrace login`.

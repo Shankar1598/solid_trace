@@ -12,6 +12,30 @@ git config --global user.name Test
 git config --global user.email test@example.com
 git config --global init.defaultBranch main
 
+# No call reaches the real socket: each test runs with a fake solidtrace, or with none on the PATH.
+unset SOLIDTRACE_AGENT_SOCKET
+tools=$tmp/tools keep=""
+mkdir -p "$tools"
+IFS=: read -ra dirs <<<"$PATH"
+for d in "${dirs[@]}"; do [[ -n $d && ! -e $d/solidtrace ]] && keep+=:$d; done
+for t in bash env git awk sed tail head grep cut cat dirname mkdir rm wc; do
+  PATH=${keep#:} command -v "$t" >/dev/null || ln -s "$(command -v "$t")" "$tools/$t"
+done
+nocli=$tools$keep
+cli_log=$tmp/cli.log
+# fake <name> <body>: a solidtrace that logs its arguments, one call on each line, then runs <body>.
+fake() {
+  mkdir -p "$tmp/fakes/$1"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>%q\n%s\n' "$cli_log" "$2" >"$tmp/fakes/$1/solidtrace"
+  chmod +x "$tmp/fakes/$1/solidtrace"
+  echo "$tmp/fakes/$1:$nocli"
+}
+recorder=$(fake recorder 'echo "T1: contract -> build"; exit 0')
+older=$(fake older 'printf "solidtrace: unknown command \"%s\"\nhelp[1]:\n  Run \`solidtrace --help\`\n" "$1" >&2; exit 2')
+broken=$(fake broken 'echo "solidtrace ticket: could not record: boom" >&2; exit 1')
+export PATH=$recorder
+: >"$cli_log"
+
 # Two repositories under one root: "api" gets a contract, "schema" only a dump.
 root=$tmp/root run=$tmp/run
 mkdir -p "$root" "$run"
@@ -84,5 +108,95 @@ check "a ticket with no test exits 2" '((code == 2)) && has "has no test command
 
 step bogus T1
 check "an unknown verb exits 2 with the usage" '((code == 2)) && has "step.sh <run dir> guard"'
+
+# The records. One repository, ".", with one ticket and two contract tests.
+one=$tmp/one
+git init -q "$one"
+cd "$one"
+mkdir -p app test
+echo 'a() { echo 0; }; b() { echo 0; }' >app/lib.sh && git add . && git commit -qm Start
+start=$(git rev-parse HEAD)
+echo 'source app/lib.sh; [[ $(a) == 1 ]]' >test/a_test.sh
+echo 'source app/lib.sh; [[ $(b) == 1 ]]' >test/b_test.sh
+git add . && git commit -qm "Test a and b" -m "Contract: T1"
+contract=$(git rev-parse HEAD)
+test_a="cd $one && bash test/a_test.sh" test_b="cd $one && bash test/b_test.sh"
+
+# call <PATH> <run dir> <step.sh arguments>: sets code, sout, serr, and log (the fake's calls).
+call() {
+  local path=$1 dir=$2
+  shift 2
+  : >"$cli_log"
+  code=0
+  env -u SOLIDTRACE_AGENT_SOCKET PATH="$path" "$S" "$dir" "$@" >"$tmp/stdout" 2>"$tmp/stderr" || code=$?
+  sout=$(<"$tmp/stdout") serr=$(<"$tmp/stderr") log=$(<"$cli_log")
+  out="exit $code; solidtrace got: ${log//$'\n'/, }; stderr: ${serr//$'\n'/ / }"
+}
+lines() { if [[ -z $1 ]]; then echo 0; else wc -l <<<"$1"; fi; }
+# Each stdout line has a shape that step.sh printed before it recorded.
+as_before() { [[ -z $1 ]] || ! grep -qvE '^(== |red      |NOT RED  |      \||ok    |FAIL  )' <<<"$1"; }
+
+# same <label> <records> <exit code> <run dir> <step.sh arguments>: the call with no solidtrace on the PATH,
+# with an older one (exit 2, "unknown command"), with one that exits 1, and with one that exits 0.
+same() {
+  local label=$1 n=$2 want=$3
+  shift 3
+  call "$nocli" "$@"
+  local rc=$code ro=$sout re=$serr
+  call "$older" "$@"
+  local oc=$code oo=$sout oe=$serr ol=$log
+  call "$broken" "$@"
+  local bc=$code bo=$sout bl=$log
+  call "$recorder" "$@"
+  local fc=$code fo=$sout fl=$log
+  out="no solidtrace: exit $rc, stderr: ${re//$'\n'/ / }; older: exit $oc, got: ${ol//$'\n'/, }, stderr: ${oe//$'\n'/ / }"
+  check "$label: with no solidtrace or an older one, the exit code and stdout are as before, with at most $n note line on stderr" \
+    '[[ -n $ol ]] && ((rc == want && oc == want)) && [[ $oo == "$ro" ]] && as_before "$ro" &&
+     (($(lines "$re") <= n && $(lines "$oe") <= n))'
+  out="no solidtrace: exit $rc; exits 1: exit $bc, got: ${bl//$'\n'/, }; exits 0: exit $fc, got: ${fl//$'\n'/, }"
+  check "$label: the exit code of solidtrace changes nothing" \
+    '[[ -n $bl && -n $fl ]] && ((rc == want && bc == want && fc == want)) && [[ $bo == "$ro" && $fo == "$ro" ]]'
+}
+
+r1=$tmp/run1 records=""
+mkdir -p "$r1"
+for fact in "T1 . start $start" "T1 . path app/" "T1 . test $test_a" "T1 . test $test_b" "T1 . contract $contract" \
+  "branch . start $start"; do
+  read -r t repo kind value <<<"$fact"
+  call "$recorder" "$r1" add "$t" "$repo" "$kind" "$value"
+  records+=${log:+$log$'\n'}
+done
+out="solidtrace got: ${records//$'\n'/, }" want_records=$'stage criteria\n'
+check "add records the Run stage criteria for the feature start, and nothing for the other facts" \
+  '[[ $records == "$want_records" ]]'
+mkdir -p "$tmp/add"
+same "add branch . start" 1 0 "$tmp/add" add branch . start "$start"
+
+call "$recorder" "$r1" red T1
+red_all=$log red_all_code=$code
+same "red with each command red" 1 0 "$r1" red T1
+
+(echo 'a() { echo 1; }; b() { echo 0; }' >app/lib.sh && git commit -qam "Build a")
+call "$recorder" "$r1" red T1
+out="each red: exit $red_all_code, got: $red_all; one not red: exit $code, got: ${log//$'\n'/, }"
+check "red records the ticket's red only when each command is red" \
+  '((red_all_code == 0 && code == 1)) && [[ $red_all == "ticket T1 red" && -z $log ]]'
+
+call "$recorder" "$r1" guard T1
+guard_fail=$log guard_fail_code=$code
+call "$recorder" "$r1" guard branch
+branch_fail=$log branch_fail_code=$code
+same "a guard that fails" 1 1 "$r1" guard T1
+
+(echo 'a() { echo 1; }; b() { echo 1; }' >app/lib.sh && git commit -qam "Build b")
+call "$recorder" "$r1" guard T1
+guard_pass=$log guard_pass_code=$code
+call "$recorder" "$r1" guard branch
+out="guard T1 fails: exit $guard_fail_code, got: $guard_fail; passes: exit $guard_pass_code, got: $guard_pass"
+out+="; guard branch fails: got: $branch_fail; passes: exit $code, got: $log"
+check "guard records the ticket's guard when it passes and fail when it fails, and guard branch records nothing" \
+  '((guard_fail_code == 1 && guard_pass_code == 0 && branch_fail_code == 1 && code == 0)) &&
+   [[ $guard_fail == "ticket T1 fail" && $guard_pass == "ticket T1 guard" && -z $branch_fail && -z $log ]]'
+same "a guard that passes" 1 0 "$r1" guard T1
 
 exit "$failed"

@@ -8,6 +8,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
   DISPATCHER = "http://10.100.0.3:8080"
   SESSION = "7d1e5a90-2c4b-4f7a-8e61-5b3c9d0a2e17"
+  HEAD = "3f1c2ab9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3"
 
   setup do
     @organization = create(:organization, slug: "acme")
@@ -722,7 +723,8 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
     assert_equal "done", page.dig("run", "state")
     assert_not response.parsed_body["props"].key?("run_memory")
-    assert_equal [ "run_memory" ], response.parsed_body.dig("deferredProps", "default")
+    assert_not response.parsed_body["props"].key?("run_board")
+    assert_equal %w[run_board run_memory], response.parsed_body.dig("deferredProps", "default").sort
     assert_not_requested dispatcher
   end
 
@@ -738,6 +740,133 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
       assert_equal({ "versions" => [], "error" => error.upcase_first }, run_memory)
     end
+  end
+
+  def board_run(**fields)
+    agent = { kind: "agent", id: "ex_9" }
+    { id: "run_1", memory: [], stage: "build", head_commit: HEAD, active: true,
+      tickets: [
+        { id: "T1", title: "Dispatcher", stage: "review", fail_count: 1, contract_commits: [ "9abcdef" ],
+          test_commands: [ "go test ./dispatcher/" ], created_at: "2026-10-03T10:00:00Z", updated_at: "2026-10-03T10:20:00Z",
+          last_check: { name: "", command: "go test ./dispatcher/", exit_status: 0, passed: true, started_at: "2026-10-03T10:19:00Z",
+                        duration_ms: 1200, output: "", head_commit: HEAD, clean: true } },
+        { id: "T2", title: "Console", stage: "contract", fail_count: 0, contract_commits: [], test_commands: [],
+          created_at: "2026-10-03T10:00:01Z", updated_at: "2026-10-03T10:00:01Z" }
+      ],
+      not_applied: [
+        { event: "criteria", from: "build", to: "criteria", applied: false, actor: agent, at: "2026-10-03T10:05:00Z",
+          reason: "the Run stage is build: it does not move back to criteria" },
+        { ticket: "T2", event: "guard", from: "contract", to: "", applied: false, actor: agent, at: "2026-10-03T10:06:00Z",
+          reason: "T2: guard is not legal in contract" },
+        { ticket: "T9", event: "red", from: "", to: "", applied: false, actor: agent, at: "2026-10-03T10:07:00Z",
+          reason: "no ticket T9: add it first" }
+      ],
+      would_refuse: [
+        { execution_id: "ex_9", head_commit: HEAD, open_tickets: [ { id: "T1", stage: "review" }, { id: "T2", stage: "contract" } ],
+          no_check_passed: false, refuses: true, at: "2026-10-03T10:21:00Z" }
+      ] }.merge(fields)
+  end
+
+  def stub_dispatcher_run(run)
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: run.to_json)
+  end
+
+  test "a task Run's board loads from the Dispatcher after the page: the Run stage, each ticket with its last check and its changes that were not applied, and the would-refuse rows" do
+    @organization.update!(dispatcher_url: DISPATCHER)
+    stub_run
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
+    stub_dispatcher_run(board_run)
+    sign_in_as(@member)
+
+    page
+    assert_not response.parsed_body["props"].key?("run_board"), "the page does not wait for the Dispatcher"
+    assert_includes response.parsed_body.dig("deferredProps", "default"), "run_board"
+
+    answer = deferred("run_board")
+    assert_nil answer["error"]
+    board = answer["board"]
+    assert_equal [ true, "build", HEAD ], board.values_at("active", "stage", "head_commit")
+    assert_equal %w[T1 T2], board["tickets"].map { |t| t["id"] }
+    first, second = board["tickets"]
+    assert_equal [ "Dispatcher", "review", 1, [ "9abcdef" ], [ "go test ./dispatcher/" ] ],
+      first.values_at("title", "stage", "fail_count", "contract_commits", "test_commands")
+    assert_equal [ "go test ./dispatcher/", true, 0, HEAD, true ],
+      first["last_check"].values_at("command", "passed", "exit_status", "head_commit", "clean")
+    assert_equal [], first["not_applied"]
+    assert_equal [ "Console", "contract", 0 ], second.values_at("title", "stage", "fail_count")
+    assert_nil second["last_check"]
+    assert_equal [ [ "guard", "contract", "", "T2: guard is not legal in contract", "2026-10-03T10:06:00Z" ] ],
+      second["not_applied"].map { |c| c.values_at("event", "from", "to", "reason", "at") }
+    assert_equal({ "kind" => "agent", "id" => "ex_9" }, second.dig("not_applied", 0, "actor").slice("kind", "id"))
+    assert_equal [ "the Run stage is build: it does not move back to criteria", "no ticket T9: add it first" ],
+      board["not_applied"].map { |c| c["reason"] }, "the Run stage's rows and the rows of a ticket that does not exist"
+    assert_equal [ [ "ex_9", HEAD, [ { "id" => "T1", "stage" => "review" }, { "id" => "T2", "stage" => "contract" } ], false, true ] ],
+      board["would_refuse"].map { |r| r.values_at("execution_id", "head_commit", "open_tickets", "no_check_passed", "refuses") }
+  end
+
+  test "the board of a Run with no tickets has none and says whether the Run is active, and is null with the error when the Dispatcher does not answer" do
+    @organization.update!(dispatcher_url: DISPATCHER)
+    stub_run
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
+    sign_in_as(@member)
+
+    unknown = deferred("run_board")
+    assert_kind_of Hash, unknown, "a task Run has the run_board prop while the Factory is on"
+    assert_nil unknown["error"], "the Dispatcher does not have the Run"
+    assert_empty Array(unknown.dig("board", "tickets"))
+    assert_not unknown.dig("board", "active")
+
+    stub_dispatcher_run({ id: "run_1", memory: [], active: true })
+    answer = deferred("run_board")
+    assert_nil answer["error"]
+    assert_equal [ true, [] ], answer["board"].values_at("active", "tickets"), "an active Run with no tickets yet"
+
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
+    silent = deferred("run_board")
+    assert_nil silent["board"]
+    assert_match "did not answer in time", silent["error"]
+  end
+
+  test "the page has no board with the Factory off or for a dev environment, and asks the Dispatcher nothing for it" do
+    stub_run
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
+    sign_in_as(@member)
+
+    page
+    assert_nil response.parsed_body["props"]["run_board"], "the Factory is off"
+    assert_not_includes Array(response.parsed_body.dig("deferredProps", "default")), "run_board"
+    assert_nil deferred("run_board")
+
+    @organization.update!(dispatcher_url: DISPATCHER)
+    stub_run([ event(1, "2026-10-03T10:00:00Z", "created", "queued"), event(2, "2026-10-03T11:00:00Z", "stop", "stopped") ],
+      pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+    read = stub_dispatcher_run(board_run)
+
+    page
+    assert_nil response.parsed_body["props"]["run_board"], "a dev environment"
+    assert_equal [ "run_data_disk" ], response.parsed_body.dig("deferredProps", "default")
+    assert_not_requested read
+  end
+
+  test "the Factory memory and the board load from one read of the Dispatcher" do
+    @organization.update!(dispatcher_url: DISPATCHER)
+    stub_run
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
+    read = stub_dispatcher_run(board_run(memory: [
+      { project: "shop", name: "db.md", version: 1, hash: "h1", written_at: "2026-10-03T10:20:00Z",
+        writer: { kind: "run", run_id: "run_1", execution_id: "x1" }, base_version: 0 }
+    ]))
+    sign_in_as(@member)
+
+    get run_path(org_slug: "acme", id: "run_1"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest,
+      "X-Inertia-Partial-Component" => "Runs/Show", "X-Inertia-Partial-Data" => "run_memory,run_board" }
+    assert_response :success
+
+    props = response.parsed_body["props"]
+    assert_equal [ "db.md" ], props.dig("run_memory", "versions").map { |v| v["name"] }
+    assert_equal %w[T1 T2], Array(props.dig("run_board", "board", "tickets")).map { |t| t["id"] }
+    assert_requested read, times: 1
   end
 
   test "a member who is not in the Organization gets 404 for the page, the Run artifacts and the stop" do

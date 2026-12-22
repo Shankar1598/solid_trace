@@ -491,6 +491,59 @@ var migrations = []string{
 	ALTER TABLE runs ADD COLUMN effort TEXT NOT NULL DEFAULT '';`,
 
 	`DROP TABLE person_claude_tokens;`,
+
+	`ALTER TABLE runs ADD COLUMN stage TEXT NOT NULL DEFAULT '';
+	CREATE TABLE build_tickets (
+		run_id TEXT NOT NULL REFERENCES runs (id),
+		id TEXT NOT NULL,
+		title TEXT NOT NULL,
+		stage TEXT NOT NULL,
+		fail_count INTEGER NOT NULL DEFAULT 0,
+		contract_commits TEXT NOT NULL DEFAULT '[]',
+		test_commands TEXT NOT NULL DEFAULT '[]',
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		PRIMARY KEY (run_id, id)
+	);
+	CREATE TABLE stage_changes (
+		seq INTEGER PRIMARY KEY AUTOINCREMENT,
+		run_id TEXT NOT NULL REFERENCES runs (id),
+		ticket_id TEXT NOT NULL DEFAULT '',
+		event TEXT NOT NULL,
+		from_stage TEXT NOT NULL,
+		to_stage TEXT NOT NULL,
+		applied INTEGER NOT NULL,
+		reason TEXT NOT NULL DEFAULT '',
+		actor_kind TEXT NOT NULL,
+		actor_id TEXT NOT NULL,
+		at INTEGER NOT NULL
+	);
+	CREATE INDEX stage_changes_by_run ON stage_changes (run_id, applied, seq);
+	CREATE TABLE run_checks (
+		seq INTEGER PRIMARY KEY AUTOINCREMENT,
+		run_id TEXT NOT NULL REFERENCES runs (id),
+		execution_id TEXT NOT NULL REFERENCES executions (id),
+		name TEXT NOT NULL,
+		command TEXT NOT NULL,
+		exit_status INTEGER NOT NULL,
+		passed INTEGER NOT NULL,
+		started_at INTEGER NOT NULL,
+		duration_ms INTEGER NOT NULL,
+		head_commit TEXT NOT NULL,
+		clean INTEGER NOT NULL,
+		at INTEGER NOT NULL
+	);
+	CREATE INDEX run_checks_by_run ON run_checks (run_id, head_commit, seq);
+	CREATE TABLE would_refuse (
+		seq INTEGER PRIMARY KEY AUTOINCREMENT,
+		run_id TEXT NOT NULL REFERENCES runs (id),
+		execution_id TEXT NOT NULL,
+		head_commit TEXT NOT NULL,
+		open_tickets TEXT NOT NULL,
+		no_check_passed INTEGER NOT NULL,
+		at INTEGER NOT NULL
+	);
+	CREATE INDEX would_refuse_by_run ON would_refuse (run_id, seq);`,
 }
 
 type store struct {
@@ -682,6 +735,14 @@ func (s *store) run(organizationID, id string) (dispatcherapi.Run, error) {
 }
 
 func (s *store) runWithExecutions(organizationID, id string, at time.Time) (dispatcherapi.Run, error) {
+	return s.readRun(organizationID, id, at, false)
+}
+
+func (s *store) runWithBoard(organizationID, id string, at time.Time) (dispatcherapi.Run, error) {
+	return s.readRun(organizationID, id, at, true)
+}
+
+func (s *store) readRun(organizationID, id string, at time.Time, board bool) (dispatcherapi.Run, error) {
 	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
@@ -708,8 +769,10 @@ func (s *store) runWithExecutions(organizationID, id string, at time.Time) (disp
 	if r.StartSteps, err = startStepsIn(ctx, conn, r); err != nil {
 		return r, err
 	}
-	r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, at, s.keep())
-	return r, err
+	if r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, at, s.keep()); err != nil || !board {
+		return r, err
+	}
+	return r, boardIn(ctx, connReader{conn}, &r)
 }
 
 func (s *store) runs(organizationID string, limit int) ([]dispatcherapi.Run, error) {

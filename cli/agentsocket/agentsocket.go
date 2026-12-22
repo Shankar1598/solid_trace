@@ -1,6 +1,7 @@
 // Package agentsocket is the agent's socket: the Unix socket on which the
-// wrapper of an Execution serves 'solidtrace check', 'solidtrace report' and
-// 'solidtrace pr'. The agent holds no credential for the Dispatcher:
+// wrapper of an Execution serves 'solidtrace check', 'solidtrace report',
+// 'solidtrace pr', 'solidtrace stage', 'solidtrace ticket' and
+// 'solidtrace status'. The agent holds no credential for the Dispatcher:
 // the wrapper adds its own Run and Execution, and sends the call with its
 // own identity.
 //
@@ -39,10 +40,28 @@ const PRPath = "/pr"
 // CheckPath is the path of a check call on the socket.
 const CheckPath = "/check"
 
+// StagePath is the path of a stage call on the socket.
+const StagePath = "/stage"
+
+// TicketPath is the path of a ticket call on the socket.
+const TicketPath = "/ticket"
+
+// StatusPath is the path of a status call on the socket.
+const StatusPath = "/status"
+
 const prTimeout = 4 * time.Minute
 
 // ErrNotInARun is the error when no socket is set.
 var ErrNotInARun = errors.New("this command works only inside a Run: " + Env + " is not set")
+
+// Error is the error of a call that the wrapper refused: the HTTP status
+// and the message of the wrapper, or of the Dispatcher through it.
+type Error struct {
+	Status  int
+	Message string
+}
+
+func (e Error) Error() string { return e.Message }
 
 // Client returns an HTTP client that reaches the socket at path.
 func Client(path string) *http.Client {
@@ -83,6 +102,30 @@ func Check(ctx context.Context, path string, run dispatcherapi.CheckRun) ([]disp
 	return answer.Checks, err
 }
 
+// Stage sends a stage call to the wrapper on the socket at path, and gives
+// the Dispatcher's answer.
+func Stage(ctx context.Context, path string, event dispatcherapi.StageEvent) (dispatcherapi.StageAnswer, error) {
+	var answer dispatcherapi.StageAnswer
+	err := call(ctx, Client(path), path, StagePath, event, &answer)
+	return answer, err
+}
+
+// Ticket sends a ticket call to the wrapper on the socket at path, and gives
+// the Dispatcher's answer.
+func Ticket(ctx context.Context, path string, event dispatcherapi.TicketEvent) (dispatcherapi.StageAnswer, error) {
+	var answer dispatcherapi.StageAnswer
+	err := call(ctx, Client(path), path, TicketPath, event, &answer)
+	return answer, err
+}
+
+// Status sends a status call to the wrapper on the socket at path, and gives
+// the Run stage and the stage of each Build ticket.
+func Status(ctx context.Context, path string) (dispatcherapi.Stages, error) {
+	var stages dispatcherapi.Stages
+	err := call(ctx, Client(path), path, StatusPath, struct{}{}, &stages)
+	return stages, err
+}
+
 func call(ctx context.Context, client *http.Client, path, route string, body, into any) error {
 	if path == "" {
 		return ErrNotInARun
@@ -105,9 +148,9 @@ func call(ctx context.Context, client *http.Client, path, route string, body, in
 	if resp.StatusCode/100 != 2 {
 		var problem dispatcherapi.Problem
 		if json.Unmarshal(answer, &problem) == nil && problem.Error != "" {
-			return errors.New(problem.Error)
+			return Error{Status: resp.StatusCode, Message: problem.Error}
 		}
-		return fmt.Errorf("the wrapper answered %d", resp.StatusCode)
+		return Error{Status: resp.StatusCode, Message: fmt.Sprintf("the wrapper answered %d", resp.StatusCode)}
 	}
 	if into != nil {
 		if err := json.Unmarshal(answer, into); err != nil {

@@ -21,15 +21,18 @@ export function AutoRefreshPicker({ value, onChange, paused }: { value: AutoRefr
   )
 }
 
-export function useAutoRefresh(every: AutoRefresh, active: boolean, tick: () => void) {
+export function useEvery(ms: number | null, active: boolean, tick: () => void) {
   const latest = useRef(tick)
   latest.current = tick
   useEffect(() => {
-    const ms = AUTO_REFRESH_MS[every]
     if (!ms || !active) return
     const timer = setInterval(() => {
       if (!document.hidden) latest.current()
     }, ms)
     return () => clearInterval(timer)
-  }, [every, active])
+  }, [ms, active])
+}
+
+export function useAutoRefresh(every: AutoRefresh, active: boolean, tick: () => void) {
+  useEvery(AUTO_REFRESH_MS[every], active, tick)
 }

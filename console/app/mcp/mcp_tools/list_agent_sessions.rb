@@ -11,7 +11,7 @@ module McpTools
                  tool_calls subagents flags current_step task_list link].freeze
 
     description <<~TEXT.squish
-      Lists an Organization's Agent sessions, the recorded conversations of coding agents in its Agent Project:
+      Lists an Organization's Agent sessions, the recorded conversations of agents in its Agent Project, as Console shows them in Kitchen → Agent sessions:
       each Agent session with activity in the range, latest activity first unless sort and direction say otherwise,
       as the Agent sessions page lists them, at most limit rows. agent_sessions is a table: columns, each with its name,
       and rows, one for each Agent session, with a cell for each column in that order. The columns are the id, the title (the last /rename, else the title that Claude Code gave,

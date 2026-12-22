@@ -8,16 +8,19 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' })
 }
 
-test('the Coding agents group opens, closes, keeps the choice, and lights only the child of the page', async ({ page }) => {
+test('the Kitchen group opens, closes, keeps the choice, and lights only the child of the page', async ({ page }) => {
   const errors = watchErrors(page)
   const nav = page.getByRole('navigation', { name: 'Main' })
-  const heading = nav.getByRole('button', { name: 'Coding agents' })
+  const heading = nav.getByRole('button', { name: 'Kitchen' })
   const sessions = nav.getByRole('link', { name: 'Agent sessions' })
   const records = nav.getByRole('link', { name: 'Review records' })
   const lit = nav.locator('[aria-current="page"]')
 
   await page.goto(`/${ORG}/issues`)
-  await page.evaluate(() => localStorage.removeItem('solidtrace.sidebarGroup.coding_agents'))
+  await page.evaluate(() => {
+    localStorage.removeItem('solidtrace.sidebarGroup.kitchen')
+    localStorage.removeItem('solidtrace.sidebarGroup.coding_agents')
+  })
   await page.reload()
   await expect(heading).toHaveAttribute('aria-expanded', 'false')
   await expect(heading).toHaveAttribute('data-lit', 'false')
@@ -79,9 +82,19 @@ test('the Coding agents group opens, closes, keeps the choice, and lights only t
   await expect(heading).toHaveAttribute('aria-expanded', 'true')
   await expect(records).toHaveAttribute('aria-current', 'page')
 
+  await page.evaluate(() => {
+    localStorage.removeItem('solidtrace.sidebarGroup.kitchen')
+    localStorage.setItem('solidtrace.sidebarGroup.coding_agents', 'open')
+  })
+  await page.goto(`/${ORG}/issues`)
+  await expect(heading, 'a group that was open under the old key is still open').toHaveAttribute('aria-expanded', 'true')
+  expect(await page.evaluate(() => [localStorage.getItem('solidtrace.sidebarGroup.kitchen'),
+    localStorage.getItem('solidtrace.sidebarGroup.coding_agents')])).toEqual(['open', null])
+  await expect(nav.getByRole('link', { name: 'Runs' }), 'with the Factory off, Kitchen has no Runs').toHaveCount(0)
+
   expect(errors).toEqual([])
 
-  await page.evaluate(() => localStorage.setItem('solidtrace.sidebarGroup.coding_agents', 'open'))
+  await page.evaluate(() => localStorage.setItem('solidtrace.sidebarGroup.kitchen', 'open'))
   await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked') } })
   })
