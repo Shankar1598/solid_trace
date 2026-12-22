@@ -505,7 +505,7 @@ func lastLines(s string, n int) string {
 // EnvSubprocessScrub is Claude Code's subprocess environment scrub. The
 // wrapper turns it off (0), last in the harness's environment, so that the
 // machine's environment cannot turn it on. In the pinned Claude Code
-// (2.1.325) the scrub is a hardening for untrusted users: it forces the
+// (2.1.354) the scrub is a hardening for untrusted users: it forces the
 // permission mode to default (so headless Bash calls are refused), it
 // needs bubblewrap with user namespaces, and its sandbox stops Bash from
 // is there), and from reading the Docker socket. A Run must do each of

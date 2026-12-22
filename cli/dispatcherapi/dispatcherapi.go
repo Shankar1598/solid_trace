@@ -835,7 +835,7 @@ type PluginFailure struct {
 // loaded, from the first system/init event of a headless Execution. The
 // Dispatcher records a run event for it.
 type HarnessLoaded struct {
-	// Model is the model of the init event, such as claude-opus-5-5.
+	// Model is the model of the init event, such as claude-opus-5-6.
 	Model string `json:"model"`
 	// Effort is the --effort that the wrapper gave the harness ("": none,
 	// and the repository's Claude Code settings or the account's default
@@ -1295,7 +1295,7 @@ type StartRun struct {
 var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 // modelName is an alias, such as opus, or a model id, such as
-// claude-opus-5-5[1m], a Vertex id with '@' or a Bedrock ARN with '/'. It
+// claude-opus-5-6[1m], a Vertex id with '@' or a Bedrock ARN with '/'. It
 // has no space, and it does not start with '-', so the harness does not
 // read it as a flag.
 var modelName = regexp.MustCompile(`^[A-Za-z0-9][!-~]{0,199}$`)
@@ -1305,7 +1305,7 @@ func ModelProblem(model string) string {
 	if modelName.MatchString(model) {
 		return ""
 	}
-	return fmt.Sprintf("model must be a model alias, such as opus, or a model id, such as claude-opus-5-5, not %q", model)
+	return fmt.Sprintf("model must be a model alias, such as opus, or a model id, such as claude-opus-5-6, not %q", model)
 }
 
 // EffortProblem says why effort is not one of Efforts ("" when it is one).

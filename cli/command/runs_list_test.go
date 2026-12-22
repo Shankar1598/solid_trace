@@ -205,7 +205,7 @@ func TestStartRefusesABadModelOrEffortBeforeItCallsTheDispatcher(t *testing.T) {
 		want string
 	}{
 		{[]string{"--effort", "huge"}, `effort must be one of low, medium, high, xhigh, max, not "huge"`},
-		{[]string{"--model", "-p"}, `model must be a model alias, such as opus, or a model id, such as claude-opus-5-5, not "-p"`},
+		{[]string{"--model", "-p"}, `model must be a model alias, such as opus, or a model id, such as claude-opus-5-6, not "-p"`},
 	} {
 		code, stderr, bodies := startBodies(t, append(c.args, "Fix the cart")...)
 		if code != 2 || !strings.HasPrefix(stderr, "solidtrace start: "+c.want+"\n") || len(bodies) != 0 {

@@ -28,7 +28,7 @@ func sampleRecording(checkout string) harnesscontract.Recording {
 	return harnesscontract.Recording{
 		Name:    "sample",
 		Notes:   "A sample.",
-		Version: "2.1.325",
+		Version: "2.1.354",
 		Paths:   map[string]string{checkout: "/workspace/repo"},
 		Sent:    map[string]bool{"u-1": true, "u-2": true},
 		Events: []harnesscontract.Event{
@@ -101,14 +101,14 @@ func TestScriptKeepsNoPrivateValues(t *testing.T) {
 	if !strings.Contains(s, "cd /workspace/repo && sleep 12") {
 		t.Errorf("the checkout path is not replaced in a tool input:\n%s", s)
 	}
-	if !strings.Contains(s, `"claude_code":"2.1.325"`) {
+	if !strings.Contains(s, `"claude_code":"2.1.354"`) {
 		t.Errorf("the about line does not give the version:\n%s", s)
 	}
 }
 
 func TestScriptWaitsForTheInterrupt(t *testing.T) {
 	rec := harnesscontract.Recording{
-		Name: "interrupt", Version: "2.1.325",
+		Name: "interrupt", Version: "2.1.354",
 		Sent:       map[string]bool{"u-1": true},
 		Interrupts: map[string]bool{"int-1": true},
 		Events: []harnesscontract.Event{
@@ -133,7 +133,7 @@ func TestScriptWaitsForTheInterrupt(t *testing.T) {
 
 func TestScriptOfAProcessThatExitedBeforeStdinClosed(t *testing.T) {
 	rec := harnesscontract.Recording{
-		Name: "x", Version: "2.1.325", Sent: map[string]bool{"u-1": true},
+		Name: "x", Version: "2.1.354", Sent: map[string]bool{"u-1": true},
 		Events: []harnesscontract.Event{
 			{At: 0, Data: map[string]any{"type": "user", "uuid": "u-1", "isReplay": true, "message": map[string]any{"content": "go"}}},
 		},
