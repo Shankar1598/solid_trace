@@ -83,9 +83,7 @@ class Dispatcher
   private
 
   def call(method, path, body, token: true)
-    if @url.blank?
-      raise Unavailable, self.class.no_url(@organization)
-    end
+    raise Unavailable, self.class.no_url(@organization) if @url.blank?
 
     uri = URI.join("#{@url.chomp("/")}/", path.delete_prefix("/"))
     request = Net::HTTP.const_get(method.to_s.capitalize).new(uri)
