@@ -53,16 +53,20 @@ const maxTitle = 100
 
 func title(prompt string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n")
-	line = strings.TrimSpace(line)
-	if utf8.RuneCountInString(line) > maxTitle {
-		line = string([]rune(line)[:maxTitle-1]) + "…"
+	return shorten(strings.TrimSpace(line), maxTitle)
+}
+
+func shorten(text string, most int) string {
+	if utf8.RuneCountInString(text) <= most {
+		return text
 	}
-	return line
+	return string([]rune(text)[:most-1]) + "…"
 }
 
 func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[string]any) error {
 	var seq int64
-	if err := tx.QueryRow(`UPDATE runs SET seq = seq + 1 WHERE id = ? RETURNING seq`, runID).Scan(&seq); err != nil {
+	if err := tx.QueryRow(`UPDATE runs SET seq = seq + 1, last_event_at = ?, last_event_estimated = 0 WHERE id = ?
+		RETURNING seq`, at.UnixMicro(), runID).Scan(&seq); err != nil {
 		return fmt.Errorf("count the run event: %w", err)
 	}
 	var state, reason, project, repository, folder, baseBranch, trigger, prompt, actorKind, actorID, actorName,

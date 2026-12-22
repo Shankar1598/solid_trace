@@ -544,6 +544,14 @@ var migrations = []string{
 		at INTEGER NOT NULL
 	);
 	CREATE INDEX would_refuse_by_run ON would_refuse (run_id, seq);`,
+
+	`ALTER TABLE runs ADD COLUMN last_event_at INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE runs ADD COLUMN last_event_estimated INTEGER NOT NULL DEFAULT 0;
+	UPDATE runs SET last_event_estimated = 1, last_event_at = MAX(created_at, COALESCE(closed_at, 0),
+		COALESCE((SELECT MAX(MAX(COALESCE(e.started_at, 0), COALESCE(e.ended_at, 0), COALESCE(e.ready_at, 0)))
+			FROM executions e WHERE e.run_id = runs.id), 0),
+		COALESCE((SELECT MAX(m.accepted_at) FROM messages m WHERE m.run_id = runs.id), 0),
+		COALESCE((SELECT MAX(c.first_at) FROM run_counts c WHERE c.run_id = runs.id), 0));`,
 }
 
 type store struct {
