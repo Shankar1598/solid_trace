@@ -7,7 +7,7 @@ import (
 )
 
 func TestAModelIsAnAliasOrAModelIDThatTheHarnessDoesNotReadAsAFlag(t *testing.T) {
-	const problem = "model must be a model alias, such as opus, or a model id, such as claude-opus-5-5, not "
+	const problem = "model must be a model alias, such as opus, or a model id, such as claude-opus-5-6, not "
 	for _, c := range []struct{ model, want string }{
 		{"opus", ""},
 		{"claude-opus-5-5[1m]", ""},

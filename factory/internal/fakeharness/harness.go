@@ -23,7 +23,7 @@ import (
 //go:embed streams/*.jsonl
 var streams embed.FS
 
-const Version = "2.1.325"
+const Version = "2.1.354"
 
 func Names() []string {
 	entries, _ := streams.ReadDir("streams")

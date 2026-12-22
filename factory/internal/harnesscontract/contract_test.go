@@ -299,7 +299,7 @@ func (p *place) run(o opts) *proc {
 		sent: map[string]bool{}, ints: map[string]bool{}}
 	c.cmd = exec.Command(p.program, args...)
 	c.cmd.Dir = p.checkout
-	// Claude Code 2.1.325 reads CLAUDE_CODE_PROJECT_DIR_NAME only when
+	// Claude Code 2.1.354 reads CLAUDE_CODE_PROJECT_DIR_NAME only when
 	// CLAUDE_CONFIG_DIR is set, so the check sets both, as the wrapper does.
 	c.cmd.Env = append(append(childEnv(), "CLAUDE_CONFIG_DIR="+p.config, "CLAUDE_CODE_PROJECT_DIR_NAME="+p.project), o.env...)
 	c.cmd.Stderr = &c.stderr
@@ -1106,7 +1106,7 @@ func TestContractSubprocessEnvScrub(t *testing.T) {
 		c.until("the result", is("result", ""), 120*time.Second)
 		c.end()
 		if init.Data["permissionMode"] != "default" {
-			t.Errorf("with the scrub on, permissionMode %v; Claude Code 2.1.325 forces default. "+
+			t.Errorf("with the scrub on, permissionMode %v; Claude Code 2.1.354 forces default. "+
 				"The scrub changed: decide again if the wrapper turns it off (wrapper.EnvSubprocessScrub)", init.Data["permissionMode"])
 		}
 	})

@@ -28,7 +28,7 @@ sys.stdin.read()
 keep = os.environ.get("FAKE_CLAUDE_EFFORT", "keep") == "keep"
 sid = arg("--session-id") or str(uuid.uuid4())
 lead_effort = arg("--effort", "high")
-model = {"sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5", "opus": "claude-opus-5-5"}
+model = {"sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5", "opus": "claude-opus-5-6"}
 cwd = os.getcwd()
 home = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 folder = home / "projects" / re.sub(r"[^A-Za-z0-9-]", "-", cwd)
