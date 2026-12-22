@@ -6,6 +6,7 @@ require "webmock/minitest"
 class FactoryDashboardTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
+  include DispatcherRunsHelper
 
   DISPATCHER = "http://10.100.0.3:8080"
   LIST_URL = "#{DISPATCHER}/api/v1/projects"
@@ -123,7 +124,7 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
     runs_page
     assert_empty factory_dashboards
 
-    stub_runs([ run_row ])
+    stub_runs([ dispatcher_row("run_1", state: "done", active: false) ])
     runs_page
     runs_page
 
@@ -138,7 +139,7 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
 
     read_section
     save_settings
-    stub_runs([ run_row ])
+    stub_runs([ dispatcher_row("run_1", state: "done", active: false) ])
     runs_page
 
     assert_empty factory_dashboards
@@ -220,18 +221,11 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
-  def run_row
-    { id: "run_1", seq: 3, time: "2026-10-03T10:00:00Z", kind: "report", state: "done", reason: "", project: "shop",
-      repository: "bitbucket.org/acme/shop", folder: "", trigger: "cli", title: "Fix the cart total",
-      actor: { kind: "person", id: "7", name: "Ana" }, pr: { url: "", outcome: "" }, executions: 1,
-      active: false, closed: false }
-  end
-
   def stub_runs(runs)
     WebMock.reset!
     stub_request(:get, %r{/config\z}).to_return(status: 503)
-    stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { runs: runs, more: false }.to_json)
+    stub_event_store_runs
+    stub_dispatcher_runs(DISPATCHER, runs: runs)
   end
 
   def runs_page

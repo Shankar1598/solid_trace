@@ -5,6 +5,7 @@ require "webmock/minitest"
 
 class McpRunToolsTest < ActiveSupport::TestCase
   include McpTestHelper
+  include DispatcherRunsHelper
 
   DISPATCHER = "http://10.100.0.3:8080"
 
@@ -18,59 +19,141 @@ class McpRunToolsTest < ActiveSupport::TestCase
     travel_to Time.utc(2026, 11, 15, 12, 0, 0)
   end
 
-  test "list_runs lists the Runs of the last 30 days with state, Project and PR, and links to the Runs page" do
-    asked = stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z",
-                      runs: [ summary("r1", state: "waiting_on_person", reason: "needs a person", active: true)
-                                .merge("summary" => "Two price rules fit.", "question" => "Which rule wins?"),
-                              summary("r2", state: "done", pr: { "url" => "https://bitbucket.org/acme/shop/pull-requests/9", "outcome" => "merged" },
-                                            closed: true) ])
+  OLD_COLUMNS = %w[id state reason active run_kind machine_kind vm project title trigger actor pr_url pr_outcome executions last_event_at link summary question].freeze
+  NEW_COLUMNS = %w[stage tickets tickets_done last_event_estimated].freeze
+
+  test "list_runs lists the Runs of the last 30 days as the Dispatcher gives them, and EventStore gets no Run read" do
+    factory_on
+    stub_dispatcher_runs(DISPATCHER)
 
     got = call_tool(:list_runs, user: @user)
 
-    assert_not got.error?
-    assert_requested asked
-    first, second = got.rows("runs")
-    assert_equal %w[id state reason active run_kind project title trigger actor pr_url pr_outcome executions last_event_at link summary question],
-      got.json.dig("runs", "columns").pluck("name"), "repository, folder, base branch and closed are for get_run; no dev environment, so no machine_kind or vm"
-    assert_equal %w[task task], [ first["run_kind"], second["run_kind"] ]
-    assert_equal [ "r1", "waiting_on_person", "needs a person", true, "checkout" ], first.values_at("id", "state", "reason", "active", "project")
-    assert_equal false, second["active"]
-    assert_equal [ "https://bitbucket.org/acme/shop/pull-requests/9", "merged" ], second.values_at("pr_url", "pr_outcome")
-    assert_equal [ "Fix the cart total", "cli", "Ana", 1 ], first.values_at("title", "trigger", "actor", "executions")
-    assert_equal [ "Two price rules fit.", "Which rule wins?" ], first.values_at("summary", "question")
-    assert_equal [ nil, nil ], second.values_at("summary", "question")
-    assert_equal "2026-11-15T11:00:00.000Z", first["last_event_at"]
-    assert_equal "http://console.test/acme/runs/r1", first["link"]
+    assert_not got.error?, got.text
+    assert_equal({ "from" => Time.utc(2026, 10, 16, 12), "to" => Time.utc(2026, 11, 15, 12), "limit" => "25" }, list_query)
+    assert_no_run_read_from_event_store
+    assert_equal shared_run_rows.pluck("id"), got.rows("runs").pluck("id")
+    columns = got.json.dig("runs", "columns").pluck("name")
+    assert_equal OLD_COLUMNS, columns - NEW_COLUMNS, "repository, folder, base branch and closed are for get_run"
+    assert_equal NEW_COLUMNS.sort, (columns & NEW_COLUMNS).sort
     assert_equal false, got.json["more"]
     assert_not_includes got.json, "reports_missing"
     assert_equal "http://console.test/acme/runs?range=30d", got.link
   end
 
-  test "list_runs says when the questions could not be read" do
-    stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z", reports_missing: true,
-              runs: [ summary("r1", state: "waiting_on_person", reason: "needs a person", active: true) ])
+  test "list_runs gives each field of a Run, with its stage, its ticket counts and its question" do
+    factory_on
+    stub_dispatcher_runs(DISPATCHER)
+
+    rows = call_tool(:list_runs, user: @user).rows("runs").index_by { |row| row["id"] }
+
+    assert_equal shared_run_rows.pluck("id").sort, rows.keys.sort
+    waiting = rows["runwaitsperson01"]
+    assert_equal({ "state" => "waiting_on_person", "reason" => "needs a person", "active" => true, "run_kind" => "task", "machine_kind" => nil,
+                   "vm" => nil, "project" => "shop", "title" => "Fix the cart total", "trigger" => "person", "actor" => "Ana", "executions" => 2,
+                   "last_event_at" => "2026-12-22T10:00:00.123Z", "link" => "http://console.test/acme/runs/runwaitsperson01",
+                   "summary" => "Two price rules fit.", "question" => "Which rule wins?", "stage" => "build", "tickets" => 6, "tickets_done" => 2 },
+      waiting.slice("state", "reason", "active", "run_kind", "machine_kind", "vm", "project", "title", "trigger", "actor", "executions",
+        "last_event_at", "link", "summary", "question", "stage", "tickets", "tickets_done"))
+    assert_not waiting["last_event_estimated"]
+    assert_equal [ "https://bitbucket.org/example/shop/pull-requests/8", "merged", false, "Nightly fixes" ],
+      rows["runmerged0000001"].values_at("pr_url", "pr_outcome", "active", "actor")
+    assert_equal [ nil, nil ], rows["runfailed0000001"].values_at("tickets", "tickets_done"), "a Run with no Build tickets has no count, not 0"
+    assert_equal true, rows["runfailed0000001"]["last_event_estimated"]
+    assert_equal [ 3, 3 ], rows["runopenpr0000001"].values_at("tickets", "tickets_done")
+  end
+
+  test "list_runs leaves out the stage and the ticket counts when no Run has them" do
+    factory_on
+    stub_dispatcher_runs(DISPATCHER, runs: [ dispatcher_row("r1"), dispatcher_row("r2") ])
 
     got = call_tool(:list_runs, user: @user)
 
-    assert_not got.error?
-    assert_equal [ "r1" ], got.rows("runs").pluck("id")
-    assert_equal true, got.json["reports_missing"]
+    assert_equal %w[r1 r2], got.rows("runs").pluck("id")
+    assert_empty got.json.dig("runs", "columns").pluck("name") & %w[stage tickets tickets_done summary question machine_kind vm]
+  end
+
+  test "the description of list_runs names the new columns, and no missing reports" do
+    description = McpTools::ListRuns.description
+
+    NEW_COLUMNS.each { |column| assert_match(/\b#{column}\b/, description) }
+    assert_no_match "reports_missing", description
+    assert_no_match "run events in the Agent Project", description
   end
 
   test "list_runs passes the Project and state filters and the range, and keeps them in the link" do
-    asked = stub_runs(from: "2026-11-08T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z", project: "checkout",
-                      state: "waiting_on_person", limit: 20, runs: [], more: true)
+    factory_on
+    stub_dispatcher_runs(DISPATCHER, runs: [], more: true)
 
     got = call_tool(:list_runs, user: @user, project: "checkout", state: "waiting_on_person", range: "7d", limit: 20)
 
-    assert_not got.error?
-    assert_requested asked
+    assert_not got.error?, got.text
+    assert_equal({ "from" => Time.utc(2026, 11, 8, 12), "to" => Time.utc(2026, 11, 15, 12), "project" => "checkout",
+                   "state" => "waiting_on_person", "limit" => "20" }, list_query)
     assert_equal [], got.rows("runs")
     assert_equal true, got.json["more"]
     assert_equal "http://console.test/acme/runs?project=checkout&range=7d&state=waiting_on_person", got.link
   end
 
+  test "list_runs says that the Factory is off for an Organization with no Dispatcher URL" do
+    stub_event_store_runs
+
+    got = call_tool(:list_runs, user: @user)
+
+    assert got.error?
+    assert_equal "The Factory is off: The Organization acme has no Dispatcher URL. An Instance admin sets it in Settings → Instance.", got.text
+    assert_no_run_read_from_event_store
+  end
+
+  test "list_runs says that Kitchen is unreachable, with the Dispatcher's address" do
+    factory_on
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs").with(query: hash_including({})).to_timeout
+
+    got = call_tool(:list_runs, user: @user)
+
+    assert got.error?
+    assert_equal "Kitchen is unreachable: The Dispatcher at #{DISPATCHER} did not answer in time. Check that it runs and that Console " \
+                 "can reach it at this URL.", got.text
+  end
+
+  test "list_runs gives the Dispatcher's refusal" do
+    factory_on
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs").with(query: hash_including({}))
+      .to_return(status: 403, headers: { "Content-Type" => "application/json" },
+                 body: { error: "this Dispatcher serves the Organization beta, not acme" }.to_json)
+
+    got = call_tool(:list_runs, user: @user)
+
+    assert got.error?
+    assert_equal "The Dispatcher refused the read: This Dispatcher serves the Organization beta, not acme", got.text
+  end
+
+  test "list_runs says that an older Dispatcher needs an upgrade, and gives none of its Runs" do
+    factory_on
+    stub_old_dispatcher(DISPATCHER)
+
+    got = call_tool(:list_runs, user: @user)
+
+    assert got.error?
+    assert_equal "The Dispatcher needs an upgrade: The Dispatcher at #{DISPATCHER} is v0.35.1. This tool needs v0.36.0 or later.", got.text
+  end
+
+  test "list_runs reads the Dispatcher of the Organization that the call names" do
+    beta = create(:organization, slug: "beta", dispatcher_url: "http://10.100.0.4:7610")
+    create(:organization_user, organization: beta, user: @user, role: :member)
+    create(:project, organization: beta, name: "Agent sessions", slug: "agent-sessions", agent: true)
+    factory_on
+    stub_dispatcher_runs(DISPATCHER, runs: [ dispatcher_row("ours") ])
+    stub_dispatcher_runs(beta.dispatcher_url, runs: [ dispatcher_row("theirs") ])
+
+    got = call_tool(:list_runs, user: @user, organization: "beta")
+
+    assert_equal [ "theirs" ], got.rows("runs").pluck("id")
+    dispatcher_list_query(beta.dispatcher_url, user: @user, organization: beta)
+    assert_not_requested :any, %r{\A#{Regexp.escape(DISPATCHER)}}
+  end
+
   test "list_runs refuses a Project outside the Organization, the Agent Project, and a state that is not one" do
+    factory_on
     assert_match "No Project secret", call_tool(:list_runs, user: @user, project: "secret").text
     assert_match "No Project agent-sessions", call_tool(:list_runs, user: @user, project: "agent-sessions").text
     assert call_tool(:list_runs, user: @user, state: "closed").error?
@@ -227,13 +310,14 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_not_requested :get, /runs/
   end
 
-  test "another Organization is refused and an unavailable EventStore is a tool error" do
-    assert call_tool(:list_runs, user: @user, organization: "theirs").error?
+  test "list_runs refuses an Organization that is not the user's, and its Dispatcher gets no read" do
+    Organization.find_by!(slug: "theirs").update!(dispatcher_url: DISPATCHER)
 
-    stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs").to_return(status: 503, body: "")
-    got = call_tool(:list_runs, user: @user)
+    got = call_tool(:list_runs, user: @user, organization: "theirs")
+
     assert got.error?
-    assert_match "EventStore", got.text
+    assert_match "No Organization theirs among yours", got.text
+    assert_not_requested :any, %r{\A#{Regexp.escape(DISPATCHER)}}
   end
 
   test "both tools only read, and the Dispatcher's tools change a Run; only stop_run is destructive" do
@@ -246,17 +330,15 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "list_runs gives each Run's kind, and the machine kind and VM of a dev environment" do
-    stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z",
-              runs: [ summary("r1", state: "taken_over", active: true, run_kind: "environment")
-                        .merge("machine_kind" => "dev-us-east1", "vm" => "env-r1"),
-                      summary("r2", state: "done") ])
+    factory_on
+    environment = shared_run_rows.find { |row| row["kind"] == "environment" }
+    stub_dispatcher_runs(DISPATCHER, runs: [ environment, dispatcher_row("r2", state: "done", active: false) ])
 
     got = call_tool(:list_runs, user: @user)
 
-    environment, task = got.rows("runs")
-    assert_equal [ "environment", "dev-us-east1", "env-r1" ], environment.values_at("run_kind", "machine_kind", "vm")
-    assert_equal [ "task", nil, nil ], task.values_at("run_kind", "machine_kind", "vm")
-    assert_not_includes got.json.dig("runs", "columns").pluck("name"), "kind", "the kind of the last event is not a column"
+    assert_equal [ [ "environment", "dev-us-east1", "env-runtakenover0001" ], [ "task", nil, nil ] ],
+      got.rows("runs").map { |row| row.values_at("run_kind", "machine_kind", "vm") }
+    assert_not_includes got.json.dig("runs", "columns").pluck("name"), "kind"
     assert_match "run_kind (task, or environment for a dev environment", McpTools::ListRuns.description
   end
 
@@ -859,11 +941,13 @@ class McpRunToolsTest < ActiveSupport::TestCase
       "service" => "bitbucket.org/acme/shop", "attributes" => attributes.merge(extra) }
   end
 
-  def stub_runs(from:, to:, runs:, more: false, reports_missing: nil, **filters)
-    body = { from: from, to: to, **filters }
-    stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs")
-      .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 25, "waiting_reports" => true).compact })
-      .to_return(status: 200, body: { runs: runs, more: more, reports_missing: reports_missing }.compact.to_json, headers: { "Content-Type" => "application/json" })
+  def factory_on
+    @acme.update!(dispatcher_url: DISPATCHER)
+    stub_event_store_runs
+  end
+
+  def list_query
+    dispatcher_list_query(DISPATCHER, user: @user, organization: @acme)
   end
 
   def stub_dispatcher_start(request, run)
