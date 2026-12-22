@@ -261,7 +261,7 @@ func TestStartRefusesAModelOrAnEffortThatClaudeCodeDoesNotHave(t *testing.T) {
 		want  string
 	}{
 		{dispatcherapi.StartRun{Model: "--dangerously-skip-permissions"}, `model must be a model alias, such as opus, ` +
-			`or a model id, such as claude-opus-5-5, not "--dangerously-skip-permissions"`},
+			`or a model id, such as claude-opus-5-6, not "--dangerously-skip-permissions"`},
 		{dispatcherapi.StartRun{Model: "sonnet", Effort: "huge"}, `effort must be one of low, medium, high, xhigh, max, not "huge"`},
 	} {
 		c.start.Project, c.start.Prompt = "checkout", "Fix it"

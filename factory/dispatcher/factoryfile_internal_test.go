@@ -110,7 +110,7 @@ func TestTheModelAndTheEffortOfAFactoryFileAreAModelNameAndAnEffortOfClaude(t *t
 		{`model = "claude-opus-4-1@20250805"`, "claude-opus-4-1@20250805", "", ""},
 		{`model = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc"`,
 			"arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc", "", ""},
-		{`model = ""`, "", "", `model must be a model alias, such as opus, or a model id, such as claude-opus-5-5, not ""`},
+		{`model = ""`, "", "", `model must be a model alias, such as opus, or a model id, such as claude-opus-5-6, not ""`},
 		{`model = "--dangerously-skip-permissions"`, "", "", "model must be"},
 		{`model = "opus high"`, "", "", "model must be"},
 		{`effort = "huge"`, "", "", `effort must be one of low, medium, high, xhigh, max, not "huge"`},
