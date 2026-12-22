@@ -9,7 +9,7 @@ class RunsController < ApplicationController
   LATER_PROPS = { run_memory: :memory, run_board: :board, run_data_disk: :data_disk }.freeze
 
   def index
-    view = RunsView.new(organization: @current_org, range: range, filters: RunsView.filters(params))
+    view = RunsView.new(user: current_user, organization: @current_org, range: range, filters: RunsView.filters(params))
     props = view.to_h.merge(settings_path: agent_session_settings_path(org_slug: @current_org.slug))
     FactoryDashboard.make_once(organization: @current_org, user: current_user) if props[:rows].present?
     render inertia: "Runs/Index", props: { runs: props }

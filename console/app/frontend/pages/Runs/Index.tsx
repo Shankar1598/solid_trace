@@ -21,6 +21,7 @@ import {
   stateTone,
   waitingOnPersonFilters,
   WAITING_ON_PERSON,
+  type DispatcherNotice,
   type RunFilters,
   type RunRow,
   type RunState,
@@ -36,7 +37,7 @@ type RunsProps =
       settings_path: string
       range: AnsweredRange
       filters: RunFilters
-      event_store: { available: boolean; error?: string }
+      dispatcher: DispatcherNotice
       rows: RunRow[]
       more: boolean
       projects: { name: string; slug: string }[]
@@ -111,14 +112,15 @@ function RunsList({ view }: { view: Extract<RunsProps, { on: true }> }) {
         <TimeRangePicker range={range} onChange={next => visit(next, view.filters)} />
       </div>
 
-      {!view.event_store.available && (
-        <div role="alert" className="flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm">
+      {view.dispatcher.state !== 'ok' ? (
+        <div role="alert" data-notice={`dispatcher-${view.dispatcher.state}`} className="flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
-          <span>{view.event_store.error}</span>
+          <div className="min-w-0">
+            <h2 className="font-medium">{view.dispatcher.title}</h2>
+            <p className="break-words text-muted-foreground">{view.dispatcher.message}</p>
+          </div>
         </div>
-      )}
-
-      {view.event_store.available && view.rows.length === 0 ? (
+      ) : view.rows.length === 0 ? (
         <Card className="border-dashed" data-notice="no-runs">
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
             <Workflow className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
@@ -129,7 +131,7 @@ function RunsList({ view }: { view: Extract<RunsProps, { on: true }> }) {
           </CardContent>
         </Card>
       ) : (
-        view.rows.length > 0 && <RunsTable rows={view.rows} more={view.more} projectNames={projectNames} path={path} />
+        <RunsTable rows={view.rows} more={view.more} projectNames={projectNames} path={path} />
       )}
     </div>
   )
@@ -232,7 +234,9 @@ function RunRowView({ row, path, project, now }: { row: RunRow; path: string; pr
       </TableCell>
       <TableCell className="align-top max-lg:hidden"><Pr pr={row.pr} /></TableCell>
       <TableCell className="pr-4 text-right align-top text-xs whitespace-nowrap max-sm:block max-sm:pt-0 max-sm:pb-3 max-sm:pl-9 max-sm:text-left">
-        <time dateTime={row.time} title={format(new Date(row.time), 'MMM d, HH:mm:ss')} className="text-muted-foreground tabular-nums">{agoText(row.time, now)}</time>
+        <time dateTime={row.time} title={row.time_estimated ? 'The exact time is not recorded' : format(new Date(row.time), 'MMM d, HH:mm:ss')} className="text-muted-foreground tabular-nums">
+          {row.time_estimated && 'about '}{agoText(row.time, now)}
+        </time>
       </TableCell>
     </TableRow>
   )

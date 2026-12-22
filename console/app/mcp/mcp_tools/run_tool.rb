@@ -12,6 +12,11 @@ module McpTools
                          "An Admin turns them on in Settings → Agent sessions.")
     end
 
+    def read_dispatcher(needs:, &block)
+      read = DispatcherRead.of(user: user, organization: organization, needs: needs, reader: "This tool", &block)
+      read.ok? ? read.answer : raise(ToolError, "#{read.title}: #{read.message}")
+    end
+
     def run_id
       id = arguments[:run].to_s
       raise ToolError, "#{id} is not a Run id. list_runs lists them." unless RUN_ID.match?(id)

@@ -23,9 +23,8 @@ export interface RunActor {
 
 export interface RunRow {
   id: string
-  seq: number
   time: string
-  kind: string
+  time_estimated: boolean
   state: string
   reason: string
   project: string
@@ -42,8 +41,17 @@ export interface RunRow {
   actor: RunActor
   pr: { url: string; outcome: string }
   executions: number
+  stage: string
+  tickets: number | null
+  tickets_done: number | null
   active: boolean
   closed: boolean
+}
+
+export interface DispatcherNotice {
+  state: 'ok' | 'off' | 'unreachable' | 'refused' | 'upgrade'
+  title: string | null
+  message: string | null
 }
 
 export const RUN_KINDS = { task: 'task', environment: 'environment' } as const

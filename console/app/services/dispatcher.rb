@@ -35,9 +35,15 @@ class Dispatcher
   READ_TIMEOUT = 10
   SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze
   STATUS_PATH = "/api/v1/status"
+  # The first release whose Dispatcher gives the Run state that Console reads. Only the texts use it.
+  NEEDED_VERSION = "v0.36.0"
 
   def self.on?(organization)
     organization&.dispatcher_url.present?
+  end
+
+  def self.no_url(organization)
+    "The Organization #{organization.slug} has no Dispatcher URL. An Instance admin sets it in Settings → Instance."
   end
 
   def initialize(user:, organization:, limits: {})
@@ -62,6 +68,11 @@ class Dispatcher
     nil
   end
 
+  def run_rows(from:, to:, limit:, project: nil, state: nil)
+    query = { from: from.utc.iso8601(6), to: to.utc.iso8601(6), project: project, state: state, limit: limit }.compact
+    request(:get, "/api/v1/runs?#{query.to_query}")
+  end
+
   def status
     code, parsed = call(:get, STATUS_PATH, nil, token: false)
     return parsed if [ 200, 503 ].include?(code) && parsed.is_a?(Hash) && parsed.key?("solidtrace")
@@ -73,8 +84,7 @@ class Dispatcher
 
   def call(method, path, body, token: true)
     if @url.blank?
-      raise Unavailable, "The Organization #{@organization.slug} has no Dispatcher URL. An Instance admin sets it in " \
-                         "Settings → Instance."
+      raise Unavailable, self.class.no_url(@organization)
     end
 
     uri = URI.join("#{@url.chomp("/")}/", path.delete_prefix("/"))
