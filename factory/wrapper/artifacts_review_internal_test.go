@@ -263,3 +263,56 @@ func TestAnArtifactUploadThatWaitsIsOneOfAtMost64WhoseSmallFileTheWrapperReads(t
 			storedArtifact(len(file)))
 	}
 }
+
+// The test frees the slots at once after the mark or the end, so a call that
+// waits can get a slot before the wrapper cancels its context. With 1
+// processor, that occurs in many of the tries.
+func TestAnArtifactUploadThatWaitsForASlotSendsNothingAfterTheMarkOrTheEnd(t *testing.T) {
+	const tries, waiting = 40, 4
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	file := []byte("# The file that waits\n")
+	for _, end := range artifactEnds {
+		t.Run(end.name, func(t *testing.T) {
+			var runs []*artifactRun
+			var wrong []string
+			for range tries {
+				r := serveArtifacts(t, nil)
+				runs = append(runs, r)
+				// Gives the wrapper a connection to SolidTrace, so that a
+				// later send does not wait for one.
+				wantArtifact(t, "the first add", r.call(http.MethodPost, addPath, file), storedArtifact(len(file)))
+				for range artifactSlots {
+					r.e.artifactSlots <- struct{}{}
+				}
+				answers := r.start(waiting, http.MethodPost, addPath, file)
+				eventually(t, "not each call waits", func() bool { return len(r.e.earlyReads) == waiting })
+				time.Sleep(2 * time.Millisecond)
+
+				end.end(r.e)
+				for range artifactSlots {
+					<-r.e.artifactSlots
+				}
+
+				for range waiting {
+					a := nextAnswer(t, "a call that waited", answers, stopsWithin)
+					if a.err != nil || a.status != http.StatusConflict || !strings.Contains(problemOf(a.body), end.says) {
+						wrong = append(wrong, a.String())
+					}
+				}
+			}
+			// SolidTrace can record a call after the wrapper stopped it.
+			time.Sleep(200 * time.Millisecond)
+			sent := -tries
+			for _, r := range runs {
+				sent += len(r.got())
+			}
+			if sent != 0 {
+				t.Errorf("SolidTrace got %d calls in %d tries after the wrapper was %s, want none", sent, tries, end.name)
+			}
+			if len(wrong) != 0 {
+				t.Errorf("%d of %d calls that waited got no 409 with %q, the first one: %s", len(wrong), tries*waiting,
+					end.says, wrong[0])
+			}
+		})
+	}
+}
