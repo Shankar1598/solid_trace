@@ -215,7 +215,6 @@ When your Admin pushes the plugin with managed settings, the Admin controls the 
 
 Each member opens **Kitchen** → **Fleet** in the Organization's navigation. The page has a row for each Active Run, and a row for each Agent session of no Active Run with activity in the last 24 hours. The rows are in three groups, by what you do with them, with the latest activity first in each. The rows change each 15 seconds while the tab is visible, with no page reload. The Runs and their questions come from the Organization's Dispatcher, and the Agent sessions come from SolidTrace.
 
-- When the Dispatcher does not answer, the page shows "Kitchen is unreachable" with the Dispatcher's address in place of the Runs, and still shows the Agent sessions. Each Agent session then has its own row, also one of a Run, and the page does not count the agents that need you. When the Dispatcher is older than v0.36.0 or refuses the read, the page says so in the same way. When SolidTrace cannot give the Agent sessions, the page says why and still shows the Runs.
 - **Needs you** has each Run that waits on a person, with the question of its last report first, cut to 1,000 characters. The group is there only while the Factory is on.
 - **Working** has each Run that runs, and each Agent session with activity in the last 10 minutes whose last line did not end the turn. One line says what the agent does now: its last text when that is its last line, else the description of its last tool call. The last person message shows below when the title does not say it. A Run with no activity in the last 10 minutes has its time in amber.
 - **Quiet** has the others: a Run in another state, with its state, and an Agent session that is not at work, with why (such as `Turn ended`) and its last text, or else its last activity. The Agent session of a Run that is not Active is here. An engineer's turn that ended is here, and not in **Needs you**. A quiet Agent session whose agent gave no reply and no tool call, as after `/clear`, has no row.
@@ -225,7 +224,11 @@ Each member opens **Kitchen** → **Fleet** in the Organization's navigation. Th
 - A row of an agent that keeps [Agent tasks](#keep-a-list-of-the-work-agent-tasks) has a line for them, such as "Agent's list: 3 of 7 done", after the current step, or after the repository in **Needs you**. The dropped ones are not in the counts. With an Agent task in progress, its title and how long it ran come next: until now in **Working**, and until the last activity in the other groups. With several, the one that started last shows, with "+1 more". When the list last changed more than 10 minutes before the last activity, the line also says "list from 25 minutes ago": the list can be old. A Run shows the list of the Agent session that gives its current step. The list is the agent's claim.
 - The texts are the agent's own and the person's own, and the page shows them as plain text. An agent's text is its claim: SolidTrace does not check it.
 - The page shows at most 500 rows, and says when some are left out. A Run with no activity in the last 24 hours has the current step of its latest Agent session that SolidTrace keeps, unless the limit leaves it out.
-- While the Factory is off, the page has no Run. The Agent sessions of Runs then have rows of their own.
+- While the Factory is off, the page has no Run. The Agent sessions of Runs then have rows of their own, in **Working** or **Quiet** by their own activity.
+
+When the Dispatcher does not answer, the page shows "Kitchen is unreachable" with the Dispatcher's address. It then has no Run row, no **Needs you** group and no count of the agents that need you. It still shows the Agent sessions. Each one has its own row, also one of a Run, and is in **Working** or **Quiet** by its own activity. When the Dispatcher is older than v0.36.0 or refuses the read, the page says so and shows the same rows.
+
+When SolidTrace cannot give the Agent sessions, the page says why and still shows the Runs and their questions. A Run row then has no current step, and its time does not turn amber.
 
 ## Keep a list of the work: Agent tasks
 

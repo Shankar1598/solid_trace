@@ -29,7 +29,7 @@ class FleetView
   end
 
   def more
-    all_rows.size > MOST || read.answer&.dig("more") || answer&.dig("more") || false
+    all_rows.size > MOST || read.more? || answer&.dig("more") || false
   end
 
   private
@@ -61,7 +61,7 @@ class FleetView
   end
 
   def active_runs
-    @active_runs ||= Array(read.answer&.dig("runs")).map { |row| RunRow.of(row) }
+    @active_runs ||= read.rows
   end
 
   def agent_sessions
@@ -69,14 +69,12 @@ class FleetView
   end
 
   def read
-    @read ||= DispatcherRead.of(user: user, organization: organization, needs: "more", limits: Dispatcher::SHORT) do |dispatcher|
-      dispatcher.run_rows(active: true, limit: MOST)
-    end
+    @read ||= DispatcherRead.of_runs(user: user, organization: organization, active: true)
   end
 
   # EventStore also gives the Agent sessions of the Active Runs that started, however old.
   def answer
-    event_store_answer("fleet") do
+    event_store_answer("Agent sessions") do
       started = active_runs.select { |run| run["executions"].to_i.positive? }.map { |run| run["id"] }
       range = AgentSessionsView.range(range: SPAN)
       EventStore.agent_sessions!(project_id: project.id, from: range.from, to: range.to, also_runs: started, read_timeout: TIMEOUT_SECONDS)

@@ -19,7 +19,7 @@ export interface FleetView {
 const runsRead = (view: FleetView) => view.dispatcher.state === 'ok'
 
 export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slug: string; factoryOn: boolean; now: Date }) {
-  const groups = groupRows(view.rows, now)
+  const groups = groupRows(view.rows, now, runsRead(view))
   const empty = groups.needs_you.length + groups.working.length + groups.quiet.length === 0
   // While the Factory is off, the Organization has no Runs to miss.
   const failed = !runsRead(view) && view.dispatcher.state !== 'off'
@@ -41,7 +41,7 @@ export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slu
       )}
       {!empty && (
         <>
-          <FleetTable rows={view.rows} slug={slug} factoryOn={factoryOn} runsRead={runsRead(view)} now={now} />
+          <FleetTable rows={view.rows} slug={slug} factoryOn={factoryOn} runsRead={runsRead(view)} stepsRead={view.event_store.available} now={now} />
           {view.more && (
             <p className="text-xs text-muted-foreground">
               The first {view.rows.length.toLocaleString()} rows. Some Runs or Agent sessions are left out.
@@ -55,7 +55,7 @@ export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slu
 }
 
 export function FleetSummary({ view, factoryOn, now }: { view: FleetView; factoryOn: boolean; now: Date }) {
-  const groups = groupRows(view.rows, now)
+  const groups = groupRows(view.rows, now, runsRead(view))
   if (!view.event_store.available || view.rows.length === 0) return null
   const count = (group: FleetGroup) => groups[group].length
   const items: { group: FleetGroup; tone: Tone; text: string; live?: boolean }[] = [

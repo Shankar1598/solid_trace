@@ -42,16 +42,14 @@ module McpTools
     def run
       require_agent_project!
       filters = { project: factory_project&.slug, state: arguments[:state].presence }
-      answer = read_dispatcher(needs: "more") do |dispatcher|
-        dispatcher.run_rows(from: runs_range.from, to: runs_range.to, limit: arguments[:limit] || DEFAULT_LIMIT, **filters)
-      end
-      runs = Array(answer["runs"]).map do |row|
-        run = RunRow.of(row)
+      read = answered(DispatcherRead.of_runs(user: user, organization: organization, reader: "This tool", limits: {},
+        from: runs_range.from, to: runs_range.to, limit: arguments[:limit] || DEFAULT_LIMIT, **filters))
+      runs = read.rows.map do |run|
         run.merge("actor" => run.dig("actor", "name"), "pr_url" => run.dig("pr", "url"), "pr_outcome" => run.dig("pr", "outcome"),
           "last_event_at" => Time.iso8601(run["time"]).utc.iso8601(3), "last_event_estimated" => run["time_estimated"] || nil,
           "link" => links.run(organization, run["id"]))
       end
-      json({ runs: Table.of(runs, COLUMNS, whole: %w[id]), more: answer["more"] },
+      json({ runs: Table.of(runs, COLUMNS, whole: %w[id]), more: read.more? },
         link: links.runs(organization, range: runs_range, **filters))
     end
 

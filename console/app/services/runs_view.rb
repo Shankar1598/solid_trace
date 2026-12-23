@@ -39,20 +39,14 @@ class RunsView
 
     {
       on: true, view: view, range: TransactionsView.range_h(range), filters: filters, dispatcher: read.notice,
-      rows: rows, more: read.answer&.dig("more") || false, projects: organization.factory_project_choices, states: STATES,
+      rows: read.rows, more: read.more?, projects: organization.factory_project_choices, states: STATES,
     }
-  end
-
-  def rows
-    Array(read.answer&.dig("runs")).map { |row| RunRow.of(row) }
   end
 
   private
 
   def read
-    @read ||= DispatcherRead.of(user: user, organization: organization, needs: "more", limits: Dispatcher::SHORT) do |dispatcher|
-      dispatcher.run_rows(**query, limit: Dispatcher::MOST_RUN_ROWS)
-    end
+    @read ||= DispatcherRead.of_runs(user: user, organization: organization, **query)
   end
 
   # The board shows the Runs that are Active now, so it gives no range and no state.

@@ -19,7 +19,11 @@ module McpTools
 
     def read_dispatcher(needs:, not_found: nil, &block)
       read = DispatcherRead.of(user: user, organization: organization, needs: needs, reader: "This tool", &block)
-      return read.answer if read.ok?
+      answered(read, not_found: not_found).answer
+    end
+
+    def answered(read, not_found: nil)
+      return read if read.ok?
 
       raise ToolError, read.state == "not_found" && not_found ? not_found : "#{read.title}: #{read.message}"
     end

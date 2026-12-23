@@ -24,6 +24,13 @@ class DispatcherRead < Data.define(:state, :answer, :title, :message)
     failed("refused", "The Dispatcher refused the read", FactorySettings.message(e))
   end
 
+  # One read of the Runs list. The default limits are those of a page.
+  def self.of_runs(user:, organization:, reader: "This page", limits: Dispatcher::SHORT, limit: Dispatcher::MOST_RUN_ROWS, **query)
+    of(user: user, organization: organization, needs: "more", reader: reader, limits: limits) do |dispatcher|
+      dispatcher.run_rows(limit: limit, **query)
+    end
+  end
+
   def self.failed(state, title, message)
     new(state: state, answer: nil, title: title, message: message)
   end
@@ -37,6 +44,14 @@ class DispatcherRead < Data.define(:state, :answer, :title, :message)
 
   def ok?
     state == "ok"
+  end
+
+  def rows
+    Array(answer&.dig("runs")).map { |row| RunRow.of(row) }
+  end
+
+  def more?
+    answer&.dig("more") || false
   end
 
   def notice
