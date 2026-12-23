@@ -25,6 +25,10 @@ const artifactSlots = 2
 // a slot.
 const readBeforeWait = 1 << 20
 
+// readsBeforeWait is how many calls do that read, so that the files of the
+// calls that wait do not use up the wrapper's memory.
+const readsBeforeWait = 64
+
 const noArtifactNow = "the wrapper uploads no Artifact now"
 
 type artifactCall func(ctx context.Context, w http.ResponseWriter, r *http.Request, id string) (agentapi.Artifact, error)
@@ -131,17 +135,25 @@ func (e *execution) withFile(
 	send func(ctx context.Context, id string, caption *string, file []byte) (agentapi.Artifact, error)) artifactCall {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, id string) (agentapi.Artifact, error) {
 		read := sync.OnceValues(func() ([]byte, error) { return e.readArtifact(w, r) })
-		// A call whose client left sends nothing. After the whole body, net/http
-		// ends ctx when the client goes away, so a small file is read before the
-		// wait. The read of a larger file fails.
+		// A call whose client left is to send nothing. After the whole body,
+		// net/http ends ctx when the client goes away, so a small file is read
+		// before the wait, while a place is free. The read of a larger file fails.
+		freePlace := func() {}
 		if r.ContentLength >= 0 && r.ContentLength <= readBeforeWait {
-			if _, err := read(); err != nil {
-				return agentapi.Artifact{}, err
+			select {
+			case e.earlyReads <- struct{}{}:
+				freePlace = sync.OnceFunc(func() { <-e.earlyReads })
+				defer freePlace()
+				if _, err := read(); err != nil {
+					return agentapi.Artifact{}, err
+				}
+			default:
 			}
 		}
 		select {
 		case e.artifactSlots <- struct{}{}:
 			defer func() { <-e.artifactSlots }()
+			freePlace()
 		case <-ctx.Done():
 			return agentapi.Artifact{}, ctx.Err()
 		}

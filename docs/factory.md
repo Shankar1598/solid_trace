@@ -269,7 +269,7 @@ Each task Run of the Project gets the servers, whatever started it. A person, a 
 
 **Give each secret the least access.** Text from outside can steer a Run's agent. An Issue, a Log, a tracker ticket or a webhook can tell it to do a thing with its tools. So give the agent a Linear API key of a bot user that sees only the agent's team. Give it a Notion MCP token of a workspace that holds only what agents need. The agent can read the values, because they are in its MCP configuration. So can each member who starts a Run of the Project or takes one over: a take-over's terminal runs as the agent's user on the Run's VM. Give a secret no more access than you give each member of the Organization.
 
-**The mask.** Before the wrapper sends text out of the agent VM, it changes each character of each value to `*`. The length stays the same. The mask applies to:
+**The mask.** Before the wrapper sends text out of the agent VM, it changes each character of each value to `*`. The length stays the same. The mask finds a value only as it is written. It does not find an escaped form, such as `&amp;` for `&` in an HTML page. The mask applies to:
 
 - The uploaded Agent session: the transcript and the Run artifacts.
 - The captions and the text files of [`solidtrace artifact`](agent-sessions.md#artifacts-from-a-task-run). An image or a video does not change.

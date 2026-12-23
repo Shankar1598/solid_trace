@@ -222,7 +222,8 @@ func newExecution(ctx context.Context, cfg config, c *client, task dispatcherapi
 		uploads: newUploads(cfg, c, task, log, memory), inbox: newInbox(),
 		clock: realClock{}, vectorWait: vectorStopWait,
 		results: make(chan struct{}, 1), followed: make(chan struct{}), finished: make(chan struct{}),
-		preempted: make(chan struct{}), artifactSlots: make(chan struct{}, artifactSlots)}
+		preempted: make(chan struct{}), artifactSlots: make(chan struct{}, artifactSlots),
+		earlyReads: make(chan struct{}, readsBeforeWait)}
 	e.saver = newWIPSaver(e)
 	e.marked, e.mark = context.WithCancel(ctx)
 	e.working, e.cancelWork = context.WithCancel(e.marked)
@@ -277,6 +278,7 @@ type execution struct {
 	working       context.Context
 	cancelWork    context.CancelFunc
 	artifactSlots chan struct{}
+	earlyReads    chan struct{}
 
 	needsPerson       chan struct{}
 	interrupts        chan struct{}
