@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check the two review findings of T4 in SKILL.md: the record after a failed guard in step 5.6, and the stage map after a compaction.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034,SC2329
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -23,12 +23,15 @@ after_clean_up=$(awk '/^## The guard failed after the clean-up/ { f = 1; next } 
 check "step 5.6 sends the lead to rare-cases.md after a failed guard" 'has "$step56" "rare-cases.md. › The guard failed after the clean-up"'
 check "rare-cases.md tells the lead to record verified again, before cleaned, after a failed guard" \
   'has "$after_clean_up" "fail" && has "$after_clean_up" "$(event verified).*$(event cleaned)"'
-# Each section that SKILL.md names is in rare-cases.md.
-while IFS= read -r section; do
-  check "rare-cases.md has the section: $section" 'grep -qxF -- "## $section" "$here/../rare-cases.md"'
-done < <(grep -oE 'rare-cases\.md` › (Opus failed|A contract test looks wrong|The guard failed after the clean-up|Merging the trunk)' "$skill" | sed 's/.* › //' | sort -u)
-check "each pointer to rare-cases.md names a section that exists" \
-  '[[ $(grep -oE "rare-cases\.md. › " "$skill" | wc -l) == $(grep -oE "rare-cases\.md. › (Opus failed|A contract test looks wrong|The guard failed after the clean-up|Merging the trunk)" "$skill" | wc -l) ]]'
+# Each pointer of the skill to a section of rare-cases.md names a section that exists.
+sections=$(sed -n 's/^## //p' "$here/../rare-cases.md")
+pointers=$(grep -ohE 'rare-cases\.md` › .*' "$skill" "$here/../rare-cases.md" | sed 's/rare-cases\.md` › /\n/g' | grep . || true)
+check "SKILL.md points to rare-cases.md" '[[ -n $pointers ]]'
+while IFS= read -r pointer; do
+  found=""
+  while IFS= read -r section; do [[ $pointer == "$section"* ]] && found=$section; done <<<"$sections"
+  check "a pointer to rare-cases.md names a section that exists: ${found:-$pointer}" '[[ -n $found ]]'
+done <<<"$pointers"
 
 contract_clause=$(stages | grep -E '^\| `contract` \|' || true)
 check "the stage map after a compaction maps contract to step 5.1 or 5.2" \

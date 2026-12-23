@@ -4,12 +4,46 @@ Read the section that a step of `SKILL.md` names, when its case occurs.
 
 ## Opus failed
 
-Stop the build and ask for a person. Start no other agent and open no PR. Leave the branches and worktrees as they are.
+Stop the build and ask for a person. Start no other agent and open no PR.
 
-- In a Run, run `solidtrace report --outcome needs-a-person --summary "<the ticket, what failed, what each agent tried>" --question "<what the person must look at or decide>"`.
-- Outside a Run, say the same in your reply.
+- Outside a Run, say in your reply which ticket stopped, what failed, what each agent tried, and what the person must look at or decide. Leave the branches and worktrees as they are.
+- In a Run, save the work first, then run `solidtrace report --outcome needs-a-person --summary "<the ticket, what failed, what each agent tried, and the branch of the save>" --question "<what the person must look at or decide>"`.
 
 Continue only after the person answers.
+
+**Save the work.** The next Execution of the Run can start in a new checkout, and the factory pushes only the Run's own branch. Run this in the ticket's worktree. In steps 7 and 8, run it in the feature branch's checkout.
+
+```bash
+cp -R "$run" .solidtrace-unfinished && git add -f .solidtrace-unfinished
+git add -A && git reset -q -- .claude/worktrees &&
+  git commit -q --no-verify --allow-empty -m "Save the unfinished build [skip ci]" && {
+  git push -q --no-verify --force origin "HEAD:refs/heads/<feature branch>-unfinished" || echo "NOT SAVED: the push failed"
+  git reset -q HEAD^
+}
+rm -rf .solidtrace-unfinished
+```
+
+The checkout is then as it was. In a build of several repositories, run it in each repository that the ticket changes, and in the primary one, which has `$run`. Leave out the first line in the others. When a save fails, say so in the summary, and still report.
+
+**Continue in a new checkout.** After the answer, when `$run` is gone, run this in the primary repository. It makes the ticket's worktree from the commit before the save, and puts back the work that was not committed and `$run`.
+
+```bash
+run=$(git rev-parse --path-format=absolute --git-common-dir)/solidtrace-autobuild/<feature branch>
+git fetch -q origin "refs/heads/<feature branch>-unfinished" &&
+  git worktree add -q -B "<ticket branch>" ".claude/worktrees/<ticket>" FETCH_HEAD &&
+  cd ".claude/worktrees/<ticket>" && git reset -q HEAD^ &&
+  mkdir -p "${run%/*}" && mv .solidtrace-unfinished "$run"
+```
+
+- **The feature branch.** When it does not exist, make it at the ticket's `start` in `$run/steps.tsv`: `git branch "<feature branch>" <start>`. Do this in each repository.
+- **Each other repository**, in its folder of the ticket's worktree (for a submodule, first run `git submodule update --init`). Run the `git fetch`, then `git switch -C "<ticket branch>" FETCH_HEAD && git reset -q HEAD^`.
+- **A save of step 7 or 8** needs no worktree. In each repository, run the `git fetch`, then `git switch -C "<feature branch>" FETCH_HEAD && git reset -q HEAD^`. Then run the last line of the block in the primary repository.
+
+**After the PR is open**, delete the save in each repository:
+
+```bash
+git push -q --no-verify origin --delete "<feature branch>-unfinished"
+```
 
 ## A contract test looks wrong
 
