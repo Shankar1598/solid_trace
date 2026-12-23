@@ -1460,8 +1460,9 @@ type Committer struct {
 	Email string `json:"email"`
 }
 
-// FactoryCommitter is the git identity of the commits of an agent. The
-// outcome row of a PR finds the agent's last commit by its email.
+// FactoryCommitter is the git identity of the commits of an agent outside a
+// dev environment. The outcome row of a PR finds the agent's last commit by
+// its email.
 var FactoryCommitter = Committer{Name: "SolidTrace Factory", Email: "factory@solidtrace.invalid"}
 
 // PersonForgeTokenPath is the person's own forge token, under Path: GET

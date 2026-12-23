@@ -130,7 +130,7 @@ class RunView
     @detail["events_missing"].to_i
   end
 
-  # The outcome row of the Run's PR, nil when there is none. Only get_run gives it.
+  # Only get_run gives the outcome row. The Run page does not show it.
   def outcome
     @detail["outcome"]
   end
