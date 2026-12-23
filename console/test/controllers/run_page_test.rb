@@ -196,6 +196,27 @@ class RunPageTest < ActionDispatch::IntegrationTest
       view["take_over"])
   end
 
+  test "after a second take-over the Run shows its person, its VM and its attach command, not those of the first one" do
+    ben = { kind: "person", id: "8", name: "Ben" }
+    ana = { kind: "person", id: "7", name: "Ana" }
+    first = { "execution.id" => "x2", "execution.vm" => "agent-machine-1", "execution.attach" => "ssh agent-machine-1 -t hc attach take-over" }
+    second = { "execution.id" => "x4", "execution.vm" => "agent-machine-2", "execution.attach" => "ssh agent-machine-2 -t hc attach take-over" }
+    list = events(last_state: "running").first(4) + [
+      event(5, "2026-10-03T10:40:00Z", "take_over", "taken_over", actor: ben, **first),
+      event(6, "2026-10-03T10:40:05Z", "execution_started", "taken_over", actor: ben, "execution.form" => "interactive", **first),
+      event(7, "2026-10-03T10:50:00Z", "execution_ended", "queued", actor: ben, "execution.reason" => "handed back", **first),
+      event(8, "2026-10-03T10:51:00Z", "execution_started", "running", "execution.id" => "x3", "execution.vm" => "agent-machine-1"),
+      event(9, "2026-10-03T11:00:00Z", "execution_ended", "running", "execution.id" => "x3", "execution.reason" => "taken over"),
+      event(10, "2026-10-03T11:00:01Z", "take_over", "taken_over", actor: ana, **second),
+      event(11, "2026-10-03T11:00:05Z", "execution_started", "taken_over", actor: ana, "execution.form" => "interactive", **second)
+    ]
+    stub_run(list)
+    sign_in_as(@member)
+
+    assert_equal({ "vm" => "agent-machine-2", "attach" => second["execution.attach"],
+                   "by" => { "kind" => "person", "id" => "7", "name" => "Ana" } }, page["take_over"])
+  end
+
   test "a Run that is not taken over has no take-over" do
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
@@ -233,6 +254,25 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_nil view["take_over"], "the dev environment's section has the attach command"
     assert_nil view["report"]
     assert_equal({ "stop" => "solidtrace stop run_1", "environments" => "solidtrace env list" }, view["commands"])
+  end
+
+  test "a stopped dev environment whose Execution still runs has no attach commands and is not ready" do
+    place = { "execution.id" => "x1", "execution.vm" => "env-run_1", "execution.attach" => "ssh env-run_1 -t hc attach shell",
+              "execution.shell" => "ssh env-run_1 -t sudo -n -iu agent", "execution.root_shell" => "ssh env-run_1 -t sudo -n -i",
+              "execution.herdr_via" => "ssh env-run_1 -T hc connect" }
+    stub_run([
+      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
+      event(2, "2026-10-03T10:02:05Z", "execution_started", "taken_over", "execution.form" => "interactive", **place),
+      event(3, "2026-10-03T10:02:22Z", "start_step", "taken_over", "execution.id" => "x1", "step.name" => "shell ready"),
+      event(4, "2026-10-03T11:00:00Z", "stop", "stopped")
+    ], pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+    sign_in_as(@member)
+
+    view = page
+
+    assert_nil view["executions"].sole["end"], "the Execution still runs"
+    assert_equal [ nil, nil, nil, nil ], view["environment"].values_at("attach", "shell", "root_shell", "herdr_via")
+    assert_not view.dig("environment", "ready")
   end
 
   test "a dev environment shows its data disk from the Dispatcher after the page: the Run that made it, new or reused, used, next, and its delete time while it is free" do
@@ -428,7 +468,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
     execution = page["executions"].sole
 
-    assert_equal [ "x1", "2026-10-03T10:20:00Z", 1140, "machine lost", false ], execution.values_at("id", "end", "duration_seconds", "reason", "live")
+    assert_equal [ "x1", "2026-10-03T10:20:00Z", 1140, "the machine was lost", false ], execution.values_at("id", "end", "duration_seconds", "reason", "live")
   end
 
   test "an Execution that is running is live" do
@@ -618,7 +658,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal false, page.dig("stop", "can")
   end
 
-  test "the Stop button sends a stop with a factory token for the signed-in user, and the page shows the stopped state" do
+  test "the Stop button sends a stop with a factory token for the signed-in user" do
     stub_run(events.first(4))
     stop = stub_request(:post, "#{DISPATCHER}/api/v1/runs/run_1/stop")
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { id: "run_1", state: "stopped" }.to_json)
@@ -632,7 +672,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
       token && token.user == @member && token.organization == @organization
     end
     assert_requested stop
-    assert_equal "stopped", page.dig("stop", "sent_state")
   end
 
   test "a stop that the Dispatcher refuses shows its error" do

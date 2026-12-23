@@ -69,6 +69,32 @@ class McpGetRunTest < ActiveSupport::TestCase
     assert_equal({ "kind" => "person", "id" => "8", "name" => "Ben" }, live["actor"])
   end
 
+  test "get_run gives the person, the VM and the attach command of a second take-over" do
+    run = shared_run("task")
+    ben = run["executions"].last
+    attach = "ssh agent-5 -t sudo -u agent hc attach take-over"
+    ana = ben.merge("id" => "x5", "started_at" => "2026-12-22T09:58:00Z", "vm" => "agent-5", "attach" => attach,
+      "taken_over_by" => { "kind" => "person", "id" => "7", "name" => "Ana" })
+    ben.merge!("state" => "ended", "ended_at" => "2026-12-22T09:55:00Z", "end_reason" => "handed back")
+    run["executions"] << ana
+
+    first, second = get_run(run).json["executions"].last(2)
+
+    assert_equal [ "x4", "Ben", "agent-4", "2026-12-22T09:55:00.000Z" ], [ first["id"], first.dig("actor", "name"), first["vm"], first["ended_at"] ]
+    assert_equal [ "x5", "Ana", "agent-5", attach, nil ], [ second["id"], second.dig("actor", "name"), *second.values_at("vm", "attach", "ended_at") ]
+  end
+
+  test "get_run gives no attach commands for a stopped dev environment whose Execution still runs" do
+    run = shared_run("environment")
+    run["state"] = run["detail"]["row"]["state"] = "stopped"
+
+    got = get_run(run).json
+
+    assert_equal [ "stopped", nil ], [ got.dig("run", "state"), got.dig("executions", 0, "ended_at") ], "the Execution still runs"
+    assert_equal [ nil, nil, nil, nil ], got.values_at("attach", "shell", "root_shell", "herdr_via")
+    assert_not got["ready"]
+  end
+
   test "get_run gives the lost machine as the reason of an Execution with no other reason" do
     run = shared_run("task")
     run["executions"][1].delete("end_reason")

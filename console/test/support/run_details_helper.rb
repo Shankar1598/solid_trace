@@ -69,7 +69,7 @@ module RunDetailsHelper
     { "id" => summary["id"], "state" => summary["state"], "kind" => summary["run_kind"], "base_branch" => base_branch,
       "model" => latest["run.model"], "effort" => latest["run.effort"], "project" => summary["project"], "prompt" => summary["title"],
       "title" => summary["title"], "organization" => "acme", "started_by" => summary["actor"].slice("id", "name"),
-      "created_at" => events.first["time"], "reason" => summary["reason"].presence, "executions" => executions_after(events),
+      "created_at" => events.first["time"], "reason" => summary["reason"].presence, "executions" => executions_after(events).presence,
       "active" => summary["active"].presence, "url" => "",
       "detail" => { "row" => row, "sessions" => events.filter_map { |e| e["agent.session_id"].presence }.uniq,
                     "reports" => reports_after(events), "events_missing" => events.first["run.seq"] - 1, "events" => events,
@@ -95,7 +95,8 @@ module RunDetailsHelper
       when "start_step"
         execution[STEP_COLUMNS.fetch(e["step.name"])] = e["time"]
       when "machine_lost"
-        execution.merge!("state" => "ended", "ended_at" => e["time"], "machine_lost" => e["machine_lost.reason"])
+        execution.merge!("state" => "ended", "ended_at" => e["time"], "end_reason" => "the machine was lost",
+          "machine_lost" => e["machine_lost.reason"])
       when "execution_ended"
         execution.merge!("state" => "ended", "ended_at" => e["time"], "end_reason" => e["execution.reason"],
           "exit_code" => e["execution.exit_code"]&.to_i)
