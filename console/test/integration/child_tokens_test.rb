@@ -298,8 +298,9 @@ class ChildTokensTest < ActionDispatch::IntegrationTest
   end
 
   test "a child whose parent no longer works does not work" do
-    parent, secret = dispatcher_token(expires_at: 2.hours.from_now)
-    _, child = child_token(secret, expires_at: 2.hours.from_now)
+    expiry = 2.hours.from_now
+    parent, secret = dispatcher_token(expires_at: expiry)
+    _, child = child_token(secret, expires_at: expiry)
     parent.update_column(:expires_at, 1.hour.from_now)
 
     travel_to(90.minutes.from_now) do

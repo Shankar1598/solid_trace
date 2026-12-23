@@ -2,7 +2,7 @@
 
 FactoryBot.define do
   factory :organization do
-    name { Faker::Company.name }
+    sequence(:name) { |n| "#{Faker::Company.name} #{n}" }
     slug { name.parameterize }
   end
 end
