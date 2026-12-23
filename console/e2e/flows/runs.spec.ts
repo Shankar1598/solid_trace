@@ -516,6 +516,16 @@ test('a member sets their Personal Bitbucket token, gets the sign-in on by defau
     await expect(memberPage.locator(`tr[data-run="${runId}"] [data-run-kind="environment"]`)).toContainText('Dev environment')
     await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText('dev-local')
 
+    await memberPage.goto(`/${ORG}/machines`)
+    const machine = memberPage.locator(`[data-machine-section="environment"] tr[data-machine="${vm}"]`)
+    await expect(machine).toHaveAttribute('data-state', 'in_use')
+    await expect(machine).toContainText('dev-local')
+    await expect(machine.getByRole('link')).toHaveAttribute('href', `/${ORG}/runs/${runId}`)
+    const machines = (await tool('list_machines', {})).machines
+    const names: string[] = machines.columns.map((c: { name: string }) => c.name)
+    const listedMachine = machines.rows.find((r: unknown[]) => r[names.indexOf('vm')] === vm)
+    expect(['purpose', 'state', 'run'].map(name => listedMachine[names.indexOf(name)])).toEqual(['environment', 'in_use', runId])
+
     await memberPage.goto(`/${ORG}/runs/${runId}`)
     await expect(memberPage.locator('[data-environment="attach"]')).toHaveText(got.attach)
     await expect(memberPage.locator('[data-environment="vm"]')).toHaveText(vm)
