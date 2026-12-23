@@ -4,7 +4,6 @@ module McpTools
   class ListRuns < Base
     include RunTool
 
-    STATES = %w[queued running waiting_on_person waiting_on_account_limit taken_over done failed stopped].freeze
     DEFAULT_SPAN = "30d"
     DEFAULT_LIMIT = 25
     COLUMNS = %w[
@@ -33,7 +32,7 @@ module McpTools
     read_only!
     takes_organization
     argument :project, { type: "string", description: "A Project's slug: only the Runs that use its Factory settings. list_projects lists them." }
-    argument :state, { type: "string", enum: STATES, description: "Only the Runs in this state, such as waiting_on_person." }
+    argument :state, { type: "string", enum: RunsView::STATES, description: "Only the Runs in this state, such as waiting_on_person." }
     argument :range, RANGE.merge(description: RANGE[:description].sub("1h when", "#{DEFAULT_SPAN} when"))
     argument :from, FROM
     argument :to, TO

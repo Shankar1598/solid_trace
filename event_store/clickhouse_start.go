@@ -253,7 +253,6 @@ func (w *clickHouseWork) queryRoutes() *fiber.App {
 	handler.RegisterRedactionRoutes(app)
 	handler.RegisterAgentQueryRoutes(app, handler.NewAgentSessionsHandler(w.logs))
 	handler.RegisterReviewRecordRoutes(app, handler.NewReviewRecordsHandler(w.logs))
-	handler.RegisterRunsQueryRoutes(app, handler.NewRunsHandler(w.logs, clock.System{}))
 	handler.RegisterAgentArtifactRoute(app, handler.NewAgentArtifactHandler(w.clickHouse))
 	handler.RegisterArtifactQueryRoutes(app, handler.NewArtifactsHandler(w.artifacts, clock.System{}))
 	handler.RegisterRetentionRoute(app, w.logCleanup)
