@@ -104,7 +104,7 @@ function Runs({ runs }: { runs: Extract<RunsProps, { on: true }> }) {
         ) : (
           <>
             <div className="flex w-fit flex-wrap items-center border">{projectFilter}</div>
-            <RunsBoard rows={runs.rows} more={runs.more} dispatcher={runs.dispatcher} project={runs.filters.project} path={path} />
+            <RunsBoard rows={runs.rows} more={runs.more} dispatcher={runs.dispatcher} project={runs.filters.project} path={path} machinesPath={`/${current_org?.slug ?? ''}/machines`} />
           </>
         )}
       </div>

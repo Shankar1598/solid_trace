@@ -9,12 +9,13 @@ import { runsBoardView, type RunsBoardCard } from '@/lib/runsBoard'
 import { useBoardRefresh } from '@/lib/useBoardRefresh'
 import { BoardColumns } from './BoardColumns'
 
-export function RunsBoard({ rows, more, dispatcher, project, path }: {
+export function RunsBoard({ rows, more, dispatcher, project, path, machinesPath }: {
   rows: RunRow[]
   more: boolean
   dispatcher: DispatcherNotice
   project: string | null
   path: string
+  machinesPath: string
 }) {
   const ok = dispatcher.state === 'ok'
   // A failed read has no rows: the board then keeps the cards of the last answer.
@@ -43,7 +44,8 @@ export function RunsBoard({ rows, more, dispatcher, project, path }: {
           />
           {view.environments > 0 && (
             <p className="text-xs text-muted-foreground">
-              {view.environments === 1 ? '1 dev environment is' : `${view.environments} dev environments are`} in the List view.
+              {view.environments === 1 ? '1 dev environment is' : `${view.environments} dev environments are`} in{' '}
+              <Link href={machinesPath} className="text-foreground underline underline-offset-2">Machines</Link>.
             </p>
           )}
           {last.current?.more && (

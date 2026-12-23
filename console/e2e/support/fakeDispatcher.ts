@@ -20,6 +20,16 @@ export interface DispatcherRow {
 // A Go test of cli/dispatcherapi decodes the same file, so these rows have the real shape.
 const ROWS: DispatcherRow[] = JSON.parse(readFileSync(join(consoleDir, '../cli/dispatcherapi/testdata/run-rows.json'), 'utf8')).runs
 
+export interface DispatcherMachine {
+  vm: string
+  machine_kind: string
+  purpose: string
+  state: string
+  [field: string]: unknown
+}
+
+const MACHINES: DispatcherMachine[] = JSON.parse(readFileSync(join(consoleDir, '../cli/dispatcherapi/testdata/machines.json'), 'utf8')).machines
+
 // A row of the shared fixture, with changes. A new id makes a second Run like it.
 export function rowLike(id: string, changes: Partial<DispatcherRow> = {}): DispatcherRow {
   const row = ROWS.find(r => r.id === id)
@@ -30,6 +40,10 @@ export function rowLike(id: string, changes: Partial<DispatcherRow> = {}): Dispa
 // The Dispatcher's private API, for reads only. A test changes the public fields between two reads.
 export class FakeDispatcher {
   rows = ROWS.map(row => rowLike(row.id))
+  machines = structuredClone(MACHINES)
+  runnerError = ''
+  // A Dispatcher from before the Machines page has no such path.
+  noMachines = false
   version = 'v0.36.0'
   // An older Dispatcher (v0.35.1) ignores the parameters that it does not know, and gives no `more` and no `detail`.
   older = false
@@ -70,9 +84,16 @@ export class FakeDispatcher {
     this.rows = this.rows.map(row => (row.id === id ? { ...row, ...changes } : row))
   }
 
+  changeMachine(vm: string, changes: Partial<DispatcherMachine>) {
+    this.machines = this.machines.map(machine => (machine.vm === vm ? { ...machine, ...changes } : machine))
+  }
+
   private answer(url: URL): unknown {
     if (url.pathname === '/api/v1/status') return { version: this.version, solidtrace: { url: 'http://console', token_active: true } }
     if (url.pathname === '/api/v1/runs') return this.list(url.searchParams)
+    if (url.pathname === '/api/v1/machines') {
+      return this.noMachines ? undefined : { machines: this.machines, runner_error: this.runnerError }
+    }
     const row = this.rows.find(r => url.pathname === `/api/v1/runs/${r.id}`)
     return row && this.run(row, url.searchParams.get('detail') === '1')
   }
