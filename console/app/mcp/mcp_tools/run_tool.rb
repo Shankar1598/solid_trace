@@ -12,6 +12,11 @@ module McpTools
                          "An Admin turns them on in Settings → Agent sessions.")
     end
 
+    # Runs need Agent sessions, also for a tool that reads only the Dispatcher.
+    def require_agent_project!
+      agent_project
+    end
+
     def read_dispatcher(needs:, &block)
       read = DispatcherRead.of(user: user, organization: organization, needs: needs, reader: "This tool", &block)
       read.ok? ? read.answer : raise(ToolError, "#{read.title}: #{read.message}")

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class RunsView
-  MOST = 500
   DEFAULT_SPAN = "30d"
   STATES = %w[queued running waiting_on_person waiting_on_account_limit taken_over done failed stopped].freeze
 
@@ -41,7 +40,7 @@ class RunsView
 
   def read
     @read ||= DispatcherRead.of(user: user, organization: organization, needs: "more", limits: Dispatcher::SHORT) do |dispatcher|
-      dispatcher.run_rows(from: range.from, to: range.to, limit: MOST, **filters)
+      dispatcher.run_rows(from: range.from, to: range.to, limit: Dispatcher::MOST_RUN_ROWS, **filters)
     end
   end
 end

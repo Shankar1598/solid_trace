@@ -17,11 +17,11 @@ const maxRowText = 1000
 
 const rowClosedSQL = `(r.closed_at IS NOT NULL OR r.pr_outcome != '')`
 
-const rowActiveSQL = `(NOT ` + rowClosedSQL + ` AND (r.pr_url != '' OR r.state IN ('` + dispatcherapi.StateQueued + `', '` +
-	dispatcherapi.StateRunning + `', '` + dispatcherapi.StateWaitingOnPerson + `', '` +
-	dispatcherapi.StateWaitingOnAccountLimit + `', '` + dispatcherapi.StateTakenOver + `')))`
+var rowActiveStates = slices.Concat(activeStates, []string{dispatcherapi.StateTakenOver})
 
-var runStates = slices.Concat(activeStates, []string{dispatcherapi.StateTakenOver}, endedStates)
+var rowActiveSQL = `(NOT ` + rowClosedSQL + ` AND (r.pr_url != '' OR r.state IN ('` + strings.Join(rowActiveStates, `', '`) + `')))`
+
+var runStates = slices.Concat(rowActiveStates, endedStates)
 
 var runFilterNames = []string{"from", "to", "project", "state", "active", "limit"}
 
@@ -82,7 +82,11 @@ func (s *store) runRows(organizationID string, f dispatcherapi.RunFilter) (dispa
 		and(`r.last_event_at >= ?`, f.From.UnixMicro())
 	}
 	if !f.To.IsZero() {
-		and(`r.created_at <= ?`, f.To.UnixMicro())
+		created := `r.created_at`
+		if !f.From.IsZero() {
+			created = `+r.created_at` // else SQLite takes runs_by_organization and reads each Run made before To
+		}
+		and(created+` <= ?`, f.To.UnixMicro())
 	}
 	if f.Project != "" {
 		and(`r.project = ?`, f.Project)
@@ -90,17 +94,24 @@ func (s *store) runRows(organizationID string, f dispatcherapi.RunFilter) (dispa
 	if f.State != "" {
 		and(`r.state = ?`, f.State)
 	}
+	from := `runs r`
 	if f.Active {
+		from += ` INDEXED BY runs_open_by_last_event` // SQLite does not select it by itself with no range
+		and(`r.closed_at IS NULL`)                    // the term of the partial index
 		and(rowActiveSQL)
 	}
-	rows, err := s.db.Query(`SELECT r.id, r.state, r.reason, `+rowActiveSQL+` AS active, `+rowClosedSQL+`, r.kind,
+	// p selects the rows of the answer. Most columns come after the long prompt, so it is slow to read them and
+	// to sort them for each Run that matches.
+	rows, err := s.db.Query(`SELECT r.id, r.state, r.reason, p.active, `+rowClosedSQL+`, r.kind,
 		r.machine_kind, r.vm, r.project, r.repository, r.folder, r.base_branch, r.trigger_kind, r.title,
 		CASE r.title WHEN '' THEN r.prompt ELSE '' END, r.started_by_kind, r.started_by_id, r.started_by_name, r.pr_url,
 		r.pr_outcome, r.last_event_at, r.last_event_estimated, r.summary, r.question, r.stage,
 		(SELECT COUNT(*) FROM executions e WHERE e.run_id = r.id),
 		(SELECT COUNT(*) FROM build_tickets t WHERE t.run_id = r.id),
 		(SELECT COUNT(*) FROM build_tickets t WHERE t.run_id = r.id AND t.stage = '`+dispatcherapi.TicketDone+`')
-		FROM runs r WHERE `+where+` ORDER BY active DESC, r.last_event_at DESC, r.id LIMIT ?`, append(args, f.Limit+1)...)
+		FROM (SELECT r.id, `+rowActiveSQL+` AS active, r.last_event_at FROM `+from+` WHERE `+where+`
+			ORDER BY active DESC, r.last_event_at DESC, r.id LIMIT ?) p CROSS JOIN runs r ON r.id = p.id
+		ORDER BY p.active DESC, p.last_event_at DESC, p.id`, append(args, f.Limit+1)...)
 	if err != nil {
 		return dispatcherapi.RunRows{}, err
 	}

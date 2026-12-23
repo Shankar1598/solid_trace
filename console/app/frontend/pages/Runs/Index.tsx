@@ -171,7 +171,7 @@ function RunsTable({ rows, more, projectNames, path }: { rows: RunRow[]; more: b
             <col className="w-52 max-sm:w-0" />
             <col />
             <col className="w-36 max-lg:w-0" />
-            <col className="w-32 max-sm:w-0" />
+            <col className="w-36 max-sm:w-0" />
           </colgroup>
           <TableHeader className="max-sm:hidden">
             <TableRow>

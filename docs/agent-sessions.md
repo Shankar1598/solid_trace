@@ -920,7 +920,7 @@ The wrapper's Stop hook checks each stop of a headless Run's agent:
 
 ## Read the Runs
 
-Each member opens **Kitchen** → **Runs**. The page reads the Runs from the Organization's Dispatcher. It shows each Run that was made before the end of the time range (30 days if you set no range) and whose last event is after its start. Each Run shows as it is now: the state and its reason, the title and the Run id, the Project, the repository, the trigger, who started it and the time of the last event. Active Runs come first, then the latest event first.
+Each member opens **Kitchen** → **Runs**. The page reads the Runs from the Organization's Dispatcher. It shows each Run that was made at or before the end of the time range (30 days if you set no range) and whose last event is at or after the start of the range. Each Run shows as it is now: the state and its reason, the title and the Run id, the Project, the repository, the trigger, who started it and the time of the last event. Active Runs come first, then the latest event first.
 
 - Filter by **Project** and by **State**. **Waiting on a person** shows the Runs that wait for an answer, in one click; click it again to see all states. The filters are in the page's URL, so you can share a filtered view.
 - Each Run that is not closed has an event in the last 30 days, because a Run closes after 30 days with no activity. To see older Runs, set a longer range.

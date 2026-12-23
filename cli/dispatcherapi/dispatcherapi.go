@@ -1885,8 +1885,8 @@ const (
 // RunFilter selects the rows of ListRows. A zero From, To, Project, State
 // or Active selects all.
 type RunFilter struct {
-	// From and To select the Runs that were made before To and whose last
-	// event is after From.
+	// From and To select the Runs that were made at or before To and whose
+	// last event is at or after From.
 	From, To time.Time
 	// Project is a Project slug.
 	Project string

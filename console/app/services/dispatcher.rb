@@ -68,6 +68,9 @@ class Dispatcher
     nil
   end
 
+  # The largest limit that run_rows takes.
+  MOST_RUN_ROWS = 500
+
   def run_rows(from:, to:, limit:, project: nil, state: nil)
     query = { from: from.utc.iso8601(6), to: to.utc.iso8601(6), project: project, state: state, limit: limit }.compact
     request(:get, "/api/v1/runs?#{query.to_query}")

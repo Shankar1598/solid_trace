@@ -551,7 +551,9 @@ var migrations = []string{
 		COALESCE((SELECT MAX(MAX(COALESCE(e.started_at, 0), COALESCE(e.ended_at, 0), COALESCE(e.ready_at, 0)))
 			FROM executions e WHERE e.run_id = runs.id), 0),
 		COALESCE((SELECT MAX(m.accepted_at) FROM messages m WHERE m.run_id = runs.id), 0),
-		COALESCE((SELECT MAX(c.first_at) FROM run_counts c WHERE c.run_id = runs.id), 0));`,
+		COALESCE((SELECT MAX(c.first_at) FROM run_counts c WHERE c.run_id = runs.id), 0));
+	CREATE INDEX runs_by_last_event ON runs (organization_id, last_event_at, state);
+	CREATE INDEX runs_open_by_last_event ON runs (organization_id, last_event_at, state) WHERE closed_at IS NULL;`,
 }
 
 type store struct {

@@ -7,7 +7,6 @@ module McpTools
     STATES = %w[queued running waiting_on_person waiting_on_account_limit taken_over done failed stopped].freeze
     DEFAULT_SPAN = "30d"
     DEFAULT_LIMIT = 25
-    MOST = 500
     COLUMNS = %w[
       id state reason active run_kind machine_kind vm project title trigger actor pr_url pr_outcome executions
       last_event_at last_event_estimated stage tickets tickets_done link summary question
@@ -15,7 +14,8 @@ module McpTools
 
     description <<~TEXT.squish
       Lists an Organization's Runs, the factory's units of work, as the Factory has them now:
-      each Run made before the end of the range whose last event is after its start, Active Runs first, then the latest event first.
+      each Run made at or before the end of the range whose last event is at or after the start of the range,
+      Active Runs first, then the latest event first.
       runs is a table: columns, each with its name, and rows, one for each Run, with a cell for each column in that order.
       The columns are the Run's id, state and its reason, active (true for an Active Run), run_kind (task, or environment
       for a dev environment: a person's shell on a new VM, with no agent, report or PR), and for a dev environment
@@ -37,10 +37,10 @@ module McpTools
     argument :range, RANGE.merge(description: RANGE[:description].sub("1h when", "#{DEFAULT_SPAN} when"))
     argument :from, FROM
     argument :to, TO
-    argument :limit, { type: "integer", minimum: 1, maximum: MOST, description: "The most Runs to list, #{DEFAULT_LIMIT} when left out." }
+    argument :limit, { type: "integer", minimum: 1, maximum: Dispatcher::MOST_RUN_ROWS, description: "The most Runs to list, #{DEFAULT_LIMIT} when left out." }
 
     def run
-      agent_project
+      require_agent_project!
       filters = { project: factory_project&.slug, state: arguments[:state].presence }
       answer = read_dispatcher(needs: "more") do |dispatcher|
         dispatcher.run_rows(from: runs_range.from, to: runs_range.to, limit: arguments[:limit] || DEFAULT_LIMIT, **filters)
