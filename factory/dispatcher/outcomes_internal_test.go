@@ -1,15 +1,21 @@
 package dispatcher
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,6 +33,7 @@ const (
 	agentEmail           = "factory@solidtrace.invalid"
 	unknown              = "unknown"
 	day                  = 24 * time.Hour
+	nextSearch           = 6*time.Hour + time.Minute
 )
 
 // outcomeForges are the forges of a Run, each with its Project.
@@ -58,6 +65,10 @@ type outcomeWorld struct {
 	database         string
 	log              lockedBuffer
 	closes, outcomes atomic.Int64
+	// forgeBehind is how far the clock of the forge is behind.
+	forgeBehind atomic.Int64
+	// bitbucketAPI is another address of the forge's Bitbucket API.
+	bitbucketAPI string
 }
 
 func newOutcomeWorld(t *testing.T) *outcomeWorld {
@@ -77,7 +88,8 @@ func outcomeWorldOn(t *testing.T, database string) *outcomeWorld {
 	w.solidTrace.Token(adminCallerToken, recorder.Answer{Sub: "1", Scope: "run_events:write",
 		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "admin"}}})
 	handBackPeople(w.adminWorld)
-	w.f.Now = w.clock
+	w.f.Now = func() time.Time { return w.clock().Add(-time.Duration(w.forgeBehind.Load())) }
+	w.bitbucketAPI = w.f.APIURL()
 	w.f.AddRepo(outcomeRepo, nil)
 	t.Cleanup(func() {
 		if w.d != nil {
@@ -90,7 +102,7 @@ func outcomeWorldOn(t *testing.T, database string) *outcomeWorld {
 func (w *outcomeWorld) open() {
 	w.t.Helper()
 	d, err := Open(Config{SolidTraceURL: w.solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: w.database,
-		EncryptionKey: testEncryptionKey, BitbucketAPIURL: w.f.APIURL(), BitbucketGitURL: w.f.GitURL(),
+		EncryptionKey: testEncryptionKey, BitbucketAPIURL: w.bitbucketAPI, BitbucketGitURL: w.f.GitURL(),
 		GitHubAPIURL: w.f.GitHubAPIURL(), GitHubGitURL: w.f.GitURL()},
 		Options{Now: w.clock, Log: slog.New(slog.NewTextHandler(&w.log, nil)), CloseEvery: 2 * time.Millisecond,
 			CloseChecked:    func(time.Time) { w.closes.Add(1) },
@@ -597,7 +609,7 @@ func TestAfter24HoursOfFailuresTheKnownFactsAreFinalAndTheOthersUnknown(t *testi
 
 		w.f.FailPath(h.prCommitsPath(pr), 0, "")
 		revert := w.commit("main", "This reverts commit "+merge+".")
-		w.step(2 * time.Hour)
+		w.step(nextSearch)
 
 		o := w.outcome("r-1")
 		if o.PeopleCommits.Known {
@@ -706,7 +718,9 @@ func TestTheMessageOfACommitOnTheBaseBranchSaysThatItIsTheRevert(t *testing.T) {
 			{name: "on a base that is not main", base: "release", branch: "release", found: true,
 				message: func(merge string, _ int) string { return "This reverts commit " + merge + "." }},
 			{name: "GitHub's Revert button", githubOnly: true, found: true,
-				message: func(_ string, pr int) string { return fmt.Sprintf("Revert \"Fix\" (#99)\n\nReverts %s#%d", outcomeRepo, pr) }},
+				message: func(_ string, pr int) string {
+					return fmt.Sprintf("Revert \"Fix\" (#99)\n\nReverts %s#%d", outcomeRepo, pr)
+				}},
 			{name: "GitHub's Revert button for an unknown merge commit", githubOnly: true, noMergeCommit: true, found: true,
 				message: func(_ string, pr int) string { return fmt.Sprintf("Reverts %s#%d", outcomeRepo, pr) }},
 			{name: "a PR whose number only starts the same", githubOnly: true,
@@ -734,7 +748,7 @@ func TestTheMessageOfACommitOnTheBaseBranchSaysThatItIsTheRevert(t *testing.T) {
 		for i, pr := range prs {
 			reverts[i] = w.commit(orMain(cases[i].branch), cases[i].message(merges[i], pr))
 		}
-		w.step(61 * time.Minute)
+		w.step(nextSearch)
 
 		for i := range prs {
 			o, want := w.outcome(fmt.Sprintf("r-%d", i)), "watching "
@@ -765,12 +779,12 @@ func TestTheOldestOfTwoRevertsIsTheRevert(t *testing.T) {
 		at, oldest := w.clock(), w.commit("main", "This reverts commit "+merge+".")
 		w.advance(10 * time.Minute)
 		w.commit("main", "Once more. This reverts commit "+merge+".")
-		w.step(time.Hour)
+		w.step(nextSearch)
 
 		if o := w.outcome("r-1"); o.Revert.Commit != oldest || o.Revert.At == nil || !o.Revert.At.Equal(at) {
 			t.Errorf("the revert is %+v, want the oldest one, %s at %s", o.Revert, oldest, at)
 		}
-		w.quiet(2*time.Hour, "after the revert is found")
+		w.quiet(nextSearch, "after the revert is found")
 		w.quiet(15*day, "after the revert is found")
 		w.mustHaveEventsOf("r-1", "watching", "found")
 	})
@@ -788,7 +802,7 @@ func TestARevertThatIsMergedLateIsFound(t *testing.T) {
 			t.Errorf("before the merge of the revert, its state is %+v, want watching", o.Revert)
 		}
 		w.f.Merge(outcomeRepo, w.openPR(h, "undo", "main").ID)
-		w.step(2 * time.Hour)
+		w.step(nextSearch)
 
 		if o := w.outcome("r-1"); o.Revert.State != "found" || o.Revert.Commit != revert || !o.Revert.At.Equal(at) {
 			t.Errorf("the revert is %+v, want %s found with its commit time %s", o.Revert, revert, at)
@@ -796,16 +810,16 @@ func TestARevertThatIsMergedLateIsFound(t *testing.T) {
 	})
 }
 
-func TestTheSearchForARevertRunsOneTimeEachHour(t *testing.T) {
+func TestTheSearchForARevertRunsOneTimeEach6Hours(t *testing.T) {
 	eachOutcomeForge(t, func(t *testing.T, w *outcomeWorld, h outcomeHost) {
 		w.merged(h, "r-1")
-		w.step(61 * time.Minute)
+		w.step(nextSearch)
 		for range 2 {
-			w.quiet(58*time.Minute, "in the hour after a search")
+			w.quiet(5*time.Hour+58*time.Minute, "in the 6 hours after a search")
 			before := w.f.APICalls()
 			w.step(3 * time.Minute)
 			if w.f.APICalls() == before {
-				t.Error("the forge got no request one hour after a search, want the next search")
+				t.Error("the forge got no request 6 hours after a search, want the next search")
 			}
 		}
 	})
@@ -835,7 +849,7 @@ func TestTheLastSearchIsAt14DaysAndNothingFollows(t *testing.T) {
 		}
 
 		w.commit("main", "This reverts commit "+keptMerge+".")
-		w.quiet(2*time.Hour, "after the last search")
+		w.quiet(nextSearch, "after the last search")
 		w.quiet(5*day, "after the last search")
 		if o := w.outcome("kept"); o.Revert.State != "none" {
 			t.Errorf("a revert after the last search changes the row to %+v, want none", o.Revert)
@@ -860,7 +874,7 @@ func TestASearchThatFailsForDaysGoesOn(t *testing.T) {
 		}
 		w.f.FailPath(h.searchPath(), 0, "")
 		revert := w.commit("main", "This reverts commit "+merge+".")
-		w.step(61 * time.Minute)
+		w.step(nextSearch)
 		if o := w.outcome("r-1"); o.Revert.State != "found" || o.Revert.Commit != revert {
 			t.Errorf("after the forge works again, the revert is %+v, want %s found", o.Revert, revert)
 		}
@@ -898,7 +912,7 @@ func TestALastSearchThatWorksAfterAFailureGivesNone(t *testing.T) {
 		w.f.FailPath(h.searchPath(), http.StatusServiceUnavailable, "The search is down")
 		w.step(day)
 		w.f.FailPath(h.searchPath(), 0, "")
-		w.step(2 * time.Hour)
+		w.step(nextSearch)
 		if o := w.outcome("r-1"); o.Revert.State != "none" {
 			t.Errorf("after a last search that worked, the revert is %+v, want none", o.Revert)
 		}
@@ -950,7 +964,7 @@ func TestTheOutcomeRowEventHasItsAttributesAndDoesNotMoveTheTimeOfTheLastEvent(t
 
 	w.step(day)
 	at, revert := w.clock(), w.commit("main", "This reverts commit "+merge+".")
-	w.step(2 * time.Hour)
+	w.step(nextSearch)
 
 	common["outcome.revert_state"], common["outcome.revert_commit"] = "found", revert
 	second := check(2, common)
@@ -968,7 +982,7 @@ func TestTheOutcomeRowOfAnotherOrganizationIsNotFound(t *testing.T) {
 		Organizations: []recorder.Organization{{ID: 8, Slug: "other", Name: "Other", Role: "admin"}}})
 	_, merge, _ := w.merged(onBitbucket, "r-1")
 	revert := w.commit("main", "This reverts commit "+merge+".")
-	w.step(2 * time.Hour)
+	w.step(nextSearch)
 	if o := w.outcome("r-1"); o.Revert.Commit != revert {
 		t.Fatalf("before the Run moves to Organization 8, its revert is %+v, want %s", o.Revert, revert)
 	}
@@ -1053,4 +1067,342 @@ func TestTheAnswerOfARunWithAnOutcomeRowIsReadByTheClient(t *testing.T) {
 	if !reflect.DeepEqual(gotJSON, wantJSON) || run.Detail.Outcome.PRID != pr {
 		t.Errorf("the client reads the outcome\n%s\nwant\n%s", got, want)
 	}
+}
+
+func TestAMergeCommitFromBeforeItsPRGivesNoDecisionTimeAndItsRevertIsFound(t *testing.T) {
+	eachOutcomeForge(t, func(t *testing.T, w *outcomeWorld, h outcomeHost) {
+		opened := w.clock()
+		reverted, kept := w.run(h, "reverted"), w.run(h, "kept")
+		w.step(time.Hour)
+		w.forgeBehind.Store(int64(20 * day))
+		merge := w.f.Merge(outcomeRepo, reverted)
+		w.f.Merge(outcomeRepo, kept)
+		w.forgeBehind.Store(0)
+		w.step(prCheckEvery)
+		for _, id := range []string{"reverted", "kept"} {
+			if got := w.rawOutcome(id); got["decided_at"] != nil || got["open_seconds"] != unknown || got["opened_at"] != jsonTime(opened) || got["final"] != true {
+				t.Errorf("the outcome of %s is %v, want decided_at null, open_seconds unknown, the time of the open, and final", id, got)
+			}
+		}
+
+		w.step(3 * day)
+		at, revert := w.clock(), w.commit("main", "This reverts commit "+merge+".")
+		w.step(nextSearch)
+		if o := w.outcome("reverted"); o.Revert.State != "found" || o.Revert.Commit != revert || o.Revert.At == nil || !o.Revert.At.Equal(at) {
+			t.Errorf("3 days after the row was recorded, the revert is %+v, want %s found with the time %s", o.Revert, revert, at)
+		}
+		w.step(10 * day)
+		if o := w.outcome("kept"); o.Revert.State != "watching" {
+			t.Errorf("13 days after the row was recorded, the revert is %+v, want watching", o.Revert)
+		}
+		w.step(day)
+		if o := w.outcome("kept"); o.Revert.State != "none" {
+			t.Errorf("14 days after the row was recorded, the revert is %+v, want none", o.Revert)
+		}
+	})
+}
+
+func TestARateLimitStopsTheReadsOfTheOutcomeRowsOfItsForgeFor15Minutes(t *testing.T) {
+	eachOutcomeForge(t, func(t *testing.T, w *outcomeWorld, h outcomeHost) {
+		other := onGitHub
+		if h == onGitHub {
+			other = onBitbucket
+		}
+		first, second, later := w.run(h, "r-1"), w.run(h, "r-2"), w.run(h, "r-3")
+		elsewhere := w.run(other, "r-4")
+		w.step(time.Hour)
+		for _, pr := range []int{first, second} {
+			w.f.FailPath(h.prCommitsPath(pr), http.StatusTooManyRequests, "Rate limit exceeded")
+		}
+		for _, pr := range []int{first, second, elsewhere} {
+			w.f.SetState(outcomeRepo, pr, "DECLINED")
+		}
+		w.step(prCheckEvery)
+
+		read := 0
+		for _, id := range []string{"r-1", "r-2"} {
+			w.mustBeClosed(id, w.clock())
+			o := w.outcome(id)
+			if o.Final {
+				t.Errorf("after the 429, the outcome row of %s is %+v, want not final", id, o)
+			}
+			if o.OpenedAt != nil {
+				read++
+			}
+		}
+		if read > 1 {
+			t.Error("the forge got the reads of the two rows, want no read of the second one after the 429")
+		}
+		w.mustHaveOneOutcome("r-4")
+
+		w.f.SetState(outcomeRepo, later, "DECLINED")
+		w.step(prCheckEvery)
+		w.mustBeClosed("r-3", w.clock())
+		if o := w.outcome("r-3"); o.Final || o.OpenedAt != nil {
+			t.Errorf("5 minutes after the 429, the outcome row of r-3 is %+v, want no read of it", o)
+		}
+
+		for _, pr := range []int{first, second} {
+			w.f.FailPath(h.prCommitsPath(pr), 0, "")
+		}
+		w.quiet(5*time.Minute, "10 minutes after the 429")
+		w.quiet(4*time.Minute, "14 minutes after the 429")
+		w.step(2 * time.Minute)
+		for _, id := range []string{"r-1", "r-2", "r-3"} {
+			w.mustHaveOneOutcome(id)
+		}
+	})
+}
+
+func TestARateLimitOfASearchForARevertStopsTheNextSearches(t *testing.T) {
+	eachOutcomeForge(t, func(t *testing.T, w *outcomeWorld, h outcomeHost) {
+		ids, merges := []string{"r-1", "r-2", "r-3"}, []string{}
+		var prs []int
+		for _, id := range ids {
+			prs = append(prs, w.run(h, id))
+		}
+		w.step(time.Hour)
+		for _, pr := range prs {
+			merges = append(merges, w.f.Merge(outcomeRepo, pr))
+		}
+		w.step(prCheckEvery)
+		for _, merge := range merges {
+			w.commit("main", "This reverts commit "+merge+".")
+		}
+		w.f.FailPath(h.searchPath(), http.StatusTooManyRequests, "Rate limit exceeded")
+		before := w.f.APICalls()
+		w.step(nextSearch)
+		if n := w.f.APICalls() - before; n != 1 {
+			t.Errorf("the forge got %d searches for the 3 rows, want 1: it answered 429", n)
+		}
+		w.f.FailPath(h.searchPath(), 0, "")
+		w.quiet(14*time.Minute, "after the 429 of a search")
+		w.step(2 * time.Minute)
+
+		found := 0
+		for _, id := range ids {
+			if w.outcome(id).Revert.State == "found" {
+				found++
+			}
+		}
+		if found < 2 {
+			t.Errorf("16 minutes after the 429, %d reverts are found, want those of the 2 rows that waited", found)
+		}
+	})
+}
+
+func TestAnOutcomeRowThatFailsAfterALongStopGetsItsOwn24Hours(t *testing.T) {
+	eachOutcomeForge(t, func(t *testing.T, w *outcomeWorld, h outcomeHost) {
+		once, always := w.run(h, "once"), w.run(h, "always")
+		w.step(time.Hour)
+		reached, release := w.f.HangPath("/commit")
+		w.f.Merge(outcomeRepo, once)
+		w.f.Merge(outcomeRepo, always)
+		w.advance(prCheckEvery)
+		w.settleCloses()
+		w.reached(reached)
+		w.shut()
+		release()
+		for _, pr := range []int{once, always} {
+			w.f.FailPath(h.prCommitsPath(pr), http.StatusServiceUnavailable, "The commits are down")
+		}
+		w.advance(30 * time.Hour)
+		w.open()
+		w.settle()
+		for _, id := range []string{"once", "always"} {
+			if o := w.outcome(id); o.Final {
+				t.Errorf("after the first failure, 30 hours after the merge, the outcome of %s is %+v, want not final", id, o)
+			}
+		}
+
+		w.f.FailPath(h.prCommitsPath(once), 0, "")
+		w.step(factsRetryEvery)
+		if o := w.outcome("once"); !o.Final || o.PeopleCommits != (dispatcherapi.KnownCount{Known: true}) || !o.OpenSeconds.Known {
+			t.Errorf("after the next try, the outcome is %+v, want final with each value known", o)
+		}
+		w.step(23*time.Hour + 45*time.Minute)
+		if o := w.outcome("always"); o.Final {
+			t.Errorf("10 minutes before the end of 24 hours of failures, the outcome is %+v, want not final", o)
+		}
+		w.step(20 * time.Minute)
+		if o := w.outcome("always"); !o.Final || o.PeopleCommits.Known {
+			t.Errorf("after 24 hours of failures, the outcome is %+v, want final with people_commits unknown", o)
+		}
+	})
+}
+
+// stoppedPast14Days gives a merged PR whose last search is the first thing
+// that the Dispatcher does after a stop, more than 24 hours late. It fails.
+func (w *outcomeWorld) stoppedPast14Days(h outcomeHost, id string) {
+	w.t.Helper()
+	w.merged(h, id)
+	w.step(13 * day)
+	w.shut()
+	w.f.FailPath(h.searchPath(), http.StatusServiceUnavailable, "The search is down")
+	w.advance(3 * day)
+	w.open()
+	w.settle()
+	if o := w.outcome(id); o.Revert.State != "watching" {
+		w.t.Errorf("after the first failure of the last search, the revert is %+v, want watching", o.Revert)
+	}
+}
+
+func TestALastSearchThatFailsOneTimeAfterALongStopIsTriedAgain(t *testing.T) {
+	eachOutcomeForge(t, func(t *testing.T, w *outcomeWorld, h outcomeHost) {
+		w.stoppedPast14Days(h, "r-1")
+		w.f.FailPath(h.searchPath(), 0, "")
+		w.step(nextSearch)
+		if o := w.outcome("r-1"); o.Revert.State != "none" {
+			t.Errorf("after the next try, the revert is %+v, want none", o.Revert)
+		}
+		w.mustHaveEventsOf("r-1", "watching", "none")
+	})
+}
+
+func TestALastSearchThatFailsAfterALongStopIsTriedFor24Hours(t *testing.T) {
+	eachOutcomeForge(t, func(t *testing.T, w *outcomeWorld, h outcomeHost) {
+		w.stoppedPast14Days(h, "r-1")
+		for range 22 {
+			w.step(time.Hour)
+		}
+		if o := w.outcome("r-1"); o.Revert.State != "watching" {
+			t.Errorf("after 22 hours of failures, the revert is %+v, want watching", o.Revert)
+		}
+		for range 4 {
+			w.step(time.Hour)
+		}
+		if o := w.outcome("r-1"); o.Revert.State != unknown {
+			t.Errorf("after 26 hours of failures, the revert is %+v, want unknown", o.Revert)
+		}
+		w.mustHaveEventsOf("r-1", "watching", unknown)
+	})
+}
+
+// fastForwards is the Bitbucket API of f, where the merge commit of each PR is
+// also the last commit of its source branch.
+func fastForwards(t *testing.T, f *fakeforge.Forge) string {
+	t.Helper()
+	target, err := url.Parse(f.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	onePR := regexp.MustCompile(`/pullrequests/\d+$`)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.ModifyResponse = func(r *http.Response) error {
+		if r.StatusCode != http.StatusOK || !onePR.MatchString(r.Request.URL.Path) {
+			return nil
+		}
+		var pr map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&pr); err != nil {
+			return err
+		}
+		r.Body.Close()
+		if merge := pr["merge_commit"]; merge != nil {
+			pr["source"].(map[string]any)["commit"] = merge
+		}
+		body, err := json.Marshal(pr)
+		if err != nil {
+			return err
+		}
+		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+		r.Header.Set("Content-Length", strconv.Itoa(len(body)))
+		return nil
+	}
+	srv := httptest.NewServer(proxy)
+	t.Cleanup(srv.Close)
+	return srv.URL + "/2.0"
+}
+
+func TestARevertOfAFastForwardMergeIsFound(t *testing.T) {
+	w := outcomeWorldOn(t, filepath.Join(t.TempDir(), "dispatcher.sqlite3"))
+	w.bitbucketAPI = fastForwards(t, w.f)
+	w.open()
+	w.connect()
+	pr := w.run(onBitbucket, "r-1")
+	w.step(time.Hour)
+	merge := w.f.Merge(outcomeRepo, pr)
+	w.step(prCheckEvery)
+	if o := w.outcome("r-1"); !o.Final || o.DecidedAt != nil || o.OpenSeconds.Known || o.Revert.State != "watching" {
+		t.Errorf("after a fast-forward, the outcome is %+v, want final, an unknown decision time, and watching", o)
+	}
+
+	w.step(3 * day)
+	at, revert := w.clock(), w.commit("main", "This reverts commit "+merge+".")
+	w.step(nextSearch)
+	if o := w.outcome("r-1"); o.Revert.State != "found" || o.Revert.Commit != revert || o.Revert.At == nil || !o.Revert.At.Equal(at) {
+		t.Errorf("the revert is %+v, want %s found with the time %s", o.Revert, revert, at)
+	}
+}
+
+// The row keeps the 12 characters of the merge commit that the PR has.
+func TestAfter24HoursWithNoReadOfTheMergeCommitItsRevertIsFound(t *testing.T) {
+	w := newOutcomeWorld(t)
+	w.commit("release", "Start the release")
+	opened := w.clock()
+	pr := w.runOn(onBitbucket, "r-1", "release")
+	w.step(time.Hour)
+	w.f.FailPath("/commit/", http.StatusServiceUnavailable, "The merge commit is down")
+	merge := w.f.Merge(outcomeRepo, pr)
+	w.step(prCheckEvery)
+	if o := w.outcome("r-1"); o.Final {
+		t.Errorf("after the first failure, the outcome is %+v, want not final", o)
+	}
+	w.step(day + time.Minute)
+
+	got := w.rawOutcome("r-1")
+	if got["final"] != true || got["opened_at"] != jsonTime(opened) || got["decided_at"] != nil || got["open_seconds"] != unknown ||
+		got["people_commits"] != 0.0 {
+		t.Errorf("after 24 hours, the outcome is %v, want final, the time of the open, 0 people_commits, and an unknown decision time", got)
+	}
+	revert := w.commit("release", "This reverts commit "+merge+".")
+	w.step(nextSearch)
+	if o := w.outcome("r-1"); o.Revert.State != "found" || o.Revert.Commit != revert {
+		t.Errorf("the revert is %+v, want %s found on release", o.Revert, revert)
+	}
+}
+
+// Bitbucket gives the open with a part of a second, and the merge without it.
+func TestAnOutcomeRowDecidedInTheSecondOfTheOpenIsOpenFor0Seconds(t *testing.T) {
+	eachOutcomeForge(t, func(t *testing.T, w *outcomeWorld, h outcomeHost) {
+		w.advance(600 * time.Millisecond)
+		same, before := w.run(h, "same"), w.run(h, "before")
+		w.advance(300 * time.Millisecond)
+		w.f.Merge(outcomeRepo, same)
+		w.forgeBehind.Store(int64(time.Second))
+		w.f.Merge(outcomeRepo, before)
+		w.forgeBehind.Store(0)
+		w.step(prCheckEvery)
+
+		for id, want := range map[string]any{"same": 0.0, "before": unknown} {
+			if got := w.rawOutcome(id); got["open_seconds"] != want || got["final"] != true {
+				t.Errorf("%s: open_seconds is %v (final %v), want %v and final", id, got["open_seconds"], got["final"], want)
+			}
+		}
+	})
+}
+
+func TestALateLastSearchFindsOnlyARevertOfThe14Days(t *testing.T) {
+	eachOutcomeForge(t, func(t *testing.T, w *outcomeWorld, h outcomeHost) {
+		inTime, late := w.run(h, "in-time"), w.run(h, "late")
+		w.step(time.Hour)
+		merge, lateMerge := w.f.Merge(outcomeRepo, inTime), w.f.Merge(outcomeRepo, late)
+		w.step(prCheckEvery)
+		w.step(13 * day)
+		w.shut()
+		w.advance(12 * time.Hour)
+		revert := w.commit("main", "This reverts commit "+merge+".")
+		w.advance(day - prCheckEvery)
+		w.commit("main", "This reverts commit "+lateMerge+".")
+		w.advance(time.Hour)
+		w.open()
+		w.settle()
+
+		if o := w.outcome("in-time"); o.Revert.State != "found" || o.Revert.Commit != revert {
+			t.Errorf("the revert after 13.5 days is %+v, want %s found", o.Revert, revert)
+		}
+		if o := w.outcome("late"); o.Revert.State != "none" || o.Revert.Commit != "" || o.Revert.At != nil {
+			t.Errorf("the revert 12 hours after the 14 days is %+v, want none", o.Revert)
+		}
+		w.mustHaveEventsOf("late", "watching", "none")
+	})
 }
