@@ -38,7 +38,7 @@ class RunDetail
       "time" => time(report["at"]), "execution_id" => report["execution_id"], "outcome" => report["outcome"],
       "summary" => report["summary"], "question" => report["question"],
       "checks" => Array(report["checks"]).map { |check| check_h(check) },
-      "artifacts" => Array(report["artifacts"]),
+      "artifacts" => Array(report["artifacts"]), "artifacts_note" => @view.artifacts_note(report),
     }
   end
 

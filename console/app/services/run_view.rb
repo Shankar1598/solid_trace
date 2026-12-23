@@ -7,6 +7,7 @@ class RunView
   DISPATCHER = "dispatcher"
   STOPPABLE = %w[queued running taken_over waiting_on_person waiting_on_account_limit].freeze
   REPORT_FILE = "artifacts/report.md"
+  SESSION_NOT_RECORDED = "The Agent session of this report is not recorded"
   IMAGE_TYPES = %w[.png .jpg .jpeg .gif .webp].freeze
   DETAILS = {
     "message_accepted" => "message.text", "interrupt" => "message.text", "execution_ended" => "execution.reason",
@@ -162,6 +163,13 @@ class RunView
     report && report["session_id"]
   end
 
+  # Without the Agent session of a report, Console cannot find the report's files.
+  def artifacts_note(report)
+    return nil if report["session_id"].present? || Array(report["artifacts"]).empty?
+
+    "#{SESSION_NOT_RECORDED}, so its files cannot open."
+  end
+
   # A check with no exit status did not pass.
   def self.passed?(check)
     !check["exit_status"].nil? && check["exit_status"].to_i.zero?
@@ -287,13 +295,15 @@ class RunView
         time: c["started_at"], output_tail: c["output"].to_s }
     end
     cause = report["cause_report"].presence
-    text, error = report_md(report["session_id"].presence)
+    session_id = report["session_id"].presence
+    text, error = report_md(session_id)
     {
       time: report["at"], outcome: report["outcome"], summary: report["summary"].presence, question: report["question"].presence,
       cause_report: cause, checks: checks,
       artifacts: Array(report["artifacts"]).map do |p|
-        { path: p, url: paths.call(:artifacts, p), image: IMAGE_TYPES.include?(File.extname(p).downcase) }
+        { path: p, url: (paths.call(:artifacts, p) if session_id), image: IMAGE_TYPES.include?(File.extname(p).downcase) }
       end,
+      artifacts_note: artifacts_note(report),
       no_artifacts: report["outcome"] == "done" && checks.none? { |c| c[:passed] } &&
         !(cause && run.dig("pr", "url").blank?),
       report_md: text, report_md_error: error,
@@ -301,7 +311,7 @@ class RunView
   end
 
   def report_md(session_id)
-    return [ nil, "The Agent session of this report is not recorded, so artifacts/report.md cannot show." ] unless session_id
+    return [ nil, "#{SESSION_NOT_RECORDED}, so artifacts/report.md cannot show." ] unless session_id
 
     body, = EventStore.agent_artifacts!(project_id: project.id, session_id: session_id, path: REPORT_FILE,
       read_timeout: TIMEOUT_SECONDS)

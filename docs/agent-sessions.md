@@ -952,7 +952,7 @@ A Run from before the Dispatcher's upgrade to v0.36.0 does not have each fact:
 
 - Its events from before the upgrade are not recorded. The interventions and the events say how many are missing.
 - The time of a report from before the upgrade shows **Time not recorded**.
-- The Dispatcher knows the Agent session of such a report only when the Run had one Agent session. Else `artifacts/report.md` and the files of the report do not open.
+- The Dispatcher knows the Agent session of such a report only when the Run had one Agent session. Else the page shows the names of the report's files with no link, and says why. `artifacts/report.md` does not show.
 
 The page shows:
 

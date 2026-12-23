@@ -34,7 +34,8 @@ module McpTools
       for an interactive Execution, attach: the command that attaches a person to its terminal, and shell, root_shell
       and herdr_via. report is the last
       report, null when there is none: time (null when it is not recorded), outcome, summary, question, the checks that the
-      factory's tool ran (command, result pass or fail, exit_status, time, output_tail) and the paths of its Run artifacts.
+      factory's tool ran (command, result pass or fail, exit_status, time, output_tail), the paths of its Run artifacts, and
+      artifacts_note: null, or why those files cannot open (the Agent session of the report is not recorded).
       events_missing is the count of the Run's first events that the Dispatcher did not record, because they are from before
       it kept them: events has only the later ones, so an empty events with events_missing above 0 does not say that
       nothing occurred. events lists each recorded run event in

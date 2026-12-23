@@ -67,7 +67,7 @@ interface RunProps {
   logs: { project: string; path: string | null } | null
   commands: Partial<Record<CommandName, string>>
   list_path: string
-  stop: { can: boolean; path: string; sent_state: string | null }
+  stop: { can: boolean; path: string }
 }
 
 interface RunMemory {
@@ -151,11 +151,6 @@ export default function RunShow({ run: view, run_memory, run_data_disk, run_boar
       />
       <div className="space-y-4">
         {boardView && <RunBoard view={boardView} notice={notice} />}
-        {view.stop.sent_state && view.stop.sent_state !== run.state && (
-          <div className="border border-info/40 bg-info/10 px-3 py-2 text-sm" data-notice="stop-sent">
-            The Dispatcher says that the Run is {stateText(view.stop.sent_state).toLowerCase()}. The stop event shows here when it arrives.
-          </div>
-        )}
         <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr] xl:items-start">
           <div className="min-w-0 space-y-4 max-xl:order-1 xl:col-start-1">
             {view.take_over && <TakeOver takeOver={view.take_over} />}
@@ -430,10 +425,11 @@ function Executions({ executions }: { executions: RunExecution[] }) {
 }
 
 const OUTCOME_TONE: Record<string, Tone> = { done: 'ok', failed: 'error' }
+const FILE_CHIP = 'inline-flex items-center gap-1.5 border px-2 py-1 font-mono text-xs'
 
 function Report({ report, message }: { report: RunReport; message?: string }) {
-  const images = report.artifacts.filter(e => e.image)
-  const files = report.artifacts.filter(e => !e.image)
+  const images = report.artifacts.flatMap(e => (e.image && e.url ? [{ path: e.path, url: e.url }] : []))
+  const files = report.artifacts.filter(e => !e.image || !e.url)
   const tone = OUTCOME_TONE[report.outcome] ?? 'warn'
   return (
     <Section title="Report">
@@ -494,6 +490,7 @@ function Report({ report, message }: { report: RunReport; message?: string }) {
         <div>
           <h3 className="mb-1.5 font-medium">Artifacts</h3>
           {report.artifacts.length === 0 && <None text="No Run artifacts." />}
+          {report.artifacts_note && <p className="mb-2 text-muted-foreground">{report.artifacts_note}</p>}
           {images.length > 0 && (
             <div className="mb-3 grid gap-3 sm:grid-cols-2">
               {images.map(e => (
@@ -508,9 +505,9 @@ function Report({ report, message }: { report: RunReport; message?: string }) {
             <ul className="flex flex-wrap gap-2">
               {files.map(e => (
                 <li key={e.path}>
-                  <a href={e.url} className="inline-flex items-center gap-1.5 border px-2 py-1 font-mono text-xs hover:bg-muted">
-                    <FileText className="size-3.5 text-muted-foreground" aria-hidden />{e.path}
-                  </a>
+                  {e.url
+                    ? <a href={e.url} className={cn(FILE_CHIP, 'hover:bg-muted')}><FileText className="size-3.5 text-muted-foreground" aria-hidden />{e.path}</a>
+                    : <span className={FILE_CHIP}><FileText className="size-3.5 text-muted-foreground" aria-hidden />{e.path}</span>}
                 </li>
               ))}
             </ul>
