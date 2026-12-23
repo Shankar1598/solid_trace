@@ -55,7 +55,7 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "1.65.2",
-    "vite": "^6.4.5",
+    "vite": "^8.4.2",
     "vite-plugin-ruby": "^5.2.6",
     "vitest": "^4.1.12"
   },
