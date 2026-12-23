@@ -1460,6 +1460,10 @@ type Committer struct {
 	Email string `json:"email"`
 }
 
+// FactoryCommitter is the git identity of the commits of an agent. The
+// outcome row of a PR finds the agent's last commit by its email.
+var FactoryCommitter = Committer{Name: "SolidTrace Factory", Email: "factory@solidtrace.invalid"}
+
 // PersonForgeTokenPath is the person's own forge token, under Path: GET
 // reads its state, PUT sets it (SetPersonToken), and DELETE clears it.
 // The person is the one of the request's token, so a person can set, read
@@ -2002,18 +2006,58 @@ type PROutcome struct {
 	Revert        PRRevert   `json:"revert"`
 }
 
+// The states of a PRRevert.
+const (
+	// RevertNotMerged: the PR was declined.
+	RevertNotMerged = "not_merged"
+	// RevertWatching: the Dispatcher looks for a revert for 14 days after
+	// the merge.
+	RevertWatching = "watching"
+	RevertFound    = "found"
+	// RevertNone: the last search worked and found no revert.
+	RevertNone = "none"
+	// RevertUnknown: no search was possible, or the last one failed.
+	RevertUnknown = "unknown"
+)
+
 // PRRevert is what the Dispatcher knows of a revert of a merged PR.
 type PRRevert struct {
-	// State is not_merged, watching, found, none or unknown.
 	State  string     `json:"state"`
 	Commit string     `json:"commit"`
 	At     *time.Time `json:"at"`
 }
 
-// KnownCount is a count that can be unknown.
+// Unknown is the JSON text of a KnownCount that is not known.
+const Unknown = "unknown"
+
+// KnownCount is a count that can be unknown. In JSON it is a number or
+// Unknown, so that no reader takes an unknown count for a zero.
 type KnownCount struct {
 	Known bool
 	N     int64
+}
+
+// Value is the number, or Unknown.
+func (c KnownCount) Value() any {
+	if !c.Known {
+		return Unknown
+	}
+	return c.N
+}
+
+func (c KnownCount) MarshalJSON() ([]byte, error) { return json.Marshal(c.Value()) }
+
+func (c *KnownCount) UnmarshalJSON(data []byte) error {
+	if text := string(data); text == `"`+Unknown+`"` || text == "null" {
+		*c = KnownCount{}
+		return nil
+	}
+	var n int64
+	if err := json.Unmarshal(data, &n); err != nil {
+		return fmt.Errorf("a count is a number or %q: %w", Unknown, err)
+	}
+	*c = KnownCount{Known: true, N: n}
+	return nil
 }
 
 // Problem is the body of an answer that is not a success.
