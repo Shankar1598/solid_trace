@@ -64,17 +64,18 @@ export function restText(step: CurrentStep | null | undefined): string | null {
   return AT_REST.has(text) ? text : null
 }
 
-export function groupOf(row: FleetRow, now: Date): FleetGroup {
+// With no Runs read, no Run row stands for the Agent session of a Run.
+export function groupOf(row: FleetRow, now: Date, runsRead = true): FleetGroup {
   if (row.kind === 'run') return row.state === 'waiting_on_person' ? 'needs_you' : row.state === 'running' ? 'working' : 'quiet'
-  if (row.run) return 'quiet'
+  if (row.run && runsRead) return 'quiet'
   const recent = now.getTime() - Date.parse(row.last) < QUIET_AFTER_MS
   return recent && !restText(row.current_step) ? 'working' : 'quiet'
 }
 
-export function groupRows(rows: FleetRow[], now: Date): Record<FleetGroup, FleetRow[]> {
+export function groupRows(rows: FleetRow[], now: Date, runsRead = true): Record<FleetGroup, FleetRow[]> {
   const groups: Record<FleetGroup, FleetRow[]> = { needs_you: [], working: [], quiet: [] }
   for (const row of rows) {
-    const group = groupOf(row, now)
+    const group = groupOf(row, now, runsRead)
     const step = row.current_step
     if (group === 'quiet' && row.kind === 'agent_session' && step && !step.agent_text && !step.tool_call) continue
     groups[group].push(row)

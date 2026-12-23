@@ -37,6 +37,9 @@ type PR struct {
 	Link        string    `json:"link"`
 	Created     time.Time `json:"created"`
 	Updated     time.Time `json:"updated"`
+	// Decided is when the PR was merged or declined.
+	Decided     time.Time `json:"decided"`
+	MergeCommit string    `json:"merge_commit"`
 }
 
 type Comment struct {
@@ -55,6 +58,9 @@ type Comment struct {
 
 type Forge struct {
 	Token string
+	// Now is the time of new PRs, comments and commits, and of each
+	// decision on a PR (nil: the real time).
+	Now func() time.Time
 
 	t       testing.TB
 	root    string
@@ -79,6 +85,16 @@ type Forge struct {
 	apiTokens      map[string]string
 	pushes         []Push
 	githubRequests []string
+	bots           map[string]bool
+	failPaths      map[string]*apiError
+	hangPaths      map[string]*hang
+}
+
+func (f *Forge) now() time.Time {
+	if f.Now == nil {
+		return time.Now().UTC()
+	}
+	return f.Now().UTC()
 }
 
 func (f *Forge) AddPersonToken(token, person string) {
@@ -136,6 +152,8 @@ func start(t testing.TB, l net.Listener, url string) *Forge {
 		prs:      map[string][]*PR{},
 		comments: map[string]map[int][]*Comment{},
 		hanging:  map[string]*hang{},
+
+		bots: map[string]bool{}, failPaths: map[string]*apiError{}, hangPaths: map[string]*hang{},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/git/", f.git)
@@ -150,7 +168,9 @@ func start(t testing.TB, l net.Listener, url string) *Forge {
 	mux.HandleFunc("GET "+repository, f.api(f.getRepository))
 	mux.HandleFunc("GET "+repository+"/refs/branches/{name...}", f.api(f.getBranch))
 	mux.HandleFunc("GET "+repository+"/src/{commit}/{path...}", f.api(f.getSource))
+	f.serveBitbucketCommits(mux)
 	f.serveGitHub(mux)
+	f.serveGitHubCommits(mux)
 	f.server = httptest.NewUnstartedServer(mux)
 	if l != nil {
 		f.server.Listener.Close()
@@ -201,7 +221,9 @@ func (f *Forge) Push(repo, branch string, files map[string]string, message strin
 		}
 	}
 	f.run(work, "add", "-A")
-	f.run(work, "commit", "-q", "--allow-empty", "-m", message)
+	if out, err := f.gitWith(work, "", commitDates(f.now()), "commit", "-q", "--allow-empty", "-m", message); err != nil {
+		f.t.Fatalf("fakeforge: git commit: %v\n%s", err, out)
+	}
 	f.run(work, "push", "-q", "origin", "HEAD:refs/heads/"+branch)
 	return strings.TrimSpace(f.run(work, "rev-parse", "HEAD"))
 }
@@ -302,7 +324,9 @@ func (f *Forge) PersonComments(repo string, pr int, c Comment) Comment {
 	if f.findPR(repo, pr) == nil {
 		f.t.Fatalf("fakeforge: no PR %d in %s", pr, repo)
 	}
-	return *f.addComment(repo, pr, c)
+	added := f.addComment(repo, pr, c)
+	f.findPR(repo, pr).Updated = added.Created
+	return *added
 }
 
 func (f *Forge) Resolve(repo string, pr, comment int) {
@@ -316,14 +340,14 @@ func (f *Forge) Edit(repo string, pr, comment int, body string) {
 	defer f.mu.Unlock()
 	c := f.comment(repo, pr, comment)
 	c.Body = body
-	c.Updated = later(c.Updated)
+	c.Updated = f.later(c.Updated)
 }
 
 func (f *Forge) Delete(repo string, pr, comment int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c := f.comment(repo, pr, comment)
-	c.Deleted, c.Updated = true, later(c.Updated)
+	c.Deleted, c.Updated = true, f.later(c.Updated)
 }
 
 func (f *Forge) SetPublic(repo string, public bool) {
@@ -335,8 +359,8 @@ func (f *Forge) SetPublic(repo string, public bool) {
 	f.public[repo] = public
 }
 
-func later(t time.Time) time.Time {
-	now := time.Now().UTC()
+func (f *Forge) later(t time.Time) time.Time {
+	now := f.now()
 	if !now.After(t) {
 		now = t.Add(time.Microsecond)
 	}
@@ -358,7 +382,10 @@ func (f *Forge) SetState(repo string, pr int, state string) {
 	if p == nil {
 		f.t.Fatalf("fakeforge: no PR %d in %s", pr, repo)
 	}
-	p.State, p.Updated = state, time.Now().UTC()
+	p.State, p.Updated = state, f.now()
+	if state != "OPEN" {
+		p.Decided = p.Updated
+	}
 }
 
 func (f *Forge) bare(repo string) string { return filepath.Join(f.root, repo+".git") }
@@ -378,11 +405,17 @@ func (f *Forge) gitOK(dir string, args ...string) bool {
 }
 
 func (f *Forge) git2(dir string, args ...string) (string, error) {
+	return f.gitWith(dir, "", nil, args...)
+}
+
+func (f *Forge) gitWith(dir, stdin string, env []string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=A person", "GIT_AUTHOR_EMAIL=person@example.com",
 		"GIT_COMMITTER_NAME=A person", "GIT_COMMITTER_EMAIL=person@example.com")
+	cmd.Env = append(cmd.Env, env...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()

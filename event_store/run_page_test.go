@@ -5,59 +5,8 @@ import (
 	"io"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"testing"
-	"time"
 )
-
-func TestTheRunPageReadsTheDetailsOfEachEvent(t *testing.T) {
-	env := setupTestEnv(t)
-	defer env.Cleanup()
-	o := newRunEventsOrganization(t, env)
-	at := env.Clock.Now().Add(-time.Hour)
-	run := runSnapshot{id: "run_details", state: "running", title: "Fix the cart total", executions: 1}
-
-	started := runEvent(run, 1, at, "execution_started")
-	started["run"].(map[string]any)["base_branch"] = "develop"
-	started["execution"] = map[string]any{"id": "run_details-x1", "account": "team-2", "vm": "agent-vm-7"}
-	started["agent"] = map[string]any{"session_id": runSession}
-	done := run
-	done.state = "done"
-	report := runEvent(done, 2, at.Add(10*time.Minute), "report")
-	report["run"].(map[string]any)["base_branch"] = "develop"
-	checks := []any{
-		map[string]any{"name": "unit", "command": "bun test", "exit_status": 0, "time": at.Format(time.RFC3339), "output_tail": "12 pass"},
-		map[string]any{"name": "lint", "command": "bun lint", "exit_status": 1, "time": at.Format(time.RFC3339), "output_tail": "1 error"},
-	}
-	report["report"] = map[string]any{"outcome": "done", "summary": "Fixed the total.", "checks": checks,
-		"artifacts": []any{"artifacts/cart.png", "artifacts/report.md"}}
-	report["agent"] = map[string]any{"session_id": runSession}
-	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, started, report), 200)
-	env.ProcessLogs(t)
-
-	status, answer := getRun(t, env, o.project, run.id)
-	if status != 200 || len(answer.Events) != 2 {
-		t.Fatalf("Expected the Run's 2 events, got %d %+v", status, answer)
-	}
-	if answer.Run.BaseBranch != "develop" || answer.Run.State != "done" {
-		t.Fatalf("Expected the Run's base branch from its snapshot, got %+v", answer.Run)
-	}
-	first, last := answer.Events[0].Attributes, answer.Events[1].Attributes
-	if first["execution.account"] != "team-2" || first["execution.vm"] != "agent-vm-7" || first["agent.session_id"] != runSession {
-		t.Fatalf("Expected the Execution's account, VM and Agent session, got %+v", first)
-	}
-	if !reflect.DeepEqual(last["report.artifacts"], []any{"artifacts/cart.png", "artifacts/report.md"}) {
-		t.Fatalf("Expected the report's artifact paths as a list, got %#v", last["report.artifacts"])
-	}
-	got, ok := last["report.checks"].([]any)
-	if !ok || len(got) != 2 {
-		t.Fatalf("Expected the report's 2 checks as a list, got %#v", last["report.checks"])
-	}
-	lint, _ := got[1].(map[string]any)
-	if lint["name"] != "lint" || lint["exit_status"] != float64(1) || lint["output_tail"] != "1 error" {
-		t.Fatalf("Expected each check with its exit status and output tail, got %#v", got[1])
-	}
-}
 
 func artifactPath(projectID int64, sessionID, path string) string {
 	return fmt.Sprintf("/api/%d/agent-sessions/%s/artifacts?path=%s", projectID, sessionID, url.QueryEscape(path))

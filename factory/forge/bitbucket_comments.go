@@ -70,36 +70,53 @@ func (c commentJSON) comment() Comment {
 const maxCommentPages = 100
 
 func (b *Bitbucket) PRComments(ctx context.Context, repository string, id int) ([]Comment, error) {
-	const action = "read the PR's comments"
-	workspace, name, err := b.split(repository)
+	var comments []Comment
+	list := bitbucketList{action: "read the PR's comments", what: "comments", maxPages: maxCommentPages}
+	err := readPages(ctx, b, list, repository, fmt.Sprintf("/pullrequests/%d/comments?pagelen=100", id), func(page []commentJSON) bool {
+		for _, c := range page {
+			comments = append(comments, c.comment())
+		}
+		return true
+	})
 	if err != nil {
 		return nil, err
 	}
+	return comments, nil
+}
+
+type bitbucketList struct {
+	action, what string
+	maxPages     int
+}
+
+// readPages follows a next page only on the API of the repository, because
+// each request has the token.
+func readPages[T any](ctx context.Context, b *Bitbucket, list bitbucketList, repository, path string, read func(page []T) bool) error {
+	workspace, name, err := b.split(repository)
+	if err != nil {
+		return err
+	}
+	fail := func(message string) error {
+		return &Error{Forge: "Bitbucket", Action: list.action, Repository: repository, Message: message}
+	}
 	base := b.apiURL() + "/repositories/" + url.PathEscape(workspace) + "/" + url.PathEscape(name)
-	path := fmt.Sprintf("/pullrequests/%d/comments?pagelen=100", id)
-	var comments []Comment
 	for page := 1; ; page++ {
 		var out struct {
-			Values []commentJSON `json:"values"`
-			Next   string        `json:"next"`
+			Values []T    `json:"values"`
+			Next   string `json:"next"`
 		}
-		if err := b.call(ctx, action, repository, http.MethodGet, path, nil, &out); err != nil {
-			return nil, err
+		if err := b.call(ctx, list.action, repository, http.MethodGet, path, nil, &out); err != nil {
+			return err
 		}
-		for _, c := range out.Values {
-			comments = append(comments, c.comment())
-		}
-		if out.Next == "" {
-			return comments, nil
+		if !read(out.Values) || out.Next == "" {
+			return nil
 		}
 		next, ok := strings.CutPrefix(out.Next, base+"/")
 		if !ok {
-			return nil, &Error{Forge: "Bitbucket", Action: action, Repository: repository,
-				Message: "the next page of comments is not on the API of the repository: " + b.scrub(out.Next)}
+			return fail("the next page of " + list.what + " is not on the API of the repository: " + b.scrub(out.Next))
 		}
-		if page == maxCommentPages {
-			return nil, &Error{Forge: "Bitbucket", Action: action, Repository: repository,
-				Message: fmt.Sprintf("the PR has more than %d pages of comments", maxCommentPages)}
+		if page == list.maxPages {
+			return fail(fmt.Sprintf("there are more than %d pages of %s", list.maxPages, list.what))
 		}
 		path = "/" + next
 	}

@@ -20,8 +20,8 @@ const screens = [
 ]
 
 const ALONE = [
-  'agent-sessions', 'dashboard-sql', 'demo', 'email-settings', 'factory-integration', 'fleet', 'instance-settings',
-  'factory-memory', 'factory-memory-perf', 'factory-memory-sync', 'make-organization', 'mcp-oauth', 'mcp-oauth-client', 'palette', 'passkeys', 'repo-plugins', 'run-board', 'run-logs', 'run-secrets', 'runs', 'sign-up-closed',
+  'agent-sessions', 'dashboard-sql', 'demo', 'dispatcher-down', 'email-settings', 'factory-integration', 'fleet', 'instance-settings',
+  'factory-memory', 'factory-memory-perf', 'factory-memory-sync', 'make-organization', 'mcp-oauth', 'mcp-oauth-client', 'palette', 'passkeys', 'repo-plugins', 'run-board', 'run-logs', 'run-secrets', 'runs', 'runs-board', 'sign-up-closed',
   'trace-retention', 'ui-pass',
   ...(process.env.E2E_QUERY_PORT_SWITCH ? ['monitor-status'] : []),
 ].map(name => `${name}.spec.ts`)

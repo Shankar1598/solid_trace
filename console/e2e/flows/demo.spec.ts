@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -70,18 +70,19 @@ test.afterAll(async () => {
 })
 
 let runs: string[] = []
+let sessionPath = ''
 
 test('the demo starts six Runs; the Runs list and a Run page show them', async ({ page }) => {
   test.setTimeout(420_000)
   const errors = watchErrors(page)
   demo = startDemo('up')
   runs = await ready(demo)
-  expect(demo.out()).toContain(`${origin}/${ORG}/runs`)
+  expect(demo.out()).toContain(`${origin}/${ORG}/runs?view=list`)
   expect(demo.out()).toContain(`/${ORG}/projects/${PROJECT}`)
 
   const states = ['Done', 'Done', 'Waiting on a person', 'Failed', 'Stopped', 'Running']
   await expect(async () => {
-    await page.goto(`/${ORG}/runs`)
+    await page.goto(`/${ORG}/runs?view=list`)
     for (const [i, id] of runs.entries()) {
       await expect(page.locator(`tr[data-run="${id}"]`)).toContainText(states[i], { timeout: 1_000 })
     }
@@ -99,6 +100,7 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
   await page.screenshot({ path: join(consoleDir, 'tmp', 'demo-run.png'), fullPage: true })
   const session = page.locator('dl a[href*="/agent_sessions/"]').first()
   await expect(session).toBeVisible()
+  sessionPath = (await session.getAttribute('href'))!
   await session.click()
   await expect(page).toHaveURL(/\/agent_sessions\//)
 
@@ -123,32 +125,44 @@ test('the long Run stops with the Stop button in Console', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-test('Ctrl-C puts back the settings and the Runs stay; a second up adds new Runs; down stops it', async ({ page }) => {
+async function expectNoRuns(page: Page, ids: string[]) {
+  await page.goto(`/${ORG}/runs?view=list`)
+  await expect(page.getByRole('heading', { name: 'Runs', exact: true })).toBeVisible()
+  for (const id of ids) await expect(page.locator(`tr[data-run="${id}"]`)).toHaveCount(0)
+}
+
+function expectRunsGo(out: string) {
+  expect(out).toMatch(/Runs (go|are gone)\b/)
+  expect(out).toContain('Agent sessions stay in SolidTrace')
+  expect(out).not.toContain('Runs and')
+}
+
+test('Ctrl-C puts back the settings, the Runs go and the Agent sessions stay; a second up shows only its new Runs; down stops it', async ({ page }) => {
   test.setTimeout(600_000)
   const first = demo!
   expect(demoSettings().dispatcher_url).not.toBe(before.dispatcher_url)
   expect(demoSettings().tokens).toBe(before.tokens + 2)
   first.process.kill('SIGINT')
   expect(await first.exited, first.out()).toBe(0)
-  expect(first.out()).toContain('The Runs and their Agent sessions stay in SolidTrace.')
-  const after = demoSettings()
-  expect(after).toEqual(before)
+  expectRunsGo(first.out())
+  expect(demoSettings()).toEqual(before)
 
-  await page.goto(`/${ORG}/runs`)
-  for (const id of runs) await expect(page.locator(`tr[data-run="${id}"]`)).toBeVisible()
+  await expectNoRuns(page, runs)
+  expect((await page.goto(sessionPath))?.status(), sessionPath).toBe(200)
 
   demo = startDemo('up')
   const second = await ready(demo)
   expect(second.filter(id => runs.includes(id))).toEqual([])
   await expect(async () => {
-    await page.goto(`/${ORG}/runs`)
-    for (const id of [...runs, ...second]) await expect(page.locator(`tr[data-run="${id}"]`)).toBeVisible({ timeout: 1_000 })
+    await page.goto(`/${ORG}/runs?view=list`)
+    for (const id of second) await expect(page.locator(`tr[data-run="${id}"]`)).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
+  await expectNoRuns(page, runs)
 
   const down = startDemo('down')
   expect(await down.exited, down.out()).toBe(0)
+  expectRunsGo(down.out())
   expect(await demo.exited, demo.out()).toBe(0)
   expect(demoSettings()).toEqual(before)
-  await page.goto(`/${ORG}/runs`)
-  for (const id of second) await expect(page.locator(`tr[data-run="${id}"]`)).toBeVisible()
+  await expectNoRuns(page, second)
 })

@@ -193,7 +193,7 @@ func demoDown(f demoFlags) int {
 			return 1
 		}
 	}
-	tell("The demo is down. Its Runs and Agent sessions stay in SolidTrace.")
+	tell("The demo is down. Its Runs are gone with its Dispatcher. Its Agent sessions stay in SolidTrace.")
 	return 0
 }
 
@@ -270,7 +270,7 @@ func demoUp(f demoFlags) int {
 		return 1
 	}
 
-	runsList := fmt.Sprintf("%s/%s/runs", f.consoleURL, f.org)
+	runsList := fmt.Sprintf("%s/%s/runs?view=list", f.consoleURL, f.org)
 	tell("")
 	tell("Open these pages in Console, signed in as %s:", f.admin)
 	tell("  Runs list:       %s", runsList)
@@ -308,7 +308,7 @@ func demoUp(f demoFlags) int {
 	}
 
 	tell("")
-	tell("Stopping the demo. The Runs and their Agent sessions stay in SolidTrace.")
+	tell("Stopping the demo. Its Runs go when its Dispatcher stops. Its Agent sessions stay in SolidTrace.")
 	stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	s.StopRunning(stopCtx, runs)

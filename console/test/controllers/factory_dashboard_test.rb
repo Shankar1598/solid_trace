@@ -6,6 +6,7 @@ require "webmock/minitest"
 class FactoryDashboardTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
+  include DispatcherRunsHelper
 
   DISPATCHER = "http://10.100.0.3:8080"
   LIST_URL = "#{DISPATCHER}/api/v1/projects"
@@ -123,11 +124,82 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
     runs_page
     assert_empty factory_dashboards
 
-    stub_runs([ run_row ])
+    stub_runs([ dispatcher_row("run_1") ])
     runs_page
     runs_page
 
     assert_equal 1, factory_dashboards.size
+  end
+
+  test "a refresh of the Runs board makes no Dashboard" do
+    sign_in_as(@member)
+    stub_runs([ dispatcher_row("run_1") ])
+
+    runs_page("X-Inertia-Partial-Component" => "Runs/Index", "X-Inertia-Partial-Data" => "runs")
+
+    assert_equal [ "run_1" ], response.parsed_body.dig("props", "runs", "rows").pluck("id")
+    assert_empty factory_dashboards
+  end
+
+  test "the board of an Organization whose Runs are all finished makes the Dashboard" do
+    sign_in_as(@member)
+    stub_runs([ finished_row ])
+
+    runs_page
+
+    assert_equal [ "board", [] ], board_view_and_rows
+    assert_equal 1, factory_dashboards.size
+    assert_requested(:get, runs_url, query: hash_including("limit" => "1"), times: 1) do |request|
+      query = request.uri.query_values
+      query.keys.sort == %w[from limit to] &&
+        [ Time.iso8601(query["from"]), Time.iso8601(query["to"]) ] == [ Time.utc(2026, 9, 3, 12), Time.utc(2026, 10, 3, 12) ]
+    end
+  end
+
+  test "an Organization with no Run at all gets no Dashboard from the board" do
+    sign_in_as(@member)
+    stub_runs([])
+
+    runs_page
+
+    assert_empty factory_dashboards
+    assert_nil @organization.reload.factory_dashboard_made_at
+  end
+
+  test "with the Dashboard made already, a board with no card reads the Runs one time" do
+    FactoryDashboard.make_once(organization: Organization.find(@organization.id), user: @admin)
+    assert_equal 1, factory_dashboards.size
+    sign_in_as(@member)
+    stub_runs([ finished_row ])
+
+    runs_page
+
+    assert_requested :get, runs_url, query: hash_including({}), times: 1
+  end
+
+  test "a refresh of a board with no card reads the Runs one time and makes no Dashboard" do
+    sign_in_as(@member)
+    stub_runs([ finished_row ])
+
+    runs_page("X-Inertia-Partial-Component" => "Runs/Index", "X-Inertia-Partial-Data" => "runs")
+
+    assert_requested :get, runs_url, query: hash_including({}), times: 1
+    assert_empty factory_dashboards
+  end
+
+  test "a Dispatcher that goes down after the read of the board does not fail the page" do
+    sign_in_as(@member)
+    stub_runs([])
+    stub_request(:get, runs_url).with(query: hash_including({}))
+      .to_return(json({ runs: [], more: false })).then.to_raise(Errno::ECONNREFUSED)
+
+    runs_page
+
+    assert_equal [ "board", [] ], board_view_and_rows
+    assert_equal "ok", response.parsed_body.dig("props", "runs", "dispatcher", "state")
+    assert_requested :get, runs_url, query: hash_including({}), times: 2
+    assert_empty factory_dashboards
+    assert_nil @organization.reload.factory_dashboard_made_at
   end
 
   test "a member who deletes the Dashboard does not get a new one at the next read" do
@@ -138,7 +210,7 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
 
     read_section
     save_settings
-    stub_runs([ run_row ])
+    stub_runs([ dispatcher_row("run_1") ])
     runs_page
 
     assert_empty factory_dashboards
@@ -220,25 +292,31 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
-  def run_row
-    { id: "run_1", seq: 3, time: "2026-10-03T10:00:00Z", kind: "report", state: "done", reason: "", project: "shop",
-      repository: "bitbucket.org/acme/shop", folder: "", trigger: "cli", title: "Fix the cart total",
-      actor: { kind: "person", id: "7", name: "Ana" }, pr: { url: "", outcome: "" }, executions: 1,
-      active: false, closed: false }
-  end
-
   def stub_runs(runs)
     WebMock.reset!
     stub_request(:get, %r{/config\z}).to_return(status: 503)
-    stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { runs: runs, more: false }.to_json)
+    stub_event_store_runs
+    stub_dispatcher_runs(DISPATCHER, runs: runs)
   end
 
-  def runs_page
+  def runs_page(headers = {})
     travel_to Time.utc(2026, 10, 3, 12, 0, 0) do
-      get runs_path(org_slug: "acme"), headers: inertia
+      get runs_path(org_slug: "acme"), headers: inertia.merge(headers)
     end
     assert_response :success
+  end
+
+  def runs_url
+    "#{DISPATCHER}/api/v1/runs"
+  end
+
+  def finished_row
+    dispatcher_row("run_done", state: "done", active: false)
+  end
+
+  def board_view_and_rows
+    runs = response.parsed_body.dig("props", "runs")
+    [ runs["view"], runs["rows"].pluck("id") ]
   end
 
   def inertia

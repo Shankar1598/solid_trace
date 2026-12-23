@@ -6,6 +6,9 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
   include OauthTestHelper
+  include RunDetailsHelper
+
+  DISPATCHER = "http://10.100.0.3:8080"
 
   setup do
     @user = create(:user, name: "Ada", email: "ada@example.com")
@@ -171,23 +174,53 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert_not response.parsed_body.dig("result", "isError"), tool_text
   end
 
-  test "with mcp:read, list_runs and get_run answer from the Agent Project's run events" do
-    agent = create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
-    run = { id: "r1", seq: 1, time: "2026-11-15T10:00:00Z", kind: "created", state: "queued", project: "shop",
-            actor: { kind: "person", id: "7", name: "Ana" }, pr: { url: "", outcome: "" }, executions: 0, active: true }
-    stub_request(:post, "#{EventStore.base_url}/api/#{agent.id}/runs").to_return(status: 200, body: { runs: [ run ], more: false }.to_json)
-    stub_request(:get, "#{EventStore.base_url}/api/#{agent.id}/runs/r1").to_return(status: 200, body: { run: run, events: [] }.to_json)
+  test "with mcp:read, list_runs answers from the Dispatcher, with Console's token for the user" do
+    create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
+    @acme.update!(dispatcher_url: DISPATCHER)
+    stub_event_store_runs
+    stub_dispatcher_runs(DISPATCHER, runs: [ dispatcher_row("r1", state: "queued") ])
     _, secret = issue(scopes: [ "mcp:read" ])
 
     mcp "tools/call", token: secret, name: "list_runs", arguments: {}
+
     assert_response :ok
     assert_not response.parsed_body.dig("result", "isError"), tool_text
     assert_match '"rows":[["r1"', tool_text
+    dispatcher_list_query(DISPATCHER, user: @user, organization: @acme)
+    assert_no_run_read_from_event_store
+  end
 
-    mcp "tools/call", token: secret, name: "get_run", arguments: { run: "r1" }
+  test "with mcp:read, get_run answers from the Dispatcher, with a token of the user" do
+    create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
+    @acme.update!(dispatcher_url: DISPATCHER)
+    stub_event_store_runs
+    run = shared_run("environment")
+    stub_run_read(DISPATCHER, run)
+    _, secret = issue(scopes: [ "mcp:read" ])
+
+    mcp "tools/call", token: secret, name: "get_run", arguments: { run: run["id"] }
     assert_response :ok
     assert_not response.parsed_body.dig("result", "isError"), tool_text
-    assert_match '"state":"queued"', tool_text
+    assert_match '"state":"taken_over"', tool_text
+    assert_run_reads DISPATCHER, run["id"], [ { "detail" => "1" } ], user: @user, organization: @acme
+    assert_no_run_read_from_event_store
+  end
+
+  test "a Project-limited token gets the same refusal of list_runs and get_run with the Factory on, and the Dispatcher gets no read" do
+    create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
+    _, secret = issue(scopes: [ "mcp:read" ], project_id: @shop.id)
+
+    { "list_runs" => { project: "shop" }, "get_run" => { run: "r1" } }.each do |name, arguments|
+      @acme.update!(dispatcher_url: nil)
+      mcp "tools/call", token: secret, name: name, arguments: arguments
+      off = response.parsed_body.except("id")
+      @acme.update!(dispatcher_url: DISPATCHER)
+      mcp "tools/call", token: secret, name: name, arguments: arguments
+
+      assert_match "Tool not found: #{name}", response.body
+      assert_equal off, response.parsed_body.except("id")
+    end
+    assert_not_requested :any, %r{\A#{Regexp.escape(DISPATCHER)}}
   end
 
   test "with mcp:read, tools/list shows list_agent_sessions and get_agent_session, and both answer" do

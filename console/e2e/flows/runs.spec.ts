@@ -130,7 +130,7 @@ test('a member starts a Run with the CLI, sees its events, and stops it; the Exe
     { ...init, headers: { Authorization: `Bearer ${token.secret}` } })
 
   await expect(async () => {
-    await memberPage.goto(`/${ORG}/runs`)
+    await memberPage.goto(`/${ORG}/runs?view=list`)
     await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText('Running', { timeout: 1_000 })
   }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
   await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText(PROMPT)
@@ -177,7 +177,7 @@ test('a member starts a Run with the CLI, sees its events, and stops it; the Exe
   await expect.poll(async () => (await agent(`${session}/download`)).status,
     { message: 'the Dispatcher revokes the token in the end step', timeout: 30_000 }).toBe(401)
 
-  await memberPage.goto(`/${ORG}/runs`)
+  await memberPage.goto(`/${ORG}/runs?view=list`)
   await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText('Stopped')
   await memberPage.context().close()
   expect(errors).toEqual([])
@@ -346,7 +346,7 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
     await expect(memberPage.locator('[data-execution]')).toHaveCount(1)
     await expect(memberPage.getByText('Taken over', { exact: true }).first()).toBeVisible()
     await expect(memberPage.locator('[data-section="events"] [data-event="take_over"]')).toHaveCount(1)
-    await memberPage.goto(`/${ORG}/runs`)
+    await memberPage.goto(`/${ORG}/runs?view=list`)
     await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText('Taken over')
 
     const stopped = solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
@@ -512,7 +512,7 @@ test('a member sets their Personal Bitbucket token, gets the sign-in on by defau
     const row = listed.runs.rows.find((r: unknown[]) => r[columns.indexOf('id')] === runId)
     expect(['run_kind', 'machine_kind', 'vm'].map(name => row[columns.indexOf(name)])).toEqual(['environment', 'dev-local', vm])
 
-    await memberPage.goto(`/${ORG}/runs`)
+    await memberPage.goto(`/${ORG}/runs?view=list`)
     await expect(memberPage.locator(`tr[data-run="${runId}"] [data-run-kind="environment"]`)).toContainText('Dev environment')
     await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText('dev-local')
 

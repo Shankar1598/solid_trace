@@ -168,15 +168,6 @@ class EventStore
       post!("#{base_url}/api/#{project_id}/review-records/sessions", { session_ids: session_ids }, read_timeout: read_timeout, open_timeout: 3)
     end
 
-    def runs!(project_id:, from:, to:, project: nil, state: nil, limit: nil, waiting_reports: nil, read_timeout: 10)
-      body = { from: utc(from), to: utc(to), project: project, state: state, limit: limit, waiting_reports: waiting_reports }.compact
-      post!("#{base_url}/api/#{project_id}/runs", body, read_timeout: read_timeout, open_timeout: 3)
-    end
-
-    def run!(project_id:, run_id:)
-      request!("#{base_url}/api/#{project_id}/runs/#{ERB::Util.url_encode(run_id)}")
-    end
-
     def agent_artifacts!(project_id:, session_id:, path:, read_timeout: 10)
       url = "#{base_url}/api/#{project_id}/agent-sessions/#{ERB::Util.url_encode(session_id)}/artifacts"
       response = RestClient::Request.execute(method: :get, url: url, headers: { params: { path: path } },

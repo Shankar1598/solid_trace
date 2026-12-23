@@ -2,6 +2,7 @@ package wrapper_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +81,10 @@ func notClosed(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, 
 
 func closedEvent(t *testing.T, env *factorytest.Env, id, state, outcome, reason string) map[string]any {
 	t.Helper()
-	events := waitForKind(t, env, id, "closed")
+	// The outcome row of the PR comes from a loop of its own, at any time after the PR outcome.
+	events := slices.DeleteFunc(waitForKind(t, env, id, "closed"), func(ev map[string]any) bool {
+		return ev["event.kind"] == "outcome_row"
+	})
 	last := events[len(events)-1]
 	if last["event.kind"] != "closed" {
 		t.Fatalf("the last event is %v, not closed: %v", last["event.kind"], events)

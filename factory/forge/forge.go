@@ -2,9 +2,11 @@ package forge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type Forge interface {
@@ -44,6 +46,61 @@ type Forge interface {
 	// and inline comments, replies, and resolved and deleted ones.
 	PRComments(ctx context.Context, repository string, id int) ([]Comment, error)
 	PostPRComment(ctx context.Context, repository string, id int, comment NewComment) (Comment, error)
+	// PRFacts gives the facts of a PR. With an error, it gives the facts
+	// that it read before the error.
+	PRFacts(ctx context.Context, repository string, id int) (PRFacts, error)
+	// PRCommits gives the PR's commits, oldest first, without the merge
+	// commit. complete is false when the forge cut the list.
+	PRCommits(ctx context.Context, repository string, id int) (commits []Commit, complete bool, err error)
+	// CommitsAfter gives the commits on branch that are not in merge, or
+	// that are not older than since, newest first.
+	CommitsAfter(ctx context.Context, repository, branch, merge string, since time.Time) ([]Commit, error)
+}
+
+// PRFacts are the facts of a PR for its outcome row. A value that the
+// forge does not give is nil or "".
+type PRFacts struct {
+	Opened, Decided *time.Time
+	MergeCommit     string
+	Base            string
+	// Incomplete is true when the forge does not give the time of the
+	// decision, or the merge commit from which it comes, but can still do so.
+	Incomplete bool
+}
+
+// Commit is a commit on a forge. At is the commit time, zero when the forge
+// gives none.
+type Commit struct {
+	Hash, AuthorEmail, Message string
+	At                         time.Time
+	Bot                        bool
+}
+
+// SameHash compares two hashes of which one can be cut. An empty hash is the
+// same as no other.
+func SameHash(a, b string) bool {
+	return a != "" && b != "" && (strings.HasPrefix(a, b) || strings.HasPrefix(b, a))
+}
+
+const (
+	maxCommitPages = 20
+	commitsPerPage = 100
+)
+
+func timeIn(value string) *time.Time {
+	at, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil
+	}
+	at = at.UTC()
+	return &at
+}
+
+func timeOrZero(at *time.Time) time.Time {
+	if at == nil {
+		return time.Time{}
+	}
+	return *at
 }
 
 type Account struct {
@@ -148,6 +205,23 @@ type Error struct {
 	Status     int
 	Message    string
 	Hint       string
+	// Unanswered is true when the forge gave no whole answer: it is down,
+	// or it is too slow.
+	Unanswered bool
+	// RateLimited is true when the forge refused the request because it got
+	// too many.
+	RateLimited bool
+}
+
+// An Error that is Unanswered is ErrUnanswered, and one that is RateLimited is
+// ErrRateLimited, for errors.Is.
+var (
+	ErrUnanswered  = errors.New("the forge did not answer")
+	ErrRateLimited = errors.New("the forge limits the rate of requests")
+)
+
+func (e *Error) Is(target error) bool {
+	return target == ErrUnanswered && e.Unanswered || target == ErrRateLimited && e.RateLimited
 }
 
 func (e *Error) Error() string {

@@ -10,7 +10,7 @@ const row: FleetRow = {
 }
 const textOf = (markup: string) => markup.split(/<[^>]*>/).join('')
 const html = (view: Partial<FleetView>, factoryOn = true) => renderToStaticMarkup(createElement(FleetList, {
-  view: { event_store: { available: true }, rows: [], more: false, questions_missing: false, ...view }, slug: 'acme', factoryOn, now: new Date('2026-12-02T12:00:00Z'),
+  view: { event_store: { available: true }, dispatcher: { state: 'ok', title: null, message: null }, rows: [], more: false, ...view }, slug: 'acme', factoryOn, now: new Date('2026-12-02T12:00:00Z'),
 }))
 
 describe('the Fleet list', () => {
@@ -27,11 +27,6 @@ describe('the Fleet list', () => {
     expect(html({ rows: [row] })).not.toContain('left out')
   })
 
-  it('says when the questions could not be read, and only then', () => {
-    expect(html({ rows: [row], questions_missing: true })).toContain('could not be read')
-    expect(html({ rows: [row] })).not.toContain('could not be read')
-  })
-
   it('shows the empty list when each row is one that did nothing', () => {
     const empty: FleetRow = { ...row, last: '2026-12-01T13:00:00Z', current_step: { person_message: '/clear', last_line_kind: 'user/command_output' } }
     expect(html({ rows: [empty] })).toContain('No agents at work')
@@ -40,7 +35,7 @@ describe('the Fleet list', () => {
   it('counts the rows of each group in the summary', () => {
     const run: FleetRow = { ...row, kind: 'run', run: { id: 'r', project: 'shop' }, state: 'waiting_on_person', reason: '', question: null }
     const summary = (rows: FleetRow[], available = true, factoryOn = true) => renderToStaticMarkup(createElement(FleetSummary, {
-      view: { event_store: { available }, rows, more: false, questions_missing: false }, factoryOn, now: new Date('2026-12-02T12:00:00Z'),
+      view: { event_store: { available }, dispatcher: { state: 'ok', title: null, message: null }, rows, more: false }, factoryOn, now: new Date('2026-12-02T12:00:00Z'),
     })).replace(/<!-- -->/g, '')
     const markup = summary([run, row])
     const text = textOf(markup)

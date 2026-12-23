@@ -2,13 +2,13 @@ package main_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http/httptest"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -70,91 +70,6 @@ func runEvent(run runSnapshot, seq int, at time.Time, kind string) map[string]an
 		"folder":          "web",
 		"actor":           map[string]any{"kind": "person", "id": "7", "name": "Ana"},
 	}
-}
-
-func runReport(run runSnapshot, seq int, at time.Time, question string) map[string]any {
-	event := runEvent(run, seq, at, "report")
-	event["report"] = map[string]any{"outcome": "needs_a_person", "summary": "Summary of: " + question, "question": question}
-	return event
-}
-
-type runRow struct {
-	ID         string    `json:"id"`
-	Seq        int       `json:"seq"`
-	Time       time.Time `json:"time"`
-	Kind       string    `json:"kind"`
-	State      string    `json:"state"`
-	Reason     string    `json:"reason"`
-	Project    string    `json:"project"`
-	Repository string    `json:"repository"`
-	Folder     string    `json:"folder"`
-	BaseBranch string    `json:"base_branch"`
-	Trigger    string    `json:"trigger"`
-	Title      string    `json:"title"`
-	Actor      struct {
-		Kind string `json:"kind"`
-		ID   string `json:"id"`
-		Name string `json:"name"`
-	} `json:"actor"`
-	PR struct {
-		URL     string `json:"url"`
-		Outcome string `json:"outcome"`
-	} `json:"pr"`
-	Executions int  `json:"executions"`
-	Active     bool `json:"active"`
-	Closed     bool `json:"closed"`
-}
-
-type runsAnswer struct {
-	Runs []runRow `json:"runs"`
-	More bool     `json:"more"`
-}
-
-func listRuns(t *testing.T, env *TestEnv, projectID int64, body map[string]any) runsAnswer {
-	t.Helper()
-	status, raw := postQueryApp(t, env, fmt.Sprintf("/api/%d/runs", projectID), body)
-	if status != 200 {
-		t.Fatalf("Expected 200 for %v, got %d: %s", body, status, raw)
-	}
-	var answer runsAnswer
-	if err := json.Unmarshal(raw, &answer); err != nil {
-		t.Fatalf("Decode %s: %v", raw, err)
-	}
-	return answer
-}
-
-func runIDs(answer runsAnswer) []string {
-	ids := []string{}
-	for _, r := range answer.Runs {
-		ids = append(ids, r.ID)
-	}
-	return ids
-}
-
-type runAnswer struct {
-	Run    runRow      `json:"run"`
-	Events []listedLog `json:"events"`
-}
-
-func getRun(t *testing.T, env *TestEnv, projectID int64, runID string) (int, runAnswer) {
-	t.Helper()
-	status, raw := getQuery(t, env, fmt.Sprintf("/api/%d/runs/%s", projectID, runID))
-	var answer runAnswer
-	if status == 200 {
-		if err := json.Unmarshal(raw, &answer); err != nil {
-			t.Fatalf("Decode %s: %v", raw, err)
-		}
-	}
-	return status, answer
-}
-
-func eventSeqs(answer runAnswer) []float64 {
-	seqs := []float64{}
-	for _, e := range answer.Events {
-		seq, _ := e.Attributes["run.seq"].(float64)
-		seqs = append(seqs, seq)
-	}
-	return seqs
 }
 
 func TestRunEventsAreLogsInTheAgentProject(t *testing.T) {
@@ -230,206 +145,89 @@ func TestRunEventsAreLogsInTheAgentProject(t *testing.T) {
 	})
 }
 
-func TestRunsListAndOneRunFromRunEvents(t *testing.T) {
+func TestARunEventKeepsTheDetailsOfItsExecutionAndReport(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 	o := newRunEventsOrganization(t, env)
-	now := env.Clock.Now()
-	day := 24 * time.Hour
+	at := env.Clock.Now().Add(-time.Hour)
+	run := runSnapshot{id: "run_details", state: "running", title: "Fix the cart total", executions: 1}
 
-	running := runSnapshot{id: "running0000000001", state: "running", executions: 1}
-	done := runSnapshot{id: "done0000000000001", state: "done", executions: 1}
-	openPR := runSnapshot{id: "openpr00000000001", state: "done", executions: 1, prURL: "https://bitbucket.org/acme/shop/pull-requests/4"}
-	closed := runSnapshot{id: "closed00000000001", state: "done", executions: 1, prURL: "https://bitbucket.org/acme/shop/pull-requests/3", prOutcome: "merged"}
-	waiting := runSnapshot{id: "waiting0000000001", state: "waiting_on_person", reason: "needs a person", executions: 1}
-	old := runSnapshot{id: "old00000000000001", state: "failed", executions: 1}
-
-	queued := func(r runSnapshot) runSnapshot {
-		r.state, r.reason, r.executions, r.prURL, r.prOutcome = "queued", "", 0, "", ""
-		return r
-	}
-	batch := []map[string]any{
-		runEvent(queued(running), 1, now.Add(-5*day), "queued"), runEvent(running, 2, now.Add(-5*day+time.Minute), "execution_started"),
-		runEvent(queued(done), 1, now.Add(-4*day), "queued"), runEvent(done, 2, now.Add(-3*time.Hour), "report"),
-		runEvent(queued(openPR), 1, now.Add(-10*day), "queued"), runEvent(openPR, 2, now.Add(-9*day), "pr_opened"),
-		runEvent(queued(closed), 1, now.Add(-6*day), "queued"), runEvent(closed, 2, now.Add(-2*time.Hour), "pr_outcome"),
-		runEvent(closed, 3, now.Add(-2*time.Hour+time.Second), "closed"),
-		runEvent(waiting, 2, now.Add(-1*time.Hour), "report"), runEvent(queued(waiting), 1, now.Add(-2*day), "queued"),
-		runEvent(old, 1, now.Add(-29*day), "failed"),
-	}
-	batch[9]["actor"] = map[string]any{"kind": "person", "id": "8", "name": "Bo"}
-	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
-	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
+	started := runEvent(run, 1, at, "execution_started")
+	started["run"].(map[string]any)["base_branch"] = "develop"
+	started["execution"] = map[string]any{"id": "run_details-x1", "account": "team-2", "vm": "agent-vm-7"}
+	started["agent"] = map[string]any{"session_id": runSession}
+	done := run
+	done.state, done.reason = "done", "checks passed"
+	done.prURL, done.prOutcome = "https://bitbucket.org/acme/shop/pull-requests/7", "merged"
+	report := runEvent(done, 2, at.Add(10*time.Minute), "report")
+	report["report"] = map[string]any{"outcome": "done", "summary": "Fixed the total.", "checks": []any{
+		map[string]any{"name": "unit", "command": "bun test", "exit_status": 0, "time": at.Format(time.RFC3339), "output_tail": "12 pass"},
+		map[string]any{"name": "lint", "command": "bun lint", "exit_status": 1, "time": at.Format(time.RFC3339), "output_tail": "1 error"},
+	}, "artifacts": []any{"artifacts/cart.png", "artifacts/report.md"}}
+	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, started, report), 200)
 	env.ProcessLogs(t)
-	env.Clock.Set(now.Add(2 * day))
-	now = env.Clock.Now()
 
-	t.Run("the Runs list gives the last event of each Run in 30 days, Active Runs first", func(t *testing.T) {
-		answer := listRuns(t, env, o.project, map[string]any{})
-		want := []string{waiting.id, running.id, openPR.id, closed.id, done.id}
-		if got := runIDs(answer); !slices.Equal(got, want) {
-			t.Fatalf("Expected %v, got %v", want, got)
+	events := runQueryPages(t, env, uint32(o.project), queryRequest{Query: `where file == "runs/run_details"`,
+		From: allTime.from, To: allTime.to, Limit: 100})
+	if len(events) != 2 {
+		t.Fatalf("Expected the Run's 2 events, got %+v", events)
+	}
+	last, first := events[0].Attributes, events[1].Attributes
+	if first["execution.account"] != "team-2" || first["execution.vm"] != "agent-vm-7" || first["agent.session_id"] != runSession ||
+		first["run.base_branch"] != "develop" {
+		t.Errorf("Expected the Execution's account, VM and Agent session, and the base branch, got %+v", first)
+	}
+	if last["run.state"] != "done" || last["report.summary"] != "Fixed the total." {
+		t.Errorf("Expected the Run's state and the report's summary, got %+v", last)
+	}
+	for name, want := range map[string]any{
+		"run.pr.url": done.prURL, "run.pr.outcome": "merged", "run.started_by.kind": "person", "run.started_by.name": "Ana",
+		"run.reason": "checks passed", "run.trigger": "cli", "folder": "web", "run.executions": float64(1),
+	} {
+		if last[name] != want {
+			t.Errorf("Expected %s %#v, got %#v", name, want, last[name])
 		}
-		w := answer.Runs[0]
-		if w.State != "waiting_on_person" || w.Reason != "needs a person" || w.Seq != 2 || w.Kind != "report" ||
-			w.Project != "checkout" || w.Repository != "bitbucket.org/acme/shop" || w.Folder != "web" ||
-			w.Trigger != "cli" || w.Actor.Name != "Ana" || w.Actor.Kind != "person" || !w.Active || w.Closed {
-			t.Fatalf("Expected the waiting Run's last event, got %+v", w)
-		}
-		c := answer.Runs[3]
-		if c.Active || !c.Closed || c.PR.Outcome != "merged" || c.Kind != "closed" {
-			t.Fatalf("Expected the closed Run to be closed and not active, got %+v", c)
-		}
-		if p := answer.Runs[2]; !p.Active || p.PR.URL == "" {
-			t.Fatalf("Expected a done Run with an open PR to be active, got %+v", p)
-		}
-		if d := answer.Runs[4]; d.Active || d.Closed {
-			t.Fatalf("Expected a done Run with no PR to be neither active nor closed, got %+v", d)
-		}
-	})
-
-	t.Run("a longer range is the reader's choice", func(t *testing.T) {
-		answer := listRuns(t, env, o.project, map[string]any{"from": now.Add(-40 * day), "to": now})
-		if got := runIDs(answer); len(got) != 6 || got[5] != old.id {
-			t.Fatalf("Expected the old Run last in 40 days, got %v", got)
-		}
-	})
-
-	t.Run("the filters and the limit", func(t *testing.T) {
-		if got := runIDs(listRuns(t, env, o.project, map[string]any{"state": "waiting_on_person"})); !slices.Equal(got, []string{waiting.id}) {
-			t.Fatalf("Expected the waiting Run only, got %v", got)
-		}
-		if got := runIDs(listRuns(t, env, o.project, map[string]any{"project": "search"})); len(got) != 0 {
-			t.Fatalf("Expected no Run of another Project, got %v", got)
-		}
-		if got := runIDs(listRuns(t, env, o.project, map[string]any{"project": "checkout"})); len(got) != 5 {
-			t.Fatalf("Expected each Run of the Project in 30 days, got %v", got)
-		}
-		both := map[string]any{"project": "checkout", "state": "waiting_on_person"}
-		if got := runIDs(listRuns(t, env, o.project, both)); !slices.Equal(got, []string{waiting.id}) {
-			t.Fatalf("Expected the waiting Run of the Project only, got %v", got)
-		}
-		answer := listRuns(t, env, o.project, map[string]any{"limit": 2})
-		if got := runIDs(answer); !slices.Equal(got, []string{waiting.id, running.id}) || !answer.More {
-			t.Fatalf("Expected two Runs and more, got %v %v", got, answer.More)
-		}
-	})
-
-	t.Run("one Run gives its events in run.seq order, each one time", func(t *testing.T) {
-		status, answer := getRun(t, env, o.project, waiting.id)
-		if status != 200 {
-			t.Fatalf("Expected 200, got %d", status)
-		}
-		if got := eventSeqs(answer); !slices.Equal(got, []float64{1, 2}) {
-			t.Fatalf("Expected events 1 and 2 one time each, got %v", got)
-		}
-		if answer.Run.ID != waiting.id || answer.Run.State != "waiting_on_person" || !answer.Run.Active {
-			t.Fatalf("Expected the Run's last event as its row, got %+v", answer.Run)
-		}
-		_, answer = getRun(t, env, o.project, closed.id)
-		if got := eventSeqs(answer); !slices.Equal(got, []float64{1, 2, 3}) {
-			t.Fatalf("Expected events 1 to 3, got %v", got)
-		}
-		_, answer = getRun(t, env, o.project, old.id)
-		if got := eventSeqs(answer); !slices.Equal(got, []float64{1}) {
-			t.Fatalf("Expected the old Run's event, got %v", got)
-		}
-	})
-
-	t.Run("a Run with no events is 404", func(t *testing.T) {
-		if status, _ := getRun(t, env, o.project, "nosuchrun0000001"); status != 404 {
-			t.Fatalf("Expected 404, got %d", status)
-		}
-	})
+	}
+	if !reflect.DeepEqual(last["report.artifacts"], []any{"artifacts/cart.png", "artifacts/report.md"}) {
+		t.Errorf("Expected the report's artifact paths as a list, got %#v", last["report.artifacts"])
+	}
+	checks, ok := last["report.checks"].([]any)
+	if !ok || len(checks) != 2 {
+		t.Fatalf("Expected the report's 2 checks as a list, got %#v", last["report.checks"])
+	}
+	lint, _ := checks[1].(map[string]any)
+	if lint["name"] != "lint" || lint["exit_status"] != float64(1) || lint["output_tail"] != "1 error" {
+		t.Errorf("Expected each check with its exit status and output tail, got %#v", checks[1])
+	}
 }
 
-func TestRunsListGivesTheQuestionOfAWaitingRun(t *testing.T) {
+func TestRunEventsGivesEachEventOneTimeInTheOrderOfItsSeq(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 	o := newRunEventsOrganization(t, env)
-	now := env.Clock.Now()
-	ago := func(minutes int) time.Time { return now.Add(-time.Duration(minutes) * time.Minute) }
-	in := func(id, state, reason string) runSnapshot {
-		return runSnapshot{id: id, state: state, reason: reason, executions: 1}
-	}
-
-	const asked, again, none, continued, interrupted, closed, long = "asked", "again", "none", "continued", "interrupted", "closed", "long"
-	firstWait := func(id, question string) []map[string]any {
-		return []map[string]any{
-			runReport(in(id, "running", ""), 1, ago(100), question),
-			runEvent(in(id, "waiting_on_person", "needs a person"), 2, ago(90), "execution_ended"),
-		}
-	}
-	longQuestion := strings.Repeat("é\n", 500)
-	batch := slices.Concat(
-		firstWait(asked, "First?"),
-
-		firstWait(again, "First?"),
-		[]map[string]any{
-			runEvent(in(again, "queued", "continued"), 3, ago(80), "message_accepted"),
-			runReport(in(again, "running", ""), 4, ago(70), "Second?"),
-			runReport(in(again, "running", ""), 5, ago(60), "Third?"),
-			runEvent(in(again, "waiting_on_person", "needs a person"), 6, ago(50), "execution_ended"),
-		},
-
-		[]map[string]any{runEvent(in(none, "waiting_on_person", "needs a person"), 2, ago(50), "execution_ended")},
-
-		firstWait(continued, "First?"),
-		[]map[string]any{runEvent(in(continued, "queued", "continued"), 3, ago(80), "message_accepted")},
-
-		firstWait(interrupted, "First?"),
-		[]map[string]any{
-			runEvent(in(interrupted, "queued", "continued"), 3, ago(80), "message_accepted"),
-			runEvent(in(interrupted, "waiting_on_person", "interrupted"), 4, ago(50), "execution_ended"),
-		},
-
-		firstWait(closed, "First?"),
-		[]map[string]any{runEvent(in(closed, "waiting_on_person", "needs a person"), 3, ago(50), "closed")},
-
-		firstWait(long, longQuestion),
-	)
+	at := env.Clock.Now().Add(-time.Hour)
+	run := runSnapshot{id: "a1b2c3d4e5f6g7h8", state: "running", executions: 1}
+	other := runSnapshot{id: "b1b2c3d4e5f6g7h8", state: "running", executions: 1}
+	batch := []map[string]any{runEvent(run, 3, at.Add(2*time.Minute), "report"), runEvent(run, 1, at, "queued"),
+		runEvent(other, 1, at, "queued"), runEvent(run, 2, at.Add(3*time.Minute), "execution_started")}
+	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
 	env.ProcessLogs(t)
 
-	type texts map[string]any
-	no := texts{}
-	report := func(question string) texts {
-		return texts{"summary": "Summary of: " + question, "question": question}
+	events, err := env.ClickHouseLogs.RunEvents(context.Background(), uint32(o.project), run.id)
+	if err != nil {
+		t.Fatal(err)
 	}
-	longReport := texts{"summary": "Summary of: " + strings.Repeat("é\n", 493) + "é…", "question": longQuestion}
-	expect := func(body map[string]any, want map[string]texts) {
-		t.Helper()
-		body["waiting_reports"] = true
-		status, raw := postQueryApp(t, env, fmt.Sprintf("/api/%d/runs", o.project), body)
-		var answer struct {
-			Runs []map[string]any `json:"runs"`
-		}
-		if err := json.Unmarshal(raw, &answer); status != 200 || err != nil {
-			t.Fatalf("Expected 200 for %v, got %d: %s (%v)", body, status, raw, err)
-		}
-		got := map[string]texts{}
-		for _, row := range answer.Runs {
-			has := texts{}
-			for _, key := range []string{"summary", "question"} {
-				if text, ok := row[key]; ok {
-					has[key] = text
-				}
-			}
-			got[row["id"].(string)] = has
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("Expected the reports %v, got %v", want, got)
-		}
+	kinds := []string{}
+	for _, event := range events {
+		kinds = append(kinds, event.Attributes.String["event.kind"])
 	}
-	expect(map[string]any{}, map[string]texts{asked: report("First?"), again: report("Third?"), none: no, continued: no,
-		interrupted: no, closed: no, long: longReport})
-	expect(map[string]any{"from": ago(95), "state": "waiting_on_person"}, map[string]texts{asked: report("First?"),
-		again: report("Third?"), none: no, interrupted: no, closed: no, long: longReport})
-	expect(map[string]any{"to": ago(85)}, map[string]texts{asked: report("First?"), again: report("First?"),
-		continued: report("First?"), interrupted: report("First?"), closed: report("First?"), long: longReport})
+	if want := []string{"queued", "execution_started", "report"}; !slices.Equal(kinds, want) {
+		t.Errorf("Expected the Run's events %q, got %q", want, kinds)
+	}
 }
 
-func TestAnAgentSessionFileUnderRunsIsNotARun(t *testing.T) {
+func TestAnAgentSessionFileUnderRunsIsNotARunEvent(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 	o := newRunEventsOrganization(t, env)
@@ -438,13 +236,15 @@ func TestAnAgentSessionFileUnderRunsIsNotARun(t *testing.T) {
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "runs/notes.jsonl", folder: "web", body: jsonl(transcript...)}), 200)
 	run := runSnapshot{id: "real0000000000001", state: "running", executions: 1}
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, runEvent(run, 1, now.Add(-time.Hour), "execution_started")), 200)
-	if logs := sessionLogs(t, env, o.project, laptopSession); len(logs) != len(transcript) {
-		t.Fatalf("Expected %d Logs of the Agent session, got %d", len(transcript), len(logs))
+	logs := sessionLogs(t, env, o.project, laptopSession)
+	if len(logs) != len(transcript) || logs[0].Attributes["file"] != "runs/notes.jsonl" {
+		t.Fatalf("Expected %d Logs of the Agent session in the file runs/notes.jsonl, got %+v", len(transcript), logs)
 	}
 	env.ProcessLogs(t)
 
-	answer := listRuns(t, env, o.project, map[string]any{"from": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "to": now.Add(time.Hour)})
-	if got := runIDs(answer); !slices.Equal(got, []string{run.id}) {
-		t.Fatalf("Expected only the real Run, got %+v", answer.Runs)
+	events := runQueryPages(t, env, uint32(o.project), queryRequest{Query: `where file startswith "runs/" and isnotnull(run.id)`,
+		From: allTime.from, To: allTime.to, Limit: 1000})
+	if len(events) != 1 || events[0].Attributes["file"] != "runs/"+run.id || events[0].Attributes["run.id"] != run.id {
+		t.Fatalf("Expected only the event of the real Run, got %+v", events)
 	}
 }
