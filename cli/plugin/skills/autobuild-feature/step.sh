@@ -19,6 +19,7 @@
 # guard  runs guard.sh in each repository with a start of the ticket: that start, each contract commit of
 #        the repository, and the ticket's paths and tests. "branch" runs it from the feature start, with
 #        each contract commit and each test of the repository, no path limit, and merges of the trunk allowed.
+#        In a factory Run, "branch" runs each test with 'solidtrace check', so that the PR shows its result.
 # red    runs each test command of the ticket. A test command that passes is not red.
 #
 # It records the stages with the solidtrace CLI: "add branch <repository> start" records the Run stage criteria,
@@ -111,6 +112,7 @@ while IFS= read -r repo; do
   args=(-b "$(values "$ticket" "$repo" start | tail -1)")
   while IFS= read -r v; do [[ -n $v ]] && args+=(-c "$v"); done < <(values '*' "$repo" contract)
   if [[ $ticket == branch ]]; then
+    args+=(-k)
     tests=$(values '*' "$repo" test)
     trunk=$(values branch "$repo" trunk | tail -1)
     [[ -n $trunk ]] && args+=(-t "$trunk")

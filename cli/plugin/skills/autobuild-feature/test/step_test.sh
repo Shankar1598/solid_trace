@@ -222,4 +222,33 @@ check "guard records the ticket's guard when it passes and fail when it fails, a
    [[ $guard_fail == "ticket T1 fail" && $guard_pass == "ticket T1 guard" && -z $branch_fail && -z $log ]]'
 same "a guard that passes" 1 0 "$r1" guard T1
 
+# in_run <fake> <step.sh arguments>: the call as in a factory Run, with the agent's socket set.
+in_run() {
+  : >"$cli_log"
+  code=0
+  out=$(SOLIDTRACE_AGENT_SOCKET=$tmp/socket PATH="$1" "$S" "$r1" "${@:2}" 2>&1) || code=$?
+  log=$(<"$cli_log")
+  out+=" [exit $code; solidtrace got: $log]"
+}
+# As the wrapper does: sh runs the check in another folder, and the output comes only with a FAIL.
+checker=$(fake checker '[[ $1 == check ]] || exit 0
+if o=$(cd / && sh -c "$2" 2>&1); then echo "pass $2: exit status 0 in 1ms"; else echo "FAIL $2: exit status 1 in 1ms"; echo "$o"; exit 1; fi')
+full=$(fake full '[[ $1 == check ]] || exit 0; echo "solidtrace check: an Execution records at most 20 different checks" >&2; exit 1')
+
+in_run "$checker" guard branch
+check "in a Run, guard branch runs each test through solidtrace check" \
+  '((code == 0)) && ! has FAIL && (($(grep -c "^check cd " <<<"$log") == 2)) && [[ $log == *"$test_a"* && $log == *"$test_b"* ]]'
+in_run "$checker" guard T1
+check "in a Run, the guard of a ticket records no check" '((code == 0)) && [[ $log != *"check "* ]]'
+in_run "$full" guard branch
+check "a check that cannot be recorded does not fail the guard" '((code == 0)) && [[ $log == *"check cd "* ]] && ! has "FAIL  "'
+git worktree add -q "$tmp/linked" HEAD
+(cd "$tmp/linked" && in_run "$checker" guard branch
+  check "a linked worktree records no check, as the stamp is of the main checkout" '((code == 0)) && [[ $log != *"check "* ]]'
+  exit "$failed") || failed=1
+git worktree remove --force "$tmp/linked"
+(echo 'a() { echo 1; }; b() { echo "it'"'"'s 0"; }' >app/lib.sh && git commit -qam "Break b")
+in_run "$checker" guard branch
+check "in a Run, a test that fails fails guard branch, with its output" '((code == 1)) && has "FAIL  passes: $test_b"'
+
 exit "$failed"
