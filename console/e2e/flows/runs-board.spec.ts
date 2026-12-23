@@ -80,15 +80,21 @@ async function openWithStoppedClock(page: Page) {
   const reads = watchReads(page)
   await page.goto(path())
   await expect(card(page, MOVES)).toBeVisible()
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000)
+  const readsEnd = async () => {
+    await page.waitForTimeout(200)
+    await expect.poll(() => reads.ended, 'each read ends').toBe(reads.sent)
+    await page.waitForTimeout(100)
+  }
+  // `pauseAt` refuses a time in the past, so the margin must be more than a slow call takes.
+  // The jump also fires the board's timer one time, and that read must end before a test counts.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 60_000)
+  await readsEnd()
   return {
     // Moves the clock, waits for the reads that it started, and gives their number.
     async pass(ms: number) {
       const before = reads.sent
       await page.clock.runFor(ms)
-      await page.waitForTimeout(200)
-      await expect.poll(() => reads.ended, 'each read ends').toBe(reads.sent)
-      await page.waitForTimeout(100)
+      await readsEnd()
       return reads.sent - before
     },
   }
@@ -247,6 +253,12 @@ test('the URL keeps the view and the filters, and the List view says when a time
   const errors = watchErrors(page)
   await page.goto(path())
   await expect(viewButton(page, 'Board')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('combobox', { name: 'Project' }).click()
+  await page.getByRole('option', { name: 'Shop', exact: true }).click()
+  await expect.poll(() => param(page, 'project')).toBe('shop')
+  expect(param(page, 'view'), 'a filter of the board keeps the board').toBe('board')
+  await expect(viewButton(page, 'Board')).toHaveAttribute('aria-pressed', 'true')
+  await expect(card(page, MOVES)).toBeVisible()
   await viewButton(page, 'List').click()
   await expect(listRow(page, ESTIMATED)).toBeVisible()
   expect(param(page, 'view')).toBe('list')
