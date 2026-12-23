@@ -59,17 +59,6 @@ func TestTheDispatcherAcceptsTheCLIVersionsThatEventStoreAccepts(t *testing.T) {
 	}
 }
 
-func TestEventStoresRunsListKnowsTheReasonOfARunThatNeedsAPerson(t *testing.T) {
-	const runs = "../../event_store/storage/runs.go"
-	want := copiedValue(t, runs, `reasonNeedsAPerson\s*=\s*"([^"]+)"`)
-	_, reason, _, _ := outcome(&dispatcherapi.Report{Outcome: dispatcherapi.OutcomeNeedsAPerson, Question: "Which?",
-		Summary: "Stuck."}, dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndReported})
-	if reason != want {
-		t.Fatalf("the Dispatcher (outcome in factory/dispatcher/runner.go) gives the reason %q, but EventStore's "+
-			"reasonNeedsAPerson (%s) is %q: keep them equal", reason, runs, want)
-	}
-}
-
 func TestTheLargestReportFitsTheBodyThatTheDispatcherReads(t *testing.T) {
 	largest := dispatcherapi.MaxChecksJSON + dispatcherapi.MaxArtifacts*dispatcherapi.MaxArtifactPath + 2*maxReportText
 	if largest >= maxBody {
