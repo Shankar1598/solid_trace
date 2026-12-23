@@ -305,7 +305,7 @@ func (f *Forge) githubCommitJSON(c loggedCommit) map[string]any {
 			"committer": map[string]any{"name": "A person", "email": personEmail, "date": c.committed.Format(time.RFC3339)}}}
 }
 
-// githubPRCommits is oldest first, and has at most 250 commits.
+// githubPRCommits is oldest first.
 func (f *Forge) githubPRCommits(r *http.Request, repo string) (int, any, *apiError) {
 	p, e := f.githubPR(r, repo)
 	if e != nil {

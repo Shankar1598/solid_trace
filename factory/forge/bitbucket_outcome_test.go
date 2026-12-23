@@ -44,8 +44,6 @@ func TestAChangeOfADeclinedPRDoesNotMoveTheTimeOfItsDecline(t *testing.T) {
 	}
 }
 
-// A fast-forward merge has no commit of its own: Bitbucket gives the PR's last
-// commit, which is older than the merge.
 func TestAFastForwardMergeKeepsThePRsLastCommitAndHasNoTime(t *testing.T) {
 	last, first := strings.Repeat("b", 40), strings.Repeat("a", 40)
 	b := bitbucketAnswers(t, map[string]string{
