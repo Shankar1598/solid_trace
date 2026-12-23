@@ -123,7 +123,7 @@ test('the Runs page opens on a board that has each active Run in exactly one col
     ['final_review', 'Final review'], ['pr_open', 'PR open'], ['no_stages', 'No stages']]) {
     await expect(column(page, key).getByRole('heading', { name: label })).toBeVisible()
   }
-  await expect(page.getByText('2 dev environments are in the List view.')).toBeVisible()
+  await expect(page.getByText('2 dev environments are in Machines.').getByRole('link', { name: 'Machines' })).toHaveAttribute('href', `/${SLUG}/machines`)
 
   await expect(card(page, WAITS)).toContainText('Fix the cart total')
   await expect(card(page, WAITS)).toContainText('Started by Ana')

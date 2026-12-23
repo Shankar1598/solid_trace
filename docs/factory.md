@@ -149,7 +149,7 @@ An Admin of the Organization opens **Settings → API tokens & MCP**, and makes 
 
 ### 7. Turn on the factory in Console
 
-An Instance admin opens **Settings → Instance**. Under **Factory Dispatchers**, in the row of the Organization that this Dispatcher serves, set **Dispatcher URL** to the private URL that Console's server uses (here `http://10.100.0.3:7600`). Set **Dispatcher public webhook URL** (optional) to the public name of step 4. From now on, Console shows that Organization the Factory section of each Project, the Runs page, the Stop button and the Factory Integration provider. Clear the Dispatcher URL to turn them off again. A Dispatcher serves one Organization: give each Organization that uses the factory its own Dispatcher, and its own row. The Instance admin need not be a member of the Organization: the row shows the Dispatcher's status also then.
+An Instance admin opens **Settings → Instance**. Under **Factory Dispatchers**, in the row of the Organization that this Dispatcher serves, set **Dispatcher URL** to the private URL that Console's server uses (here `http://10.100.0.3:7600`). Set **Dispatcher public webhook URL** (optional) to the public name of step 4. From now on, Console shows that Organization the Factory section of each Project, the Runs page, the Machines page, the Stop button and the Factory Integration provider. Clear the Dispatcher URL to turn them off again. A Dispatcher serves one Organization: give each Organization that uses the factory its own Dispatcher, and its own row. The Instance admin need not be a member of the Organization: the row shows the Dispatcher's status also then.
 
 ### 8. Add the subscription accounts
 
@@ -550,6 +550,24 @@ gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
 
 `gcloud` does not exit 0 for a disk or an instance that is already there, or for one that is not there: wrap it so that these exit 0, and so that a create waits for the VM and does not move a disk that a VM used.
 
+## Machines
+
+Each member opens **Kitchen** → **Machines** to see the VMs that run now, the idle ones too. The page is in the sidebar only while the Factory is on. It has two sections, each with its count: **Dev environments**, grouped by person, and **Factory**, grouped by machine kind. A row has the VM, its state, its machine kind, the zone when a Run told it, the Run with its base branch, and a time: when the VM of a dev environment was made, or when the Run on a factory VM started. While the page is open and its tab is visible, it reads the Dispatcher again each 5 seconds.
+
+| State | The VM |
+|---|---|
+| Starting | It is a dev environment's VM with no Execution yet, or its Nomad node starts |
+| In use | An Execution is on it |
+| Idle | Its Nomad node is ready, and nothing uses it |
+| Lost | It does not answer Nomad, or its dev environment waits for it to come back |
+| Deleting | Its dev environment ended, or got a new VM |
+| Failed | Its create or delete command failed. The row has the error, and the Dispatcher tries again each minute |
+
+- **Where the list comes from.** At each read, the Dispatcher joins its database with the nodes that Nomad has in the node pools of `DISPATCHER_MACHINE_KINDS`. It does not ask the cloud. So the page does not show a factory VM that never joined Nomad, or the server VM.
+- **When Nomad does not answer in 2 seconds,** the page shows the VMs of the database and says that the idle VMs are missing. A lost VM can then show as In use.
+- **An idle VM under No person** is in an environment pool, but no dev environment has it. Look for it in the cloud: it can be a VM that was not deleted.
+- **To stop a VM's work,** stop the Run on its Run page. The page has no actions. An agent reads the same list with the MCP tool [`list_machines`](mcp.md).
+
 ## Two Organizations on one server VM
 
 One server VM can run the factories of two Organizations. A Dispatcher serves one Organization only, so each Organization gets its own Dispatcher, Nomad namespace, node pool, Squid port, allowlist, agent VM tag and agent VMs. The two factories share the Nomad server, the Squid process and the Nomad Autoscaler.
@@ -931,6 +949,7 @@ To check the second factory, start a Run of the Project (`solidtrace start --pro
   For the release with [the repository's plugins in Runs](#the-repositorys-plugins-in-runs), upgrade the Dispatcher first, then bake the agent VM image again: the new wrapper loads the plugins of each repository's `.claude/settings.json` in task Runs. An older Dispatcher does not record the `plugins` event (the wrapper writes a warning in its log, and the Run continues). Add the hosts of the plugins' MCP servers to the allowlist (see that section).
   For the release with [Run Logs](#run-logs), bake the agent VM image again after you upgrade the Dispatcher: the image installs Vector, and the Run Logs of an older wrapper are not sent (a `logs_not_sent` event says why). Add `[logs]` to a Factory file only after the Dispatcher runs that release: an older Dispatcher refuses the unknown key `logs`, and then each Run of that repository fails at its start.
   For v0.36.0, upgrade each Dispatcher first, then SolidTrace. From v0.36.0, the Runs page, the Run page and the MCP tools `list_runs` and `get_run` read the Runs from the Dispatcher. With an older Dispatcher, they show no Run and say that the Dispatcher needs an upgrade. Runs continue. The older SolidTrace works with the new Dispatcher. The Dispatcher changes its database at its first start, and an older Dispatcher cannot use the new database: [back it up](#operate) first.
+  For the release with the [Machines page](#machines), upgrade each Dispatcher first, then SolidTrace. With an older Dispatcher, the page and the MCP tool `list_machines` show no VM and say that the Dispatcher needs an upgrade. The Dispatcher's Nomad token needs no new permission.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
 - **Turn the factory off:** clear the Organization's Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.

@@ -42,8 +42,9 @@ func (r *noVMRunner) Events(ctx context.Context, from int) ([]dispatcher.RunnerE
 	}
 }
 
-func (r *noVMRunner) Stop(context.Context, string) error { return nil }
-func (r *noVMRunner) JWKSURL() string                    { return "" }
+func (r *noVMRunner) Stop(context.Context, string) error                           { return nil }
+func (r *noVMRunner) Machines(context.Context) ([]dispatcher.RunnerMachine, error) { return nil, nil }
+func (r *noVMRunner) JWKSURL() string                                              { return "" }
 
 func (r *noVMRunner) place(execution string) {
 	r.mu.Lock()

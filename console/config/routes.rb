@@ -82,6 +82,7 @@ Rails.application.routes.draw do
       patch ":name", to: "factory_memory#update"
       delete ":name", to: "factory_memory#destroy"
     end
+    get "machines", to: "machines#index", as: :machines
     get "runs", to: "runs#index", as: :runs
     get "runs/:id", to: "runs#show", as: :run, constraints: { id: /[A-Za-z0-9_-]{1,64}/ }
     get "runs/:id/artifacts", to: "runs#artifacts", as: :run_artifacts, constraints: { id: /[A-Za-z0-9_-]{1,64}/ }

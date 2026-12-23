@@ -6,7 +6,8 @@ class DispatcherRead < Data.define(:state, :answer, :title, :message)
   # An older Dispatcher ignores a parameter that it does not know, so only the
   # shape of its answer shows its age: the answer has no field +needs+. A
   # version is not enough: it is "dev" or a commit in some builds.
-  def self.of(user:, organization:, needs:, reader: "This page", limits: {})
+  def self.of(user:, organization:, needs:, reader: "This page", limits: {},
+    release: "#{Dispatcher::NEEDED_VERSION} or later")
     return failed("off", "The Factory is off", Dispatcher.no_url(organization)) unless Dispatcher.on?(organization)
 
     dispatcher = Dispatcher.new(user: user, organization: organization, limits: limits)
@@ -17,7 +18,7 @@ class DispatcherRead < Data.define(:state, :answer, :title, :message)
 
     failed("upgrade", "The Dispatcher needs an upgrade",
       "The Dispatcher at #{organization.dispatcher_url} is #{version_of(dispatcher)}. " \
-      "#{reader} needs #{Dispatcher::NEEDED_VERSION} or later.")
+      "#{reader} needs #{release}.")
   rescue Dispatcher::Unavailable => e
     failed("unreachable", "Kitchen is unreachable", e.message)
   rescue Dispatcher::Refused => e
@@ -29,6 +30,11 @@ class DispatcherRead < Data.define(:state, :answer, :title, :message)
     of(user: user, organization: organization, needs: "more", reader: reader, limits: limits) do |dispatcher|
       dispatcher.run_rows(limit: limit, **query)
     end
+  end
+
+  def self.of_machines(user:, organization:, reader: "This page", limits: Dispatcher::SHORT)
+    of(user: user, organization: organization, needs: "machines", reader: reader, limits: limits,
+      release: "the release with the Machines page, or a later one", &:machines)
   end
 
   def self.failed(state, title, message)
@@ -48,6 +54,14 @@ class DispatcherRead < Data.define(:state, :answer, :title, :message)
 
   def rows
     Array(answer&.dig("runs")).map { |row| RunRow.of(row) }
+  end
+
+  def machines
+    Array(answer&.dig("machines"))
+  end
+
+  def runner_error
+    answer&.dig("runner_error").presence
   end
 
   def more?

@@ -59,6 +59,11 @@ describe('the sidebar entry of a page', () => {
     expect(orgSwitchUrl('/acme/runs?project=shop', 'meta')).toBe('/meta/runs')
   })
 
+  it('is Machines for the Machines page', () => {
+    expect(navSection('/acme/machines')).toBe('machines')
+    expect(orgSwitchUrl('/acme/machines', 'meta')).toBe('/meta/machines')
+  })
+
   it('is Factory memory for the list, its filter and each file', () => {
     expect(navSection('/acme/factory_memory')).toBe('factory_memory')
     expect(navSection('/acme/factory_memory?project=shop')).toBe('factory_memory')
@@ -148,11 +153,12 @@ describe('the sidebar entries', () => {
 
   it('have Runs as the first child of Kitchen when the Factory is on', () => {
     expect(kitchen(true).children[0]).toEqual({ section: 'runs', label: 'Runs', href: '/acme/runs' })
-    expect(childLabels(true)).toEqual(['Runs', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
+    expect(childLabels(true)).toEqual(['Runs', 'Machines', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
   })
 
-  it('have no Runs entry anywhere when the Factory is off', () => {
+  it('have no Runs or Machines entry anywhere when the Factory is off', () => {
     expect(childLabels(false)).not.toContain('Runs')
+    expect(childLabels(false)).not.toContain('Machines')
     expect(labels(false)).not.toContain('Runs')
   })
 
@@ -169,7 +175,7 @@ describe('the sidebar entries', () => {
 
   it('have no Factory memory entry with the Factory off, and have it after Artifacts with the Factory on', () => {
     expect(childLabels(false)).not.toContain('Factory memory')
-    expect(kitchen(true).children[4]).toEqual({ section: 'factory_memory', label: 'Factory memory', href: '/acme/factory_memory' })
+    expect(kitchen(true).children[5]).toEqual({ section: 'factory_memory', label: 'Factory memory', href: '/acme/factory_memory' })
     expect(labels(true)).not.toContain('Factory memory')
   })
 
@@ -179,6 +185,7 @@ describe('the sidebar entries', () => {
     expect(lit('/acme/runs')).toEqual(['Runs'])
     expect(lit('/acme/runs?state=running')).toEqual(['Runs'])
     expect(lit('/acme/runs/abc')).toEqual(['Runs'])
+    expect(lit('/acme/machines')).toEqual(['Machines'])
     expect(lit('/acme/agent_sessions?range=30d')).toEqual(['Agent sessions'])
     expect(lit('/acme/agent_sessions/abc')).toEqual(['Agent sessions'])
     expect(lit('/acme/review_records')).toEqual(['Review records'])

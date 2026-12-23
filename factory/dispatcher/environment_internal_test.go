@@ -55,8 +55,9 @@ func (r jwtRunner) Events(ctx context.Context, _ int) ([]RunnerEvent, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
-func (r jwtRunner) Stop(context.Context, string) error { return nil }
-func (r jwtRunner) JWKSURL() string                    { return r.jwks }
+func (r jwtRunner) Stop(context.Context, string) error                { return nil }
+func (r jwtRunner) Machines(context.Context) ([]RunnerMachine, error) { return nil, nil }
+func (r jwtRunner) JWKSURL() string                                   { return r.jwks }
 
 type environmentWorld struct {
 	d     *Dispatcher

@@ -16,7 +16,7 @@ const run: RunRow = {
   stage: 'build', tickets: null, tickets_done: null, active: true, closed: false,
 }
 const board = (fields: Partial<RunRow>) => renderToStaticMarkup(createElement(RunsBoard, {
-  rows: [{ ...run, ...fields }], more: false, dispatcher: { state: 'ok', title: null, message: null }, project: null, path: '/acme/runs',
+  rows: [{ ...run, ...fields }], more: false, dispatcher: { state: 'ok', title: null, message: null }, project: null, path: '/acme/runs', machinesPath: '/acme/machines',
 }))
 
 describe('the card of a Run that waits on a person', () => {
