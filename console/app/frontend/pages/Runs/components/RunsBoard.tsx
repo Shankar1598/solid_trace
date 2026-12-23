@@ -64,8 +64,12 @@ function Card({ card, href }: { card: RunsBoardCard; href: string }) {
       <div className="line-clamp-3 font-medium break-words" title={card.title || undefined}>
         {card.title || <span className="font-normal text-muted-foreground">No title</span>}
       </div>
+      {card.question && (
+        <div data-text="question" title={card.question} className="line-clamp-4 break-words whitespace-pre-wrap">{card.question}</div>
+      )}
       <div className="break-words text-muted-foreground">{card.started}</div>
       {card.tickets && <div className="text-muted-foreground tabular-nums">{card.tickets}</div>}
+      {card.stage && <Badge data-run-stage className="h-auto max-w-full shrink whitespace-normal">{card.stage}</Badge>}
       {card.badges.map(badge => (
         <Badge key={badge} variant={card.tone === 'warn' ? 'warn' : 'info'} className="h-auto max-w-full shrink whitespace-normal">{badge}</Badge>
       ))}

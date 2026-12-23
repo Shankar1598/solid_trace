@@ -30,7 +30,7 @@ type RunsProps =
     }
 
 const DESCRIPTION: Record<RunsViewName, string> = {
-  board: 'The Active Runs of the factory in this Organization, by stage.',
+  board: 'The Active Runs of the factory in this Organization, by stage. The Runs that wait on a person come first.',
   list: 'Each Run of the factory in this Organization. Active Runs come first.',
 }
 

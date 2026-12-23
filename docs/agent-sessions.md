@@ -911,12 +911,13 @@ Each member opens **Kitchen** → **Runs**. The page reads the Runs from the Org
 
 | Column | Runs |
 |---|---|
+| Needs you | a Run that waits on a person, at each Run stage and also with an open PR |
 | Queued | a queued Run, also one with an open PR |
-| Criteria, Design, Build, Final review | a Run at that Run stage |
-| PR open | a Run with an open PR, or at the Run stage PR |
+| Criteria, Design, Build, Final review | each other Run at that Run stage |
+| PR open | each other Run with an open PR, or at the Run stage PR |
 | No stages | each other Run |
 
-A card shows the title, who started the Run, "N of M tickets done" when the Run has Build tickets (M also counts the dropped ones), and **Needs you**, **Taken over** or **Waits on an account limit** when that is true. Click a card to open the Run page. Filter by **Project**. Dev environments are not on the board: a line under it says how many are in the List view. The board shows at most 500 Runs.
+A card shows the title, who started the Run, "N of M tickets done" when the Run has Build tickets (M also counts the dropped ones), and **Taken over** or **Waits on an account limit** when that is true. Click a card to open the Run page. Filter by **Project**. A card in **Needs you** also shows the question of the agent, cut to 4 lines, and the name of the column that the Run would have without the wait (nothing for **No stages**). Hold the pointer on the question to read more of it: the board has at most its first 1,000 characters. The Run page shows all of it. The question is the agent's own text, and the card shows it as plain text. Dev environments are not on the board: a line under it says how many are in the List view. The board shows at most 500 Runs.
 
 While the board is open and its tab is visible, it reads the Dispatcher again each 5 seconds, with no page load. After a failed read, it keeps the last cards, says why, and waits longer, at most 60 seconds.
 
