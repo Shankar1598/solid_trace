@@ -13,7 +13,7 @@ class RunsController < ApplicationController
       view: RunsView.view(params))
     props = view.to_h.merge(settings_path: agent_session_settings_path(org_slug: @current_org.slug))
     # The board reads this page again each 5 seconds, so only a page load makes the Dashboard.
-    FactoryDashboard.make_once(organization: @current_org, user: current_user) if props[:rows].present? && !partial_reload?("Runs/Index")
+    FactoryDashboard.make_once(organization: @current_org, user: current_user) if !partial_reload?("Runs/Index") && view.any_run?
     render inertia: "Runs/Index", props: { runs: props }
   end
 

@@ -43,6 +43,17 @@ class RunsView
     }
   end
 
+  # The board has only the Active Runs. When it has none, one more read looks for
+  # a finished Run, while the Organization still needs its starter Dashboard.
+  def any_run?
+    return false unless organization.agent_project
+    return true if read.rows.any?
+    return false unless view == "board" && read.ok? && organization.factory_dashboard_made_at.nil?
+
+    span = self.class.range
+    DispatcherRead.of_runs(user: user, organization: organization, from: span.from, to: span.to, limit: 1).rows.any?
+  end
+
   private
 
   def read
