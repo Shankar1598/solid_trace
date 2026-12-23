@@ -1,0 +1,46 @@
+{
+  "watching": {
+    "pr_id": 12,
+    "outcome": "merged",
+    "recorded_at": "2026-12-10T15:02:00Z",
+    "final": true,
+    "opened_at": "2026-12-09T14:59:58.5Z",
+    "decided_at": "2026-12-10T14:59:59Z",
+    "open_seconds": 86400,
+    "people_commits": 0,
+    "revert": { "state": "watching", "commit": "", "at": null }
+  },
+  "reverted": {
+    "pr_id": 13,
+    "outcome": "merged",
+    "recorded_at": "2026-12-10T15:02:00Z",
+    "final": true,
+    "opened_at": "2026-12-10T14:00:00Z",
+    "decided_at": "2026-12-10T15:00:00Z",
+    "open_seconds": 3600,
+    "people_commits": 3,
+    "revert": { "state": "found", "commit": "4be1c7d09a3f5e62b8d1c0f7a4e9356d2b8c1f04", "at": "2026-12-12T08:30:00Z" }
+  },
+  "declined": {
+    "pr_id": 14,
+    "outcome": "declined",
+    "recorded_at": "2026-12-10T15:02:00Z",
+    "final": true,
+    "opened_at": "2026-12-10T15:00:00Z",
+    "decided_at": "2026-12-10T15:00:00Z",
+    "open_seconds": 0,
+    "people_commits": 1,
+    "revert": { "state": "not_merged", "commit": "", "at": null }
+  },
+  "unknown": {
+    "pr_id": 15,
+    "outcome": "merged",
+    "recorded_at": "2026-12-10T15:02:00Z",
+    "final": false,
+    "opened_at": null,
+    "decided_at": null,
+    "open_seconds": "unknown",
+    "people_commits": "unknown",
+    "revert": { "state": "watching", "commit": "", "at": null }
+  }
+}
