@@ -29,7 +29,10 @@ func detailIn(ctx context.Context, conn *sql.Conn, organizationID, runID string)
 		FROM runs r WHERE r.id = ?`, runID).Scan(&detail.EventsMissing); err != nil {
 		return nil, err
 	}
-	detail.Events, err = eventsIn(ctx, conn, runID)
+	if detail.Events, err = eventsIn(ctx, conn, runID); err != nil {
+		return nil, err
+	}
+	detail.Outcome, err = outcomeIn(ctx, conn, runID)
 	return detail, err
 }
 

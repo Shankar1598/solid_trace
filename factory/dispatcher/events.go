@@ -26,6 +26,7 @@ const (
 	eventPROpened         = "pr_opened"
 	eventPROutcome        = "pr_outcome"
 	eventClosed           = "closed"
+	eventOutcomeRow       = "outcome_row"
 	eventLogsStarted      = "logs_started"
 	eventLogsNotSent      = "logs_not_sent"
 	eventLogsStopped      = "logs_stopped"
@@ -65,9 +66,16 @@ func shorten(text string, most int) string {
 
 func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[string]any) error {
 	var seq int64
-	if err := tx.QueryRow(`UPDATE runs SET seq = seq + 1, last_event_at = ?, last_event_estimated = 0 WHERE id = ?
-		RETURNING seq`, at.UnixMicro(), runID).Scan(&seq); err != nil {
+	if err := tx.QueryRow(`UPDATE runs SET seq = seq + 1 WHERE id = ? RETURNING seq`, runID).Scan(&seq); err != nil {
 		return fmt.Errorf("count the run event: %w", err)
+	}
+	// The outcome row changes up to 15 days after the end of the Run. It must
+	// not move the Run to the top of the Runs list.
+	if kind != eventOutcomeRow {
+		if _, err := tx.Exec(`UPDATE runs SET last_event_at = ?, last_event_estimated = 0 WHERE id = ?`,
+			at.UnixMicro(), runID); err != nil {
+			return fmt.Errorf("keep the time of the run event: %w", err)
+		}
 	}
 	var state, reason, project, repository, folder, baseBranch, trigger, prompt, actorKind, actorID, actorName,
 		sessionID, runTitle, link, attributes, scheduleID, scheduledByID, scheduledByName, prURL, flags, prOutcome,

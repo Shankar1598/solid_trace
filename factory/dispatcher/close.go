@@ -254,6 +254,10 @@ var idleSQL = `state NOT IN ` + inList(len(liveStates)) + `
 
 func idleArgs(before time.Time) []any { return append(anys(liveStates), before.UnixMicro()) }
 
+// savePROutcome makes the outcome row too. A row that it cannot make must not
+// stop the close of the Run, so that error is only in the log. The row is the
+// last change: an error for which SQLite ends the transaction then fails the
+// commit, and the next check tries all of it again.
 func (s *store) savePROutcome(runID, outcome string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -270,6 +274,9 @@ func (s *store) savePROutcome(runID, outcome string, at time.Time) error {
 	}
 	if err := recordEvent(tx, at, runID, eventPROutcome, map[string]any{"pr.outcome": outcome}); err != nil {
 		return err
+	}
+	if err := insertOutcome(tx, runID, outcome, at); err != nil {
+		s.log.Error("could not make the outcome row of a Run's PR: the Run has none", "run", runID, "error", err)
 	}
 	return s.commit(tx)
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -565,6 +566,24 @@ var migrations = []string{
 	ALTER TABLE executions ADD COLUMN report_session_id TEXT NOT NULL DEFAULT '';
 	UPDATE executions SET report_session_id = (SELECT session_id FROM run_sessions s WHERE s.run_id = executions.run_id)
 		WHERE report_outcome != '' AND (SELECT COUNT(*) FROM run_sessions s WHERE s.run_id = executions.run_id) = 1;`,
+
+	`CREATE TABLE pr_outcomes (
+		run_id TEXT PRIMARY KEY REFERENCES runs (id),
+		pr_id INTEGER NOT NULL,
+		outcome TEXT NOT NULL,
+		recorded_at INTEGER NOT NULL,
+		opened_at INTEGER,
+		decided_at INTEGER,
+		people_commits INTEGER,
+		merge_commit TEXT NOT NULL DEFAULT '',
+		base_branch TEXT NOT NULL DEFAULT '',
+		facts_final INTEGER NOT NULL DEFAULT 0,
+		revert_state TEXT NOT NULL,
+		revert_commit TEXT NOT NULL DEFAULT '',
+		revert_at INTEGER,
+		next_at INTEGER
+	);
+	CREATE INDEX pr_outcomes_due ON pr_outcomes (next_at) WHERE next_at IS NOT NULL;`,
 }
 
 type store struct {
@@ -576,6 +595,7 @@ type store struct {
 	waitAtLimit   bool
 	diskKeep      time.Duration
 	vmSSH         string
+	log           *slog.Logger
 }
 
 var errNotFound = errors.New("not found")
@@ -600,7 +620,7 @@ func openStore(path string, key []byte) (*store, error) {
 		return nil, err
 	}
 	return &store{db: db, sealer: s, sendWake: make(chan struct{}, 1), writeBackWake: make(chan struct{}, 1),
-		vmWake: make(chan struct{}, 1)}, nil
+		vmWake: make(chan struct{}, 1), log: slog.Default()}, nil
 }
 
 func migrate(db *sql.DB) error {
