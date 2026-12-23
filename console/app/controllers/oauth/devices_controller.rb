@@ -8,10 +8,10 @@ module Oauth
     skip_before_action :authenticate_user!
     before_action :require_oauth_on
     before_action :resume_session
-    rate_limit to: 10, within: 3.minutes, only: :create, name: "user",
+    rate_limit to: Rails.configuration.x.tries_allowed, within: 3.minutes, only: :create, name: "user",
                by: -> { current_user ? "user:#{current_user.id}" : "ip:#{request.remote_ip}" },
                with: -> { error_page(TOO_MANY, status: :too_many_requests) }
-    rate_limit to: 10, within: 3.minutes, only: :create, name: "ip",
+    rate_limit to: Rails.configuration.x.tries_allowed, within: 3.minutes, only: :create, name: "ip",
                with: -> { error_page(TOO_MANY, status: :too_many_requests) }
 
     WARNING = "Type a code only from a program that you started yourself."
