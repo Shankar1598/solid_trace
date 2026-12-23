@@ -494,6 +494,7 @@ func (e *execution) work(ctx context.Context, environ []string) dispatcherapi.Ex
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = server.Shutdown(shutdown)
+	e.uploads.artifactTransport().CloseIdleConnections()
 	return end
 }
 

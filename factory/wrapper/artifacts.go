@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -17,9 +18,12 @@ import (
 	"github.com/solidtrace/cli/version"
 )
 
-// artifactSlots is how many files of Artifacts the wrapper holds in memory at
-// a time. The next upload waits before the wrapper reads its file.
+// artifactSlots is how many files of Artifacts the wrapper sends at a time.
 const artifactSlots = 2
+
+// readBeforeWait is the largest file that the wrapper reads before the wait for
+// a slot.
+const readBeforeWait = 1 << 20
 
 const noArtifactNow = "the wrapper uploads no Artifact now"
 
@@ -34,15 +38,15 @@ func (e *execution) relayArtifacts(mux *http.ServeMux) {
 			if caption != nil {
 				text = *caption
 			}
-			return e.uploads.capturer.API.AddArtifact(ctx, session, text, file)
+			return e.uploads.artifactAPI().AddArtifact(ctx, session, text, file)
 		})))
 	mux.HandleFunc(agentsocket.ChangeArtifactRoute, e.relayArtifact("id", e.withFile(
 		func(ctx context.Context, id string, caption *string, file []byte) (agentapi.Artifact, error) {
-			return e.uploads.capturer.API.ChangeArtifact(ctx, id, caption, file)
+			return e.uploads.artifactAPI().ChangeArtifact(ctx, id, caption, file)
 		})))
 	mux.HandleFunc(agentsocket.DeleteArtifactRoute, e.relayArtifact("id",
 		func(ctx context.Context, _ http.ResponseWriter, _ *http.Request, id string) (agentapi.Artifact, error) {
-			return e.uploads.capturer.API.DeleteArtifact(ctx, id)
+			return e.uploads.artifactAPI().DeleteArtifact(ctx, id)
 		}))
 }
 
@@ -126,26 +130,54 @@ func (e *execution) refuseFailedArtifact(w http.ResponseWriter, err error) {
 func (e *execution) withFile(
 	send func(ctx context.Context, id string, caption *string, file []byte) (agentapi.Artifact, error)) artifactCall {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, id string) (agentapi.Artifact, error) {
+		read := sync.OnceValues(func() ([]byte, error) { return e.readArtifact(w, r) })
+		// A call whose client left sends nothing. After the whole body, net/http
+		// ends ctx when the client goes away, so a small file is read before the
+		// wait. The read of a larger file fails.
+		if r.ContentLength >= 0 && r.ContentLength <= readBeforeWait {
+			if _, err := read(); err != nil {
+				return agentapi.Artifact{}, err
+			}
+		}
 		select {
 		case e.artifactSlots <- struct{}{}:
 			defer func() { <-e.artifactSlots }()
 		case <-ctx.Done():
 			return agentapi.Artifact{}, ctx.Err()
 		}
-		file, err := e.readArtifact(w, r)
+		file, err := read()
 		if err != nil {
 			return agentapi.Artifact{}, err
 		}
 		if isText(file) {
-			file = e.client.mask.bytes(file)
+			file = e.maskArtifact(file)
 		}
 		var caption *string
 		if query := r.URL.Query(); query.Has("caption") {
-			masked := string(e.client.mask.bytes([]byte(query.Get("caption"))))
+			masked := string(e.maskArtifact([]byte(query.Get("caption"))))
 			caption = &masked
+		}
+		if err := ctx.Err(); err != nil {
+			return agentapi.Artifact{}, err
 		}
 		return send(ctx, id, caption, file)
 	}
+}
+
+// maskArtifact hides in a text of an Artifact each value that the Run Logs
+// mask. One mask has all of them, so a longer value goes first.
+func (e *execution) maskArtifact(text []byte) []byte {
+	return e.client.mask.bytes(newMask(maskedInLogs(e.task)).bytes(text))
+}
+
+// artifactAPI is the client of the transcript upload with a transport of its
+// own. Over HTTP/2 the calls of one transport share a connection, and a held
+// Artifact would stop the transcript.
+func (u *uploads) artifactAPI() *agentapi.Client {
+	api := u.capturer.API
+	hc := *api.HTTP
+	hc.Transport = u.artifactTransport()
+	return &agentapi.Client{IngestURL: api.IngestURL, HTTP: &hc, Tokens: api.Tokens, Version: api.Version}
 }
 
 // readArtifact reads the body of the agent's call. The end of a context does

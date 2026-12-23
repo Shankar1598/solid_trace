@@ -277,7 +277,9 @@ Each task Run of the Project gets the servers, whatever started it. A person, a 
 - The PR's title and description.
 - The Run's message events.
 - The saves of the Factory memory.
-- The [Run Logs](#run-logs). Vector masks each key, string and whole number of each Log before it sends it. A number with more than 19 digits is not masked. Vector also masks the account token, the forge token and the MCP token of the Execution, because each process of the agent can write them in a Log. The other uploads of this list mask only the Run secrets.
+- The [Run Logs](#run-logs). Vector masks each key, string and whole number of each Log before it sends it. A number with more than 19 digits is not masked.
+
+In the Run Logs, and in the captions and the text files of Artifacts, the mask also applies to the account token, the forge token and the MCP token of the Execution, because each process of the agent can write them there. For the other items of this list, the mask applies only to the Run secrets.
 
 After the mask, the SolidTrace server removes each match of its Redaction patterns from the Agent session, before it stores it. It does this for each Agent session. The mask does not apply to the agent's commits. It does not stop the agent when the agent sends a value to a host that it can reach.
 

@@ -143,9 +143,10 @@ func runProgram(task dispatcherapi.Task) string {
 		"if %file != null {\n  .file = %file\n  .service = \"file\"\n  del(.container)\n}\n"
 }
 
-// maskedInLogs are the values that the Run Logs mask: the Run secrets,
-// and the tokens that the agent's processes can write in a Log. The
-// harness gives the account token to each process that the agent starts.
+// maskedInLogs are the values that the Run Logs and the texts of Artifacts
+// mask: the Run secrets, and the tokens that the agent's processes can write
+// there. The harness gives the account token to each process that the agent
+// starts.
 func maskedInLogs(task dispatcherapi.Task) []string {
 	values := append(slices.Clone(task.Secrets), task.AccountToken, task.ForgeToken)
 	if task.MCP != nil {

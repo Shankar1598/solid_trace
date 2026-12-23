@@ -43,6 +43,8 @@ type uploads struct {
 	capturer   *capture.Capturer
 	memory     *memorySync
 
+	artifactTransport func() *http.Transport
+
 	mu      sync.Mutex
 	dir     *os.Root
 	token   dispatcherapi.SessionToken
@@ -67,6 +69,9 @@ func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer, m
 		Mask: c.mask.bytes,
 		Log:  func(format string, args ...any) { fmt.Fprintf(log, "wrapper: upload: "+format+"\n", args...) },
 	}
+	u.artifactTransport = sync.OnceValue(func() *http.Transport {
+		return u.capturer.API.HTTP.Transport.(*http.Transport).Clone()
+	})
 	return u
 }
 
