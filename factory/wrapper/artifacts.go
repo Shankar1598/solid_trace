@@ -78,11 +78,11 @@ func (e *execution) relayArtifact(wildcard string, call artifactCall) http.Handl
 // SolidTrace gives when it has no Console URL. Such a link starts with the
 // slug, the last segment of the Organization URL.
 func (e *execution) consoleLink(link string) string {
-	slug := strings.LastIndex(e.task.OrganizationURL, "/")
-	if slug < 0 || !strings.HasPrefix(link, "/") {
+	slash := strings.LastIndex(e.task.OrganizationURL, "/")
+	if slash < 0 || !strings.HasPrefix(link, "/") {
 		return link
 	}
-	return e.task.OrganizationURL[:slug] + link
+	return e.task.OrganizationURL[:slash] + link
 }
 
 // artifactStopReason says why the wrapper uploads no Artifact: "" while it

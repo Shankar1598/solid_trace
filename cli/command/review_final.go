@@ -68,9 +68,6 @@ func reviewFinal(args []string, env Env) int {
 	return 0
 }
 
-// recordLink gives the link of the record ("": the Organization is not
-// known). In a Run, only the wrapper names the Organization, also when the CLI
-// has a sign-in.
 func recordLink(env Env, record review.Record, sessionID string) string {
 	organization := env.OrganizationURL
 	if env.AgentSocket == "" {
