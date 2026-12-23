@@ -77,8 +77,8 @@ class SettingsRegistry
         entry(
           key: "agent_sessions.task_list_repositories", scope: "agent_sessions", type: :string_list,
           role: :organization_admin,
-          description: "Agents in these repositories are told to keep a list of their work, which the Fleet page " \
-                       "shows. Each entry must be a captured repository.",
+          description: "Agents in these repositories are told to keep a list of their work, which " \
+                       "list_agent_sessions and get_agent_session give. Each entry must be a captured repository.",
           reader: ->(ctx) { ctx.agent_project&.task_list_repositories || [] },
           writer: ->(ctx, value, _confirmed) {
             with_project(ctx) { |project| from_service(AgentSessionsSettings.save_task_lists(project: project, entries: value)) }

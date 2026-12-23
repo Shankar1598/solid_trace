@@ -1,6 +1,6 @@
 # Factory Runs
 
-A Run is one piece of work that the factory's Dispatcher gives to an agent. A member starts a Run with the `solidtrace` CLI. A Monitor or a new Issue can also start one through the Factory Integration. The member then follows the Run on the Runs page and on the Run page (events, Executions, report, interventions), and can stop it with the Stop button. These pages, the Fleet and the MCP tools `list_runs` and `get_run` read the Runs from the Organization's Dispatcher. An admin sets the Project's repository and forge connection in the Project's Factory section, and a member sees that section read-only. The Execution's child token reads only its own Agent session and stops working when the Execution ends.
+A Run is one piece of work that the factory's Dispatcher gives to an agent. A member starts a Run with the `solidtrace` CLI. A Monitor or a new Issue can also start one through the Factory Integration. The member then follows the Run on the Runs page and on the Run page (events, Executions, report, interventions), and can stop it with the Stop button. These pages and the MCP tools `list_runs` and `get_run` read the Runs from the Organization's Dispatcher. An admin sets the Project's repository and forge connection in the Project's Factory section, and a member sees that section read-only. The Execution's child token reads only its own Agent session and stops working when the Execution ends.
 
 ## Sub-features
 

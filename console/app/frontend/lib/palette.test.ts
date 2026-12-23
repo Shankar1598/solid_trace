@@ -88,11 +88,11 @@ describe('the Pages group', () => {
   const labels = (factoryOn: boolean) => pageItems({ ...context, factoryOn }).map(i => i.label)
 
   it('has no Runs or Factory memory page while the factory is off: no Dispatcher URL is set', () => {
-    expect(labels(false)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Fleet', 'Agent sessions', 'Review records', 'Artifacts', 'Projects', 'Settings'])
+    expect(labels(false)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Agent sessions', 'Review records', 'Artifacts', 'Projects', 'Settings'])
   })
 
   it('has the Factory memory page after Artifacts, and the Runs page, once the factory is on', () => {
-    expect(labels(true)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Fleet', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory', 'Runs', 'Projects', 'Settings'])
+    expect(labels(true)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory', 'Runs', 'Projects', 'Settings'])
     expect(pageItems({ ...context, factoryOn: true }).find(i => i.label === 'Factory memory')?.href).toBe('/acme/factory_memory')
   })
 

@@ -211,25 +211,6 @@ How it works:
 
 When your Admin pushes the plugin with managed settings, the Admin controls the marketplace. Do not turn on auto-update there.
 
-## See what each agent works on: the Fleet page
-
-Each member opens **Kitchen** → **Fleet** in the Organization's navigation. The page has a row for each Active Run, and a row for each Agent session of no Active Run with activity in the last 24 hours. The rows are in three groups, by what you do with them, with the latest activity first in each. The rows change each 15 seconds while the tab is visible, with no page reload. The Runs and their questions come from the Organization's Dispatcher, and the Agent sessions come from SolidTrace.
-
-- **Needs you** has each Run that waits on a person, with the question of its last report first, cut to 1,000 characters. The group is there only while the Factory is on.
-- **Working** has each Run that runs, and each Agent session with activity in the last 10 minutes whose last line did not end the turn. One line says what the agent does now: its last text when that is its last line, else the description of its last tool call. The last person message shows below when the title does not say it. A Run with no activity in the last 10 minutes has its time in amber.
-- **Quiet** has the others: a Run in another state, with its state, and an Agent session that is not at work, with why (such as `Turn ended`) and its last text, or else its last activity. The Agent session of a Run that is not Active is here. An engineer's turn that ended is here, and not in **Needs you**. A quiet Agent session whose agent gave no reply and no tool call, as after `/clear`, has no row.
-- An agent that waits for the answer to a permission prompt looks like one with a long tool call, so it can be in **Working** or **Quiet**.
-- A row shows the title (a link to the Run page or the Agent session page), the Run (a link to its page) or the person (a link to their Agent sessions), the repository (the host and the workspace are in its tooltip), and how long ago it last changed. The header counts the rows of each group.
-- The current step is the last text of the agent, its last tool call with the description, the last person message, and the kind of the last line. A Run shows the current step of its Agent session with the latest activity. An Agent session with no current step shows its title and its last activity only.
-- A row of an agent that keeps [Agent tasks](#keep-a-list-of-the-work-agent-tasks) has a line for them, such as "Agent's list: 3 of 7 done", after the current step, or after the repository in **Needs you**. The dropped ones are not in the counts. With an Agent task in progress, its title and how long it ran come next: until now in **Working**, and until the last activity in the other groups. With several, the one that started last shows, with "+1 more". When the list last changed more than 10 minutes before the last activity, the line also says "list from 25 minutes ago": the list can be old. A Run shows the list of the Agent session that gives its current step. The list is the agent's claim.
-- The texts are the agent's own and the person's own, and the page shows them as plain text. An agent's text is its claim: SolidTrace does not check it.
-- The page shows at most 500 rows, and says when some are left out. A Run with no activity in the last 24 hours has the current step of its latest Agent session that SolidTrace keeps, unless the limit leaves it out.
-- While the Factory is off, the page has no Run. The Agent sessions of Runs then have rows of their own, in **Working** or **Quiet** by their own activity.
-
-When the Dispatcher does not answer, the page shows "Kitchen is unreachable" with the Dispatcher's address. It then has no Run row, no **Needs you** group and no count of the agents that need you. It still shows the Agent sessions. Each one has its own row, also one of a Run, and is in **Working** or **Quiet** by its own activity. When the Dispatcher is older than v0.36.0 or refuses the read, the page says so and shows the same rows.
-
-When SolidTrace cannot give the Agent sessions, the page says why and still shows the Runs and their questions. A Run row then has no current step, and its time does not turn amber.
-
 ## Keep a list of the work: Agent tasks
 
 An agent keeps the steps of its own work as the Agent tasks of its Agent session:
@@ -249,7 +230,7 @@ solidtrace task list
 - **A title** is one line of at most 200 characters, with no control character. The command collapses white space.
 - **The file** is `<session id>/solidtrace/tasks.json` in the Claude project folder of the Agent session, at most 64 KiB. The file keeps room for a start, a done and a drop of each Agent task, so these changes always fit. Only a `task add` of a new Agent task can be refused: when, with that room, the file would be larger than 64 KiB. The old file then stays. A command does not overwrite a file that is not a list of version 1.
 - **The upload**: the file uploads with the Agent session, as its other files do ([What uploads, and when](#what-uploads-and-when)). In a Run, the wrapper uploads it each 5 seconds.
-- **Over MCP**: `list_agent_sessions` gives a summary of the list, and `get_agent_session` and `get_run` give all of it, also after the Agent session ended ([MCP](mcp.md#tools)). The [Fleet page](#see-what-each-agent-works-on-the-fleet-page) shows a summary of it, and no other page shows it. The list is that of the newest version of the file. A file that is cut, is not valid JSON, is not of version 1 or has no Agent task gives no list.
+- **Over MCP**: `list_agent_sessions` gives a summary of the list, and `get_agent_session` and `get_run` give all of it, also after the Agent session ended ([MCP](mcp.md#tools)). No Console page shows it. The list is that of the newest version of the file. A file that is cut, is not valid JSON, is not of version 1 or has no Agent task gives no list.
 
 The list is the agent's claim of its work. SolidTrace does not check it.
 
@@ -307,7 +288,7 @@ The activity of an Agent session is the times of its transcript lines that have 
 - Sort the list by **Start**, **Last activity**, **Tokens** or **Estimated cost**: click the column's heading. The first click shows the latest times, the most tokens or the highest cost first; a second click turns the order around. An arrow next to the heading shows the sorted column and its direction. An Agent session with no cost comes after those with a cost, in both directions. The order is in the page's URL (`sort` and `direction`), with the filters, and a change of the range or a filter keeps it.
 - The totals of tokens and estimated cost are for the Agent sessions that the filters select. The page shows the first 500 of them in its order; the totals include all of them. SolidTrace sorts all of them before it takes the 500, so the most expensive Agent sessions of the range are always on the page.
 - The model and the effort of an Agent session are those of the latest reply in its main transcript, not in a subagent's. The effort is the one that Claude Code writes on each reply (`low`, `medium`, `high`, `xhigh` or `max`), from Claude Code 2.1.296. An Agent session that SolidTrace parsed before v0.24.0 has no effort until new lines of it are parsed; its page says "Not known".
-- The current step of an Agent session shows on the [Fleet page](#see-what-each-agent-works-on-the-fleet-page) and over MCP ([Over MCP](#over-mcp)). An Agent session that SolidTrace parsed before it kept the current step has none until new lines of it are parsed.
+- The current step of an Agent session shows over MCP only ([Over MCP](#over-mcp)). An Agent session that SolidTrace parsed before it kept the current step has none until new lines of it are parsed.
 - The cost is an estimate at list prices, not an invoice. It is Claude Code's own estimate when the transcript has one after its last reply, and else the tokens at the list price of each model. An Agent session whose model has no list price has no cost, and the totals say how many Agent sessions they do not include.
 
 ### Read one Agent session

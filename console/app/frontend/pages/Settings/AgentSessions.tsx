@@ -216,7 +216,7 @@ function TaskLists({ path, captured, on, canManage }: { path: string; captured: 
     <FormSection
       className="mt-6"
       title="Task lists"
-      description="Agents in these repositories are told to keep a list of their work, which the Fleet page shows."
+      description="Agents in these repositories are told to keep a list of their work, which you can read over MCP."
     >
       <div data-section="task-lists">
         {captured.length === 0 ? (
