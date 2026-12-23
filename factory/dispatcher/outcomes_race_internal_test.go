@@ -14,7 +14,6 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// refuse makes SQLite refuse one kind of change, as a fault of the database.
 func (w *outcomeWorld) refuse(change, when string) (allow func()) {
 	w.t.Helper()
 	w.exec(`CREATE TRIGGER fault BEFORE ` + change + ` WHEN ` + when + ` BEGIN SELECT RAISE(ABORT, 'the database has a fault'); END`)
@@ -76,7 +75,6 @@ func (w *outcomeWorld) dueRow(at time.Time) outcomeRow {
 	return rows[0]
 }
 
-// Two Dispatchers can have the same database for some seconds, in an upgrade.
 func TestOfTwoWorkersThatReadTheSameOutcomeRowOneChangesIt(t *testing.T) {
 	w := newOutcomeWorld(t)
 	w.merged(onBitbucket, "r-1")
@@ -122,7 +120,6 @@ func TestAStopDuringARequestOfTheOutcomeIsNoFailureOfTheForge(t *testing.T) {
 	w.mustHaveOneOutcome("r-1")
 }
 
-// deadForge is an API that closes each connection with no answer.
 func deadForge(t *testing.T) (url string, connections *atomic.Int64) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")

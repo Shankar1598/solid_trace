@@ -69,8 +69,8 @@ func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[strin
 	if err := tx.QueryRow(`UPDATE runs SET seq = seq + 1 WHERE id = ? RETURNING seq`, runID).Scan(&seq); err != nil {
 		return fmt.Errorf("count the run event: %w", err)
 	}
-	// The outcome row changes up to 15 days after the end of the Run. It must
-	// not move the Run to the top of the Runs list.
+	// The outcome row changes for some days after the decision of the PR. That
+	// must not move the Run to the top of the Runs list.
 	if kind != eventOutcomeRow {
 		if _, err := tx.Exec(`UPDATE runs SET last_event_at = ?, last_event_estimated = 0 WHERE id = ?`,
 			at.UnixMicro(), runID); err != nil {

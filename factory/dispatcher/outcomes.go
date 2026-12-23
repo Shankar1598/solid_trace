@@ -23,18 +23,19 @@ const (
 
 // outcomeRow is a row of pr_outcomes. A nil value is unknown.
 type outcomeRow struct {
-	runID                         string
-	prID                          int
-	outcome                       string
-	recordedAt                    time.Time
-	openedAt, decidedAt           *time.Time
-	peopleCommits                 dispatcherapi.KnownCount
-	mergeCommit, baseBranch       string
-	final                         bool
-	revertState, revertCommit     string
-	revertAt                      *time.Time
-	nextAt                        *time.Time // nil: no more work
-	organizationID, projectID, on string     // of the Run; on is its repository
+	runID                     string
+	prID                      int
+	outcome                   string
+	recordedAt                time.Time
+	openedAt, decidedAt       *time.Time
+	peopleCommits             dispatcherapi.KnownCount
+	mergeCommit, baseBranch   string
+	final                     bool
+	revertState, revertCommit string
+	revertAt                  *time.Time
+	nextAt                    *time.Time // nil: no more work
+	organizationID, projectID string
+	repository                string
 }
 
 const outcomeColumns = `o.run_id, o.pr_id, o.outcome, o.recorded_at, o.opened_at, o.decided_at, o.people_commits,
@@ -46,7 +47,7 @@ func scanOutcome(row interface{ Scan(...any) error }) (outcomeRow, error) {
 	var recorded int64
 	var opened, decided, people, reverted, next sql.NullInt64
 	err := row.Scan(&o.runID, &o.prID, &o.outcome, &recorded, &opened, &decided, &people, &o.mergeCommit, &o.baseBranch,
-		&o.final, &o.revertState, &o.revertCommit, &reverted, &next, &o.organizationID, &o.projectID, &o.on)
+		&o.final, &o.revertState, &o.revertCommit, &reverted, &next, &o.organizationID, &o.projectID, &o.repository)
 	o.recordedAt = time.UnixMicro(recorded).UTC()
 	o.openedAt, o.decidedAt, o.revertAt, o.nextAt = timeOf(opened), timeOf(decided), timeOf(reverted), timeOf(next)
 	o.peopleCommits = dispatcherapi.KnownCount{Known: people.Valid, N: people.Int64}
@@ -54,7 +55,7 @@ func scanOutcome(row interface{ Scan(...any) error }) (outcomeRow, error) {
 }
 
 func (o outcomeRow) closingRun() closingRun {
-	return closingRun{id: o.runID, organizationID: o.organizationID, projectID: o.projectID, repository: o.on, prID: o.prID}
+	return closingRun{id: o.runID, organizationID: o.organizationID, projectID: o.projectID, repository: o.repository, prID: o.prID}
 }
 
 func (o outcomeRow) openSeconds() dispatcherapi.KnownCount {
@@ -88,7 +89,6 @@ func (o outcomeRow) eventDetails() map[string]any {
 	return details
 }
 
-// merged is the time from which the Dispatcher looks for a revert.
 func (o outcomeRow) merged() time.Time {
 	if o.decidedAt != nil {
 		return *o.decidedAt
@@ -96,9 +96,7 @@ func (o outcomeRow) merged() time.Time {
 	return o.recordedAt
 }
 
-// outcomeLoop reads the facts of each decided PR, and looks for a revert of
-// each merged one. It is not a part of closeLoop, so that a slow forge delays
-// no close.
+// outcomeLoop is not a part of closeLoop, so that a slow forge delays no close.
 func (d *Dispatcher) outcomeLoop(ctx context.Context) {
 	for {
 		now := d.now()
@@ -135,7 +133,7 @@ func (d *Dispatcher) checkOutcomes(ctx context.Context, now time.Time) {
 			continue
 		}
 		if err == nil {
-			o.on = repository
+			o.repository = repository
 		}
 		read := d.now()
 		next, err := d.readOutcome(ctx, f, o, read, err)
@@ -153,8 +151,7 @@ func (d *Dispatcher) checkOutcomes(ctx context.Context, now time.Time) {
 	}
 }
 
-// readOutcome gives the row after its next step. With an error, the row has
-// the time of the next try, or the end of the tries. noForge is why f is nil.
+// noForge is why f is nil.
 func (d *Dispatcher) readOutcome(ctx context.Context, f forge.Forge, o outcomeRow, now time.Time, noForge error) (outcomeRow, error) {
 	ctx, cancel := context.WithTimeout(ctx, forgeCallBudget)
 	defer cancel()
@@ -173,9 +170,8 @@ func (d *Dispatcher) readOutcome(ctx context.Context, f forge.Forge, o outcomeRo
 	return o.afterSearch(now, revert, err), err
 }
 
-// readFacts keeps each fact that it can read.
 func (o *outcomeRow) readFacts(ctx context.Context, f forge.Forge) error {
-	facts, err := f.PRFacts(ctx, o.on, o.prID)
+	facts, err := f.PRFacts(ctx, o.repository, o.prID)
 	if facts.Opened != nil {
 		o.openedAt = facts.Opened
 	}
@@ -191,15 +187,13 @@ func (o *outcomeRow) readFacts(ctx context.Context, f forge.Forge) error {
 	if errors.Is(err, forge.ErrUnanswered) {
 		return err
 	}
-	commits, complete, commitsErr := f.PRCommits(ctx, o.on, o.prID)
+	commits, complete, commitsErr := f.PRCommits(ctx, o.repository, o.prID)
 	if commitsErr == nil {
 		o.peopleCommits = peopleCommits(commits, complete)
 	}
 	return errors.Join(err, commitsErr)
 }
 
-// peopleCommits counts the commits of people after the last commit of the
-// agent. It is unknown when the agent's last commit is.
 func peopleCommits(commits []forge.Commit, complete bool) dispatcherapi.KnownCount {
 	count := dispatcherapi.KnownCount{}
 	if !complete {
@@ -247,7 +241,6 @@ func (o outcomeRow) afterSearch(now time.Time, revert *forge.Commit, err error) 
 	return o.nextSearch(now)
 }
 
-// nextSearch is in one hour, and also at the end of the 14 days.
 func (o outcomeRow) nextSearch(now time.Time) outcomeRow {
 	next := now.Add(revertSearchEvery)
 	if end := o.merged().Add(revertSearchFor); now.Before(end) && next.After(end) {
@@ -266,10 +259,8 @@ func (o outcomeRow) done(revertState string) outcomeRow {
 	return o
 }
 
-// findRevert gives the oldest commit of the 14 days that says that it reverts
-// the PR, nil when there is none.
 func (o outcomeRow) findRevert(ctx context.Context, f forge.Forge) (*forge.Commit, error) {
-	commits, err := f.CommitsAfter(ctx, o.on, o.baseBranch, o.mergeCommit, o.merged())
+	commits, err := f.CommitsAfter(ctx, o.repository, o.baseBranch, o.mergeCommit, o.merged())
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +298,7 @@ func (o outcomeRow) revertSigns() []func(message string) bool {
 			return false
 		})
 	}
-	host, name, _ := strings.Cut(o.on, "/")
+	host, name, _ := strings.Cut(o.repository, "/")
 	if strings.EqualFold(host, forge.GitHubHost) {
 		signs = append(signs, func(message string) bool {
 			for _, m := range revertedPR.FindAllStringSubmatch(message, -1) {
@@ -349,9 +340,9 @@ func (s *store) dueOutcomes(now time.Time) ([]outcomeRow, error) {
 	return due, rows.Err()
 }
 
-// saveOutcome changes the row only while its next_at is that of from: another
-// worker can have changed it since. The event is in the same transaction, so
-// that a crash cannot keep one without the other.
+// saveOutcome changes the row only while its next_at is that of from, so that
+// it does not overwrite a later change. The event is in the same transaction,
+// so that a crash cannot keep one without the other.
 func (s *store) saveOutcome(from, to outcomeRow, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
