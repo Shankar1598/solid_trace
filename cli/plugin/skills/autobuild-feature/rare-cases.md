@@ -24,3 +24,12 @@ The implementer stopped and said why. Decide.
 ## The guard failed after the clean-up
 
 `step.sh` recorded `fail`, and the ticket is in `build` again. Follow the fail rule of step 5. When the guard passes, `step.sh` records `guard` and the ticket is in `verify`: run `solidtrace ticket <id> verified`, then `solidtrace ticket <id> cleaned`.
+
+## Merging the trunk
+
+Do this after step 7, when `guard branch` passed, so that the clean-up does not read the trunk's changes. Do it in each repository where the trunk moved. `<trunk>` is the remote ref, such as `origin/main`.
+
+1. Run `git fetch`, then add the fact: `step.sh "$run" add branch <repository> trunk <trunk>`.
+2. On the feature branch, run `git merge --no-ff <trunk>`. Give a conflict to a fresh fixer, with the brief and the conflict. It commits the merge and never changes a contract test.
+3. Run `step.sh "$run" guard branch`. It allows a merge of the trunk only, and checks what the merge changed beyond git's own merge. When it fails, follow the fail rule of step 5.
+4. From here, use `git diff <trunk>...HEAD` as the diff command of the build, not `git diff <feature start> HEAD`.

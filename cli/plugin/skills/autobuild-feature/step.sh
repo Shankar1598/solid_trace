@@ -12,10 +12,11 @@
 #          path      a path prefix that the ticket may change
 #          test      a command that runs contract tests; it must run from any folder
 #          contract  a contract commit; it counts for every ticket of the build
+#          trunk     with the ticket "branch", the ref that the feature branch merged, such as origin/main
 #        The repository is its path from the current folder, "." for the current one.
 # guard  runs guard.sh in each repository with a start of the ticket: that start, each contract commit of
 #        the repository, and the ticket's paths and tests. "branch" runs it from the feature start, with
-#        each contract commit and each test of the repository and no path limit.
+#        each contract commit and each test of the repository, no path limit, and merges of the trunk allowed.
 # red    runs each test command of the ticket. A test command that passes is not red.
 #
 # It records the stages with the solidtrace CLI: "add branch <repository> start" records the Run stage criteria,
@@ -50,7 +51,7 @@ facts=$run/steps.tsv
 
 if [[ $verb == add ]]; then
   (($# == 6)) || usage
-  case $5 in start | path | test | contract) ;; *) usage ;; esac
+  case $5 in start | path | test | contract | trunk) ;; *) usage ;; esac
   [[ $6 == *$'\n'* || $3$4 == *$'\t'* ]] && usage
   printf '%s\t%s\t%s\t%s\n' "$3" "$4" "$5" "$6" >>"$facts"
   [[ $3 == branch && $5 == start ]] && record stage criteria
@@ -105,6 +106,8 @@ while IFS= read -r repo; do
   while IFS= read -r v; do [[ -n $v ]] && args+=(-c "$v"); done < <(values '*' "$repo" contract)
   if [[ $ticket == branch ]]; then
     tests=$(values '*' "$repo" test)
+    trunk=$(values branch "$repo" trunk | tail -1)
+    [[ -n $trunk ]] && args+=(-t "$trunk")
   else
     tests=$(values "$ticket" "$repo" test)
     while IFS= read -r v; do [[ -n $v ]] && args+=(-a "$v"); done < <(values "$ticket" "$repo" path)

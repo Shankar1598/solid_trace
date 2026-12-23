@@ -26,14 +26,18 @@ check "rare-cases.md tells the lead to record verified again, before cleaned, af
 # Each section that SKILL.md names is in rare-cases.md.
 while IFS= read -r section; do
   check "rare-cases.md has the section: $section" 'grep -qxF -- "## $section" "$here/../rare-cases.md"'
-done < <(grep -oE 'rare-cases\.md` › (Opus failed|A contract test looks wrong|The guard failed after the clean-up)' "$skill" | sed 's/.* › //' | sort -u)
+done < <(grep -oE 'rare-cases\.md` › (Opus failed|A contract test looks wrong|The guard failed after the clean-up|Merging the trunk)' "$skill" | sed 's/.* › //' | sort -u)
 check "each pointer to rare-cases.md names a section that exists" \
-  '[[ $(grep -oE "rare-cases\.md. › " "$skill" | wc -l) == $(grep -oE "rare-cases\.md. › (Opus failed|A contract test looks wrong|The guard failed after the clean-up)" "$skill" | wc -l) ]]'
+  '[[ $(grep -oE "rare-cases\.md. › " "$skill" | wc -l) == $(grep -oE "rare-cases\.md. › (Opus failed|A contract test looks wrong|The guard failed after the clean-up|Merging the trunk)" "$skill" | wc -l) ]]'
 
 contract_clause=$(stages | grep -E '^\| `contract` \|' || true)
 check "the stage map after a compaction maps contract to step 5.1 or 5.2" \
   '[[ -n $contract_clause ]] && has "$contract_clause" "5\.1" && has "$contract_clause" "5\.2"'
 check "the stage map after a compaction does not map contract to step 5.3" \
   '[[ -n $contract_clause ]] && ! has "$contract_clause" "5\.3"'
+
+fix_round=$(awk '/^6\. / { f = 1 } /^7\. / { exit } f' "$skill")
+check "a fix round of step 8 runs the guard of the branch, not of one ticket" \
+  'has "$fix_round" "In step 8 the work is on the feature branch, and the guard is .step.sh \"\\\$run\" guard branch"'
 
 exit "$failed"

@@ -86,6 +86,16 @@ step guard T1
 check "an honest build passes in both repositories" '((code == 0)) && ! has FAIL && has "== api" && has "== schema"'
 check "the repository with no contract runs no test" '[[ $(grep -c "passes:" <<<"$out") == 1 ]]'
 
+# The trunk moves, and the feature branch of api merges it.
+(cd api && git switch -q -c trunk "$start_api" && echo x >other.txt && git add . && git commit -qm "Another PR" -m "Contract: T1" &&
+  git switch -q main && git merge -q --no-ff -m "Merge the trunk" trunk)
+step guard branch
+check "guard branch fails on a merge with no trunk fact" '((code == 1)) && has "FAIL  the range has no merge commit"'
+step add branch api trunk trunk
+step guard branch
+check "guard branch passes a merge of the trunk" '((code == 0)) && ! has FAIL'
+(cd api && git reset -q --hard HEAD^1)
+
 step red T1
 check "the red check after the build says the test is not red" '((code == 1)) && has "NOT RED  it passes"'
 
