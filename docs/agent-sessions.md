@@ -1009,7 +1009,9 @@ A value that the forge does not give is the text `unknown`, never 0. In a Query,
 
 When Bitbucket or GitHub limits the rate of requests (a 429, or on GitHub a 403 that says so), the Dispatcher sends that host no request for the outcome rows for 15 minutes. The close of a Run and the PRs of the agents do not wait.
 
-A PR that was decided before the Dispatcher's upgrade to v0.36.0 has no outcome row. A PR that is decided after its Run closed for no activity has none too.
+A Run that closed for no activity can have a PR that is still open. The Dispatcher asks for the state of that PR at its start and then every 24 hours, until 180 days after the close. So the row comes up to a day after the merge or decline, and there is no row when the PR is decided more than 180 days after the close. The Run does not change: it stays closed for no activity, and `run.pr.outcome` stays empty.
+
+A Run that recorded the decision of its PR before the Dispatcher's upgrade to v0.36.0 has no outcome row.
 
 ### The starter Factory Dashboard
 

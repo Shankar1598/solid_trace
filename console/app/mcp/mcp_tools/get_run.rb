@@ -36,8 +36,10 @@ module McpTools
       report, null when there is none: time (null when it is not recorded), outcome, summary, question, the checks that the
       factory's tool ran (command, result pass or fail, exit_status, time, output_tail), the paths of its Run artifacts, and
       artifacts_note: null, or why those files cannot open (the Agent session of the report is not recorded).
-      outcome is the outcome row of the Run's PR, null for a Run with no merged or declined PR, and for a PR that was
-      decided before the Dispatcher's upgrade to v0.36.0, or after its Run closed for no activity.
+      outcome is the outcome row of the Run's PR, null for a Run with no merged or declined PR, and for a Run that
+      recorded the decision of its PR before the Dispatcher's upgrade to v0.36.0. When the PR is decided after its Run
+      closed for no activity, outcome comes up to a day later, and stays null when the PR is decided more than 180 days
+      after the close.
       It has pr_id, outcome (merged or declined), recorded_at,
       opened_at, decided_at, open_seconds (from opened_at to decided_at), people_commits (the commits that people pushed
       to the PR after the agent's last commit), final (true when the Dispatcher reads these values no more) and revert.

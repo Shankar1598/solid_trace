@@ -63,6 +63,11 @@ type Dispatcher struct {
 	// outcomesWait has, for each forge host that limited the rate of
 	// requests, the end of the wait of the outcome loop. Only that loop uses it.
 	outcomesWait map[string]time.Time
+	// closedPRs has the closed Runs whose open PR the present daily check did
+	// not ask for yet, and closedPRsNext is the time of the next check. Only
+	// the outcome loop uses them.
+	closedPRs     []closingRun
+	closedPRsNext time.Time
 
 	runner      Runner
 	identity    *identityCheck

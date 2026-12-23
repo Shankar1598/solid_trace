@@ -22,6 +22,8 @@ const (
 	revertSearchFor   = 14 * 24 * time.Hour
 	failuresFor       = 24 * time.Hour
 	rateLimitWait     = 15 * time.Minute
+	closedPRsEvery    = 24 * time.Hour
+	closedPRsFor      = 180 * 24 * time.Hour
 )
 
 // outcomeRow is a row of pr_outcomes, with its Run.
@@ -103,11 +105,9 @@ func (d *Dispatcher) outcomeLoop(ctx context.Context) {
 	}
 }
 
-// checkOutcomes works on each due row, the one that waits longest first. When
-// a forge does not answer, its other rows wait for the next pass, so that they
-// do not delay the rows of another forge. When a forge limits the rate of
-// requests, its rows wait for rateLimitWait. The row that failed is then due
-// later than they are, so each row gets its turn.
+// checkOutcomes works on each due row, the one that waits longest first. A row
+// that failed is due later than those that askForge did not ask for, so each
+// row gets its turn.
 func (d *Dispatcher) checkOutcomes(ctx context.Context, now time.Time) {
 	rows, err := d.store.dueOutcomes(now)
 	if err != nil {
@@ -119,24 +119,21 @@ func (d *Dispatcher) checkOutcomes(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		f, repository, err := d.runForge(o.closingRun)
-		host, _, _ := strings.Cut(repository, "/")
-		read := d.now()
-		if unanswered[host] || read.Before(d.outcomesWait[host]) {
-			continue
-		}
-		if err == nil {
-			o.repository = repository
-		}
-		next, err := d.readOutcome(ctx, f, o, read, err)
+		var next outcomeRow
+		asked, err := d.askForge(o.closingRun, unanswered, func(f forge.Forge, repository string, at time.Time, noForge error) (err error) {
+			if noForge == nil {
+				o.repository = repository
+			}
+			next, err = d.readOutcome(ctx, f, o, at, noForge)
+			return err
+		})
 		if ctx.Err() != nil {
 			return // The Dispatcher stops: the error is not one of the forge.
 		}
+		if !asked {
+			continue
+		}
 		if err != nil {
-			unanswered[host] = errors.Is(err, forge.ErrUnanswered)
-			if errors.Is(err, forge.ErrRateLimited) {
-				d.outcomesWait[host] = read.Add(rateLimitWait)
-			}
 			d.log.Warn("could not read the outcome of a Run's PR", "run", o.id, "pr", o.prID, "next_try", next.nextAt,
 				"final", next.Final, "revert", next.Revert.State, "error", err)
 		}
@@ -144,6 +141,78 @@ func (d *Dispatcher) checkOutcomes(ctx context.Context, now time.Time) {
 			d.log.Error("could not save the outcome of a Run's PR: the next pass tries again", "run", o.id, "error", err)
 		}
 	}
+	d.checkClosedPRs(ctx, now, unanswered)
+}
+
+// checkClosedPRs asks, one time each closedPRsEvery, for the state of the PR of
+// each Run that closed for no activity, and makes the outcome row of a PR that
+// is decided. The Run itself does not change. The Runs that askForge did not
+// ask for stay for the next pass.
+func (d *Dispatcher) checkClosedPRs(ctx context.Context, now time.Time, unanswered map[string]bool) {
+	if !now.Before(d.closedPRsNext) {
+		runs, err := d.store.closedRunsWithOpenPR(now.Add(-closedPRsFor))
+		if err != nil {
+			d.log.Error("could not read the closed Runs with an open PR", "error", err)
+			return
+		}
+		d.closedPRs, d.closedPRsNext = runs, now.Add(closedPRsEvery)
+	}
+	var left []closingRun
+	for _, r := range d.closedPRs {
+		if ctx.Err() != nil {
+			return
+		}
+		outcome := ""
+		asked, err := d.askForge(r, unanswered, func(f forge.Forge, repository string, _ time.Time, noForge error) (err error) {
+			if noForge != nil {
+				return noForge
+			}
+			outcome, err = prOutcomeOn(ctx, f, repository, r.prID)
+			return err
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		if !asked {
+			left = append(left, r)
+			continue
+		}
+		if err != nil {
+			d.log.Warn("could not check the PR of a closed Run: the next daily check tries again", "run", r.id,
+				"pr", r.prID, "error", err)
+			continue
+		}
+		if outcome == "" {
+			continue
+		}
+		if err := insertOutcome(d.store.db, r.id, outcome, d.now()); err != nil {
+			d.log.Error("could not make the outcome row of a closed Run's PR: the next daily check tries again",
+				"run", r.id, "error", err)
+			continue
+		}
+		d.log.Info("the PR of a closed Run has an outcome", "run", r.id, "outcome", outcome)
+	}
+	d.closedPRs = left
+}
+
+// askForge calls ask with the forge of a Run, or with why it has none. asked is
+// false when it did not: a host that did not answer gets no other request in
+// this pass, so that it does not delay the Runs of another forge, and a host
+// that limits the rate of requests gets none for rateLimitWait.
+func (d *Dispatcher) askForge(r closingRun, unanswered map[string]bool,
+	ask func(f forge.Forge, repository string, at time.Time, noForge error) error) (asked bool, err error) {
+	f, repository, err := d.runForge(r)
+	host, _, _ := strings.Cut(repository, "/")
+	at := d.now()
+	if unanswered[host] || at.Before(d.outcomesWait[host]) {
+		return false, nil
+	}
+	err = ask(f, repository, at, err)
+	unanswered[host] = errors.Is(err, forge.ErrUnanswered)
+	if errors.Is(err, forge.ErrRateLimited) {
+		d.outcomesWait[host] = at.Add(rateLimitWait)
+	}
+	return true, err
 }
 
 // noForge is why f is nil.
@@ -312,15 +381,30 @@ func (o outcomeRow) onGitHub() bool {
 	return strings.EqualFold(host, forge.GitHubHost)
 }
 
-func insertOutcome(tx *sql.Tx, runID, outcome string, at time.Time) error {
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func insertOutcome(db execer, runID, outcome string, at time.Time) error {
 	revert := dispatcherapi.RevertNotMerged
 	if outcome == dispatcherapi.PRMerged {
 		revert = dispatcherapi.RevertWatching
 	}
-	_, err := tx.Exec(`INSERT INTO pr_outcomes (run_id, pr_id, outcome, recorded_at, revert_state, next_at)
+	_, err := db.Exec(`INSERT INTO pr_outcomes (run_id, pr_id, outcome, recorded_at, revert_state, next_at)
 		SELECT id, pr_id, ?, ?, ?, ? FROM runs WHERE id = ? ON CONFLICT DO NOTHING`,
 		outcome, at.UnixMicro(), revert, at.UnixMicro(), runID)
 	return err
+}
+
+// closedRunsWithOpenPR gives the Runs that closed at or after since with a PR
+// that was not decided, and that have no outcome row. The Organizations and
+// last_event_at are there for the index runs_by_last_event: closed_at comes
+// after the long prompt, so it is slow to read it for each Run. The close of a
+// Run is an event, and a Run with no Factory settings has no forge.
+func (s *store) closedRunsWithOpenPR(since time.Time) ([]closingRun, error) {
+	return s.closingRuns(`organization_id IN (SELECT organization_id FROM factory_settings) AND last_event_at >= ?1
+		AND closed_at >= ?1 AND pr_id != 0 AND pr_outcome = ''
+		AND NOT EXISTS (SELECT 1 FROM pr_outcomes o WHERE o.run_id = runs.id)`, since.UnixMicro())
 }
 
 func (s *store) dueOutcomes(now time.Time) ([]outcomeRow, error) {
