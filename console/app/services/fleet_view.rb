@@ -74,7 +74,7 @@ class FleetView
     end
   end
 
-  # The Agent sessions of EventStore: it also reads those of the Active Runs that started, however old.
+  # EventStore also gives the Agent sessions of the Active Runs that started, however old.
   def answer
     event_store_answer("fleet") do
       started = active_runs.select { |run| run["executions"].to_i.positive? }.map { |run| run["id"] }

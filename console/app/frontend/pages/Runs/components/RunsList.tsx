@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from '@inertiajs/react'
 import { format } from 'date-fns'
 import { GitPullRequest, UserRound, Workflow } from 'lucide-react'
+import { DispatcherAlert } from '@/components/DispatcherAlert'
 import { StateLabel, railClass } from '@/components/StateSignal'
 import { TimeRangePicker } from '@/components/TimeRangePicker'
 import { Badge } from '@/components/ui/badge'
@@ -24,7 +25,6 @@ import {
 } from '@/lib/runs'
 import type { TimeRange } from '@/lib/timeRange'
 import { cn } from '@/lib/utils'
-import { DispatcherAlert } from '@/components/DispatcherAlert'
 import { FilterSelect } from './FilterSelect'
 
 export function RunsList({ projectFilter, range, filters, states, dispatcher, rows, more, projects, path, visit }: {
