@@ -34,6 +34,11 @@ class RunView
     end
   end
 
+  # A check with no exit status did not pass.
+  def self.passed?(check)
+    !check["exit_status"].nil? && check["exit_status"].to_i.zero?
+  end
+
   def self.dispatcher_run(user:, organization:, id:)
     Dispatcher.new(user: user, organization: organization, limits: Dispatcher::SHORT).run(id) || {}
   end
@@ -107,7 +112,6 @@ class RunView
     !run["closed"] && STOPPABLE.include?(run["state"])
   end
 
-  # An Execution that was dispatched and has no start and no end is not in the list.
   def executions
     @executions ||= Array(@answer["executions"]).filter_map { |e| execution(e) if e["started_at"] || e["ended_at"] }
   end
@@ -168,11 +172,6 @@ class RunView
     return nil if report["session_id"].present? || Array(report["artifacts"]).empty?
 
     "#{SESSION_NOT_RECORDED}, so its files cannot open."
-  end
-
-  # A check with no exit status did not pass.
-  def self.passed?(check)
-    !check["exit_status"].nil? && check["exit_status"].to_i.zero?
   end
 
   # The Project, the Query and the range that read the Run Logs. The range

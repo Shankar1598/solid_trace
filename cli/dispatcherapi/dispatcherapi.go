@@ -1953,8 +1953,7 @@ type RunRows struct {
 	More bool `json:"more"`
 }
 
-// RunDetail is what the Run page and get_run show, and the rest of Run does
-// not have.
+// RunDetail is the part of a Run that only the Run page and get_run read.
 type RunDetail struct {
 	Row RunRow `json:"row"`
 	// Sessions are the ids of the Run's Agent sessions, oldest first.

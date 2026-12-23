@@ -6,7 +6,6 @@ class RunsController < ApplicationController
   before_action :open_file_as_full_page, only: :artifacts
   before_action :set_current_org
 
-  # The props of the Run page beside run: the Factory memory, the Build tickets board and the data disk.
   SIDE_PROPS = { run_memory: :memory, run_board: :board, run_data_disk: :data_disk }.freeze
 
   def index
@@ -68,7 +67,7 @@ class RunsController < ApplicationController
     request.headers["X-Inertia-Partial-Component"] == component
   end
 
-  # A Run needs Agent sessions, and with no Dispatcher URL no Run can exist.
+  # Without Agent sessions or a Dispatcher URL, Console has no Run to show.
   def run_read
     raise ActiveRecord::RecordNotFound unless @current_org.agent_project && Dispatcher.on?(@current_org)
 
