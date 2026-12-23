@@ -719,10 +719,12 @@ solidtrace review final FILE [--session ID]
     session, and SolidTrace keeps the record from it. A round written
     again replaces its file. It prints the round, the counts of
     findings and fixed findings, and the path on one line. A second
-    line gives link: and the record's page in Console when the CLI is
-    signed in. In a task Run, no sign-in is necessary: the page comes
-    from the Dispatcher, and there is no link: line when the Dispatcher
-    or the agent VM image is too old. Exit 1 when the file is more than
+    line gives link: and the record's page in Console. When
+    SOLIDTRACE_AGENT_SOCKET is not set, that line is there when the CLI
+    is signed in. When it is set, as for the agent in a task Run, no
+    sign-in is necessary: the page comes from the Dispatcher, and there
+    is no link: line when the Dispatcher or the agent VM image is
+    too old. Exit 1 when the file is more than
     ` + recordLimit + `, is not a record of version 2, has a field that the
     record does not have, has no sessions or no findings, or has a round
     below 1 or above 4294967295; when there is no Agent session, or it
@@ -808,7 +810,9 @@ solidtrace artifact delete ID|LINK...
 In a task Run, these commands need no sign-in: the wrapper sends each
 call with the token of its Execution. It masks the Run secrets in a
 text file and in a caption. The uploader of an Artifact is then the
-Admin who made the Dispatcher's token.
+Admin who made the Dispatcher's token. The setup command, each
+solidtrace check and a second terminal of a take-over have no agent's
+socket: there, these commands need a sign-in.
 `,
 		},
 		{
