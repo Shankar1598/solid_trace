@@ -56,6 +56,7 @@ module McpServer
     McpTools::MessageRun,
     McpTools::InterruptRun,
     McpTools::StopRun,
+    McpTools::ListMachines,
     McpTools::ListMemories,
     McpTools::GetMemory,
     McpTools::CreateMemory,
@@ -101,6 +102,7 @@ module McpServer
   TEXT
 
   FACTORY_INSTRUCTIONS = <<~TEXT
+    list_machines lists the VMs that run now for the dev environments and the factory, the idle ones too, each with its state, its person and its Run.
     list_memories lists the Factory memory that the Runs of each Project keep, and get_memory reads one file with its history.
     create_memory, update_memory and delete_memory change the files, as a person does on the Factory memory page.
     start_run starts a Run of a Project, also in a terminal that you attach to (interactive), and hand_back_run hands a taken-over Run back to the agent.

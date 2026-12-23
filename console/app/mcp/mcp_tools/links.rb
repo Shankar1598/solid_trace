@@ -58,6 +58,10 @@ module McpTools
       url("/#{organization.slug}/runs/#{ERB::Util.url_encode(run_id)}")
     end
 
+    def machines(organization)
+      url("/#{organization.slug}/machines")
+    end
+
     def factory_memory(organization, project: nil)
       search = { project: project.presence }.compact
       url("/#{organization.slug}/factory_memory#{"?#{search.to_query}" if search.any?}")
