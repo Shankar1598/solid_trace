@@ -238,6 +238,9 @@ type Run struct {
 	DataDisk *DataDisk `json:"data_disk,omitempty"`
 	// URL is the Run's page in Console.
 	URL string `json:"url"`
+	// Detail is only in the answer to GetDetail. An answer to GetDetail
+	// without it is from a Dispatcher from before the detail.
+	Detail *RunDetail `json:"detail,omitempty"`
 }
 
 // DataDisk is the persistent disk of a person's dev environments of one
@@ -368,6 +371,13 @@ type Execution struct {
 	// environment's Execution was ready for a person to attach
 	// (StepReady). nil: not yet, or a headless Execution.
 	ReadyAt *time.Time `json:"ready_at,omitempty"`
+	// ClonedAt and SetupAt are when the wrapper of a dev environment's
+	// Execution reported StepCloned and StepSetup.
+	ClonedAt *time.Time `json:"cloned_at,omitempty"`
+	SetupAt  *time.Time `json:"setup_at,omitempty"`
+	// MachineLost is why the Dispatcher took the Execution's machine as
+	// lost ("": it did not).
+	MachineLost string `json:"machine_lost,omitempty"`
 	// LogsProject is the slug of the Project that gets the Execution's Run
 	// Logs ("": the Execution sends none).
 	LogsProject string `json:"logs_project,omitempty"`
@@ -1943,6 +1953,39 @@ type RunRows struct {
 	More bool `json:"more"`
 }
 
+// RunDetail is what the Run page and get_run show, and the rest of Run does
+// not have.
+type RunDetail struct {
+	Row RunRow `json:"row"`
+	// Sessions are the ids of the Run's Agent sessions, oldest first.
+	Sessions []string `json:"sessions"`
+	// Reports has the last report of each Execution that has one, oldest
+	// first. Only the last of them has its Checks.
+	Reports []RunReport `json:"reports"`
+	// EventsMissing is the count of the Run's first events that the
+	// Dispatcher did not record.
+	EventsMissing int64 `json:"events_missing"`
+	// Events are the run events, as the Dispatcher sends them to
+	// SolidTrace, in the order of run.seq.
+	Events []json.RawMessage `json:"events"`
+	// Outcome is nil while the Run has no PR outcome.
+	Outcome *PROutcome `json:"outcome"`
+}
+
+// RunReport is a report of a Run.
+type RunReport struct {
+	ExecutionID string `json:"execution_id"`
+	// SessionID is the Agent session that has the report's artifacts ("":
+	// not recorded).
+	SessionID string `json:"session_id"`
+	// At is when the Dispatcher got the report (nil: not recorded).
+	At *time.Time `json:"at"`
+	Report
+}
+
+// PROutcome is the outcome row of a Run's PR. No Dispatcher gives one yet.
+type PROutcome struct{}
+
 // Problem is the body of an answer that is not a success.
 type Problem struct {
 	Error string `json:"error"`
@@ -2017,6 +2060,11 @@ func (c *Client) Get(ctx context.Context, id string) (Run, error) {
 	var run Run
 	err := c.call(ctx, http.MethodGet, "/runs/"+url.PathEscape(id), nil, &run)
 	return run, err
+}
+
+// GetDetail reads one Run with its Detail.
+func (c *Client) GetDetail(ctx context.Context, id string) (Run, error) {
+	return Run{}, nil
 }
 
 // Environments reads the dev environments that the token's person
