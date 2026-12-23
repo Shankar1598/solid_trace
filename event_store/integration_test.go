@@ -585,7 +585,6 @@ func (env *TestEnv) open(t *testing.T) {
 	handler.RegisterRedactionRoutes(env.QueryApp)
 	handler.RegisterAgentQueryRoutes(env.QueryApp, handler.NewAgentSessionsHandler(env.ClickHouseLogs))
 	handler.RegisterReviewRecordRoutes(env.QueryApp, handler.NewReviewRecordsHandler(env.ClickHouseLogs))
-	handler.RegisterRunsQueryRoutes(env.QueryApp, handler.NewRunsHandler(env.ClickHouseLogs, env.Clock))
 	handler.RegisterAgentArtifactRoute(env.QueryApp, handler.NewAgentArtifactHandler(clickHouse))
 	handler.RegisterArtifactQueryRoutes(env.QueryApp, handler.NewArtifactsHandler(env.Artifacts, env.Clock))
 

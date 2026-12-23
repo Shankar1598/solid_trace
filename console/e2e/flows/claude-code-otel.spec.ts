@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib'
 import { ADMIN, ORG } from '../support/data'
 import { logCount, settled, streamRows } from '../support/logs'
 import { field, fixture, ingest, inspector, logsSince } from '../support/otlp'
-import { failedLoad, watchErrors } from '../support/screens'
+import { watchErrors } from '../support/screens'
 
 const RUN = Date.now().toString(36)
 const ENTRY = 'github.com/Example-Team/App'
@@ -166,7 +166,7 @@ test("Claude Code's OpenTelemetry with the Agent Project's key keeps only the Ca
   test.setTimeout(TEST_TIME + wait)
   if (wait) await page.waitForTimeout(wait)
   const day = today()
-  const errors = watchErrors(page, [failedLoad(404)])
+  const errors = watchErrors(page)
 
   await page.goto(`/${ORG}/projects/${setup.slug}`)
   await page.getByRole('button', { name: 'Generate a key' }).click()
@@ -223,12 +223,12 @@ test("Claude Code's OpenTelemetry with the Agent Project's key keeps only the Ca
   }
 
   await expect(async () => {
-    await page.goto(`/${ORG}/runs?view=list`)
-    await expect(page.locator(`tr[data-run="${DISPATCHER_RUN}"]`)).toBeVisible({ timeout: 1_000 })
+    await openAgentLogs(page, day, `file == "runs/${DISPATCHER_RUN}"`)
+    expect(await logCount(page)).toBe(1)
   }).toPass({ timeout: 30_000 })
-  await expect(page.locator(`tr[data-run="${FORGED_RUN}"]`)).toHaveCount(0)
-  const forgedRun = await page.goto(`/${ORG}/runs/${FORGED_RUN}`)
-  expect(forgedRun?.status()).toBe(404)
+  await expect(streamRows(page).filter({ hasText: runEvent.message })).toHaveCount(1)
+  await openAgentLogs(page, day, `file == "runs/${FORGED_RUN}"`)
+  expect(await logCount(page), 'the forged run event is not in the file of a Run').toBe(0)
 
   await expect(async () => {
     const now = await agentOverview(page)

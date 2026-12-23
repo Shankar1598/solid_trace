@@ -424,6 +424,11 @@ class EventStoreTest < ActiveSupport::TestCase
     )
   end
 
+  test "EventStore has no read of Runs: the Dispatcher has them" do
+    assert_not_respond_to EventStore, :runs!
+    assert_not_respond_to EventStore, :run!
+  end
+
   test "all builds event objects" do
     issue = create(:issue)
     fingerprint = create(:issue_fingerprint, issue: issue)
