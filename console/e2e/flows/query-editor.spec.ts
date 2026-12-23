@@ -160,6 +160,20 @@ test.describe('SQL mode', () => {
   test.beforeAll(() => { holdSqlQueries() })
   test.afterAll(() => { releaseSqlQueries() })
 
+  test('typing over all of the SQL leaves no empty line at the end', async ({ page }) => {
+    const errors = watchErrors(page)
+    await openLogs(page)
+    await page.getByRole('button', { name: 'SQL', exact: true }).click()
+    const box = page.getByLabel('SQL', { exact: true })
+    await expectEditorText(box, /FROM logs[\s\S]*\n/i)
+    await box.click()
+    await page.keyboard.press('Control+A')
+    await page.keyboard.type('SELECT 1')
+    await page.waitForTimeout(200)
+    expect(await editorText(box)).toBe('SELECT 1')
+    expect(errors).toEqual([])
+  })
+
   test('highlights SQL and runs it with Ctrl+Enter', async ({ page }) => {
     const errors = watchErrors(page, [failedLoad(400)])
     await openLogs(page)
