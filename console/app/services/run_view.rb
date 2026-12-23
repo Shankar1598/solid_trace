@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
+# A Run of the Dispatcher's Run endpoint, with the names that the Run page and get_run use.
 class RunView
-  include EventStoreView
-
   TIMEOUT_SECONDS = 10
   INTERVENTIONS = %w[message_accepted interrupt stop take_over account_switched continue].freeze
   DISPATCHER = "dispatcher"
@@ -18,40 +17,20 @@ class RunView
   # The Run Logs' times come from the agent VM's clock, and the last ones
   # arrive after the end of their Execution.
   LOGS_MARGIN = 1.minute
+  VM_COMMANDS = %i[attach shell root_shell herdr_via].freeze
+  # Each step of a dev environment's start, with the field of an Execution that says when the step ended. The first
+  # step is the Run's own.
+  START_STEPS = {
+    "queued" => nil, "VM ready" => "started_at", "cloned" => "cloned_at", "setup returned" => "setup_at", "shell ready" => "ready_at",
+  }.freeze
 
   attr_reader :organization, :id
 
-  VM_COMMANDS = { attach: "execution.attach", shell: "execution.shell", root_shell: "execution.root_shell",
-                  herdr_via: "execution.herdr_via" }.freeze
-
-  def self.execution_form(attributes)
-    { form: attributes["execution.form"].presence, **VM_COMMANDS.transform_values { |name| attributes[name].presence } }.compact
-  end
-
-  def self.choice(events)
-    { "model" => latest(events, "run.model").to_s, "effort" => latest(events, "run.effort").to_s }
-  end
-
-  def self.latest(events, name)
-    events.reverse_each.map { |log| log["attributes"].is_a?(Hash) ? log["attributes"][name] : nil }.find(&:present?)
-  end
-
-  def self.agent_session_ids(events)
-    events.filter_map { |log| log.dig("attributes", "agent.session_id").presence }.uniq
-  end
-
-  EVENT_STEPS = { "queued" => "queued", "execution_started" => "VM ready" }.freeze
-  WRAPPER_STEPS = { "StepCloned" => "cloned", "StepSetup" => "setup returned", "StepReady" => "shell ready" }.freeze
-  SHELL_READY = WRAPPER_STEPS.fetch("StepReady")
-  START_STEPS = [ *EVENT_STEPS.values, *WRAPPER_STEPS.values ].freeze
-  START_STEP = "start_step"
-
-  def self.environment(run, events)
-    return nil unless run["run_kind"] == RunKind::ENVIRONMENT
-
-    live = run["state"] == "taken_over" ? live_execution(run, events) : nil
-    { **VM_COMMANDS.keys.index_with { |name| live&.dig(name) }, ready: !!live && shell_ready?(events, live[:id]),
-      start_steps: start_steps(events) }
+  # The read has the Run with its detail, or the state that says why Console has none.
+  def self.read(user:, organization:, id:)
+    DispatcherRead.of(user: user, organization: organization, needs: "detail", limits: Dispatcher::SHORT) do |dispatcher|
+      dispatcher.run(id, detail: true)
+    end
   end
 
   def self.dispatcher_run(user:, organization:, id:)
@@ -96,15 +75,130 @@ class RunView
       no_check_passed: row["no_check_passed"] == true, refuses: row["refuses"] == true, at: row["at"] }
   end
 
-  def self.start_steps(events)
-    times = {}
-    events.each do |log|
-      a = log["attributes"] || {}
-      name = a["event.kind"] == START_STEP ? a["step.name"].presence : EVENT_STEPS[a["event.kind"]]
-      times[name] ||= log["time"] if name
+  # answer is the Dispatcher's Run with its detail. With none, the view is of a Run of which Console knows the id only.
+  def initialize(organization:, id:, answer: nil)
+    @organization = organization
+    @id = id
+    @answer = answer || {}
+    @detail = @answer["detail"] || {}
+  end
+
+  def project
+    organization.agent_project
+  end
+
+  def to_h(&paths)
+    env = environment
+    {
+      run: run, project: run_project, executions: executions, events: events, events_missing: events_missing,
+      interventions: events.select { |e| e[:intervention] }, report: report_h(paths),
+      agent_sessions: agent_session_ids.map { |s| { id: s, path: paths.call(:agent_session, s) } },
+      take_over: env ? nil : take_over, environment: env, logs: logs_link,
+      commands: env ? environment_commands : commands,
+    }
+  end
+
+  def run
+    @run ||= @detail["row"] ? RunRow.of(@detail["row"]).merge("model" => @answer["model"].to_s, "effort" => @answer["effort"].to_s) : empty_run
+  end
+
+  def stoppable?
+    !run["closed"] && STOPPABLE.include?(run["state"])
+  end
+
+  # An Execution that was dispatched and has no start and no end is not in the list.
+  def executions
+    @executions ||= Array(@answer["executions"]).filter_map { |e| execution(e) if e["started_at"] || e["ended_at"] }
+  end
+
+  def agent_session_ids
+    Array(@detail["sessions"])
+  end
+
+  # The run events as the Dispatcher keeps them, without the first events_missing.
+  def stored_events
+    Array(@detail["events"])
+  end
+
+  def events_missing
+    @detail["events_missing"].to_i
+  end
+
+  def events
+    @events ||= stored_events.map do |event|
+      kind = event["event.kind"].to_s
+      {
+        seq: event["run.seq"], time: event["time"], kind: kind, state: event["run.state"], reason: event["run.reason"].presence,
+        actor: actor(event), intervention: intervention?(kind, event), detail: detail(kind, event),
+      }
     end
+  end
+
+  # The open Execution of a person, also before it starts.
+  def take_over
+    return nil unless run["state"] == "taken_over"
+
+    open = Array(@answer["executions"]).reverse.find { |e| e["taken_over_by"] && !e["ended_at"] }
+    return nil unless open
+
+    { vm: open["vm"].presence, attach: open["attach"].presence, by: person(open["taken_over_by"]) }
+  end
+
+  def environment
+    return nil unless run["run_kind"] == RunKind::ENVIRONMENT
+
+    live = run["state"] == "taken_over" ? executions.find { |e| e[:live] } : nil
+    { **VM_COMMANDS.index_with { |name| live&.dig(name) }, ready: !!live && live[:ready], start_steps: start_steps }
+  end
+
+  def last_report
+    Array(@detail["reports"]).last
+  end
+
+  def artifact_session(path)
+    report = Array(@detail["reports"]).reverse.find do |r|
+      r["session_id"].present? && (path == REPORT_FILE || Array(r["artifacts"]).include?(path))
+    end
+    report && report["session_id"]
+  end
+
+  # A check with no exit status did not pass.
+  def self.passed?(check)
+    !check["exit_status"].nil? && check["exit_status"].to_i.zero?
+  end
+
+  # The Project, the Query and the range that read the Run Logs. The range
+  # covers each Execution of the Run that had [logs], and the Project is the
+  # newest one's. nil: no Execution had [logs].
+  def logs
+    had = executions.select { |e| e[:start] && e[:logs_project] }
+    return nil if had.empty?
+
+    to = had.any? { |e| e[:live] } ? Time.current : had.map { |e| Time.iso8601(e[:end] || run["time"]) }.max
+    { project: had.last[:logs_project], query: "where run_id == \"#{id}\"",
+      from: (Time.iso8601(had.first[:start]) - LOGS_MARGIN).utc.iso8601(3), to: (to + LOGS_MARGIN).utc.iso8601(3) }
+  end
+
+  private
+
+  def execution(e)
+    start, finish = e.values_at("started_at", "ended_at")
+    {
+      id: e["id"], start: start, end: finish, reason: e["end_reason"].presence || e["machine_lost"].presence,
+      exit_code: e["exit_code"], account: e["account"].presence, vm: e["vm"].presence, form: e["form"].presence || "headless",
+      attach: e["attach"].presence, **e.slice("shell", "root_shell", "herdr_via").compact_blank.symbolize_keys,
+      actor: e.dig("taken_over_by", "name").present? ? person(e["taken_over_by"]) : run["actor"],
+      duration_seconds: start && finish ? (Time.iso8601(finish) - Time.iso8601(start)).round : nil,
+      logs_project: e["logs_project"].presence, ready: e["ready_at"].present?, live: !!start && !finish && !run["closed"],
+    }
+  end
+
+  def start_steps
     before = nil
-    times.map do |name, time|
+    START_STEPS.filter_map do |name, field|
+      time = field ? Array(@answer["executions"]).filter_map { |e| e[field] }.first : @answer["created_at"]
+      next unless time
+
       at = Time.iso8601(time)
       seconds = before && (at - before).round
       before = at
@@ -112,182 +206,52 @@ class RunView
     end
   end
 
-  def self.shell_ready?(events, execution_id)
-    events.any? do |log|
-      a = log["attributes"] || {}
-      a["event.kind"] == START_STEP && a["step.name"] == SHELL_READY && a["execution.id"] == execution_id
-    end
+  def person(person)
+    { kind: person["kind"].to_s, id: person["id"].to_s, name: person["name"].to_s }
   end
 
-  def self.live_execution(run, events)
-    executions(run, events).find { |e| e[:live] }
+  def detail(kind, event)
+    return "#{event['account.old']} to #{event['account.new']}" if kind == "account_switched" && event["account.new"].present?
+    return logs_stopped(event) if kind == "logs_stopped"
+    return plugins(event) if kind == "plugins"
+    return harness_loaded(event) if kind == "harness_loaded"
+
+    DETAILS[kind] && event[DETAILS[kind]].presence
   end
 
-  def self.executions(run, events)
-    by_id = {}
-    events.each do |log|
-      a = log["attributes"] || {}
-      kind = a["event.kind"]
-      next unless %w[execution_started execution_ended machine_lost].include?(kind) && a["execution.id"].present?
-
-      e = by_id[a["execution.id"]] ||= { id: a["execution.id"], start: nil, end: nil, reason: nil, exit_code: nil,
-                                         account: nil, vm: nil, form: "headless", attach: nil, duration_seconds: nil,
-                                         lost: false, logs_project: nil }
-      e[:account] = a["execution.account"].presence || e[:account]
-      e[:vm] = a["execution.vm"].presence || e[:vm]
-      e.merge!(execution_form(a))
-      if kind == "machine_lost"
-        e[:lost] = true
-        e[:reason] ||= a["machine_lost.reason"].presence
-      elsif kind == "execution_started"
-        e[:start] = log["time"]
-        e[:logs_project] = a["logs.project"].presence
-      else
-        e[:end] = log["time"]
-        e[:reason] = a["execution.reason"].presence
-        e[:exit_code] = a["execution.exit_code"]&.to_i
-      end
-    end
-    by_id.values.each do |e|
-      e[:duration_seconds] = (Time.iso8601(e[:end]) - Time.iso8601(e[:start])).round if e[:start] && e[:end]
-      e[:live] = !!e[:start] && e[:end].nil? && !e[:lost] && !run["closed"]
-    end
-  end
-
-  # The Project, the Query and the range that read the Run Logs. The range
-  # covers each Execution of the Run that had [logs], and the Project is the
-  # newest one's. nil: no Execution had [logs].
-  def self.logs(run, events)
-    had = executions(run, events).select { |e| e[:start] && e[:logs_project] }
-    return nil if had.empty?
-
-    to = had.any? { |e| e[:live] } ? Time.current : had.map { |e| Time.iso8601(e[:end] || events.last["time"]) }.max
-    { project: had.last[:logs_project], query: "where run_id == \"#{run['id']}\"",
-      from: (Time.iso8601(had.first[:start]) - LOGS_MARGIN).utc.iso8601(3), to: (to + LOGS_MARGIN).utc.iso8601(3) }
-  end
-
-  def initialize(organization:, id:)
-    @organization = organization
-    @id = id
-  end
-
-  def project
-    organization.agent_project
-  end
-
-  def found?
-    return false unless project
-
-    answer
-    !@not_found
-  end
-
-  def to_h(&paths)
-    environment = RunView.environment(run, raw_events)
-    {
-      event_store: event_store, run: run, project: run_project, executions: executions, events: events,
-      interventions: events.select { |e| e[:intervention] }, report: report_h(paths),
-      agent_sessions: RunView.agent_session_ids(raw_events).map { |s| { id: s, path: paths.call(:agent_session, s) } },
-      take_over: environment ? nil : take_over, environment: environment, logs: logs_link,
-      commands: environment ? environment_commands : commands,
-    }
-  end
-
-  def run
-    @run ||= (answer&.dig("run") || empty_run).merge(RunView.choice(raw_events))
-  end
-
-  def stoppable?
-    !run["closed"] && STOPPABLE.include?(run["state"])
-  end
-
-  def events
-    @events ||= raw_events.map do |log|
-      a = log["attributes"] || {}
-      kind = a["event.kind"].to_s
-      {
-        seq: a["run.seq"]&.to_i, time: log["time"], kind: kind, state: a["run.state"], reason: a["run.reason"].presence,
-        actor: actor(a), intervention: intervention?(kind, a), detail: detail(kind, a),
-      }
-    end
-  end
-
-  def take_over
-    return nil unless run["state"] == "taken_over"
-
-    a = raw_events.reverse.find { |log| log.dig("attributes", "event.kind") == "take_over" }&.dig("attributes")
-    return nil unless a
-
-    place = { vm: a["execution.vm"].presence, attach: a["execution.attach"].presence }
-    place = RunView.live_execution(run, raw_events) || {} unless place[:vm]
-    { vm: place[:vm], attach: place[:attach], by: actor(a) }
-  end
-
-  def executions
-    RunView.executions(run, raw_events)
-  end
-
-  def last_report
-    @last_report ||= raw_events.reverse.find { |log| log.dig("attributes", "event.kind") == "report" }&.dig("attributes")
-  end
-
-  def artifact_session(path)
-    raw_events.reverse_each do |log|
-      a = log["attributes"] || {}
-      next unless a["event.kind"] == "report" && a["agent.session_id"].present?
-      return a["agent.session_id"] if path == REPORT_FILE || Array(a["report.artifacts"]).include?(path)
-    end
-    nil
-  end
-
-  private
-
-  def raw_events
-    Array(answer&.dig("events"))
-  end
-
-  def detail(kind, attributes)
-    return "#{attributes['account.old']} to #{attributes['account.new']}" if kind == "account_switched" && attributes["account.new"].present?
-    return logs_stopped(attributes) if kind == "logs_stopped"
-    return plugins(attributes) if kind == "plugins"
-    return harness_loaded(attributes) if kind == "harness_loaded"
-
-    DETAILS[kind] && attributes[DETAILS[kind]].presence
-  end
-
-  def plugins(attributes)
-    loaded, failed = attributes.values_at("plugins.loaded", "plugins.failed").map(&:presence)
+  def plugins(event)
+    loaded, failed = event.values_at("plugins.loaded", "plugins.failed").map(&:presence)
     [ loaded && "loaded #{loaded}", failed && "failed #{failed}" ].compact.join("; ").presence
   end
 
-  def harness_loaded(attributes)
+  def harness_loaded(event)
     model, effort, plugins, skills, agents =
-      attributes.values_at("harness.model", "harness.effort", "harness.plugins", "harness.skills", "harness.agents").map(&:presence)
+      event.values_at("harness.model", "harness.effort", "harness.plugins", "harness.skills", "harness.agents").map(&:presence)
     [ "model #{model || 'unknown'}, effort #{effort || 'not given by the factory'}", plugins && "plugins #{plugins}",
       skills && "skills #{skills}", agents && "agents #{agents}" ].compact.join("; ")
   end
 
-  def logs_stopped(attributes)
-    seconds = attributes["logs.drain_seconds"]
-    [ seconds && "Vector stopped after #{seconds.to_f.round(1)} s", attributes["logs.reason"].presence ].compact.join(": ").presence
+  def logs_stopped(event)
+    seconds = event["logs.drain_seconds"]
+    [ seconds && "Vector stopped after #{seconds.to_f.round(1)} s", event["logs.reason"].presence ].compact.join(": ").presence
   end
 
   def logs_link
-    logs = RunView.logs(run, raw_events)
-    return nil unless logs
+    found = logs
+    return nil unless found
 
-    project = organization.projects.find_by(slug: logs[:project])
+    project = organization.projects.find_by(slug: found[:project])
     path = project && Rails.application.routes.url_helpers.project_logs_path(project, org_slug: organization.slug,
-      from: logs[:from], to: logs[:to], mode: "query", q: logs[:query])
-    { project: logs[:project], path: path }
+      from: found[:from], to: found[:to], mode: "query", q: found[:query])
+    { project: found[:project], path: path }
   end
 
-  def intervention?(kind, attributes)
-    INTERVENTIONS.include?(kind) && attributes["actor.kind"] != DISPATCHER && attributes["run.started_interactive"] != true
+  def intervention?(kind, event)
+    INTERVENTIONS.include?(kind) && event["actor.kind"] != DISPATCHER && event["run.started_interactive"] != true
   end
 
-  def actor(attributes)
-    { kind: attributes["actor.kind"].to_s, id: attributes["actor.id"].to_s, name: attributes["actor.name"].to_s }
+  def actor(event)
+    { kind: event["actor.kind"].to_s, id: event["actor.id"].to_s, name: event["actor.name"].to_s }
   end
 
   def run_project
@@ -298,10 +262,10 @@ class RunView
 
   def empty_run
     {
-      "id" => id, "seq" => 0, "time" => nil, "kind" => "", "run_kind" => "", "state" => "", "reason" => "", "project" => "",
-      "repository" => "", "folder" => "", "base_branch" => "", "trigger" => "", "title" => "",
+      "id" => id, "time" => nil, "time_estimated" => false, "run_kind" => "", "state" => "", "reason" => "", "project" => "",
+      "repository" => "", "folder" => "", "base_branch" => "", "trigger" => "", "title" => "", "model" => "", "effort" => "",
       "actor" => { "kind" => "", "id" => "", "name" => "" }, "pr" => { "url" => "", "outcome" => "" },
-      "executions" => 0, "active" => false, "closed" => false,
+      "executions" => 0, "stage" => "", "tickets" => nil, "tickets_done" => nil, "active" => false, "closed" => false,
     }
   end
 
@@ -315,29 +279,29 @@ class RunView
   end
 
   def report_h(paths)
-    a = last_report
-    return nil unless a
+    report = last_report
+    return nil unless report
 
-    checks = Array(a["report.checks"]).map do |c|
-      { name: c["name"], command: c["command"], exit_status: c["exit_status"]&.to_i, passed: c["exit_status"].to_i.zero? && !c["exit_status"].nil?,
-        time: c["time"], output_tail: c["output_tail"].to_s }
+    checks = Array(report["checks"]).map do |c|
+      { name: c["name"], command: c["command"], exit_status: c["exit_status"], passed: RunView.passed?(c),
+        time: c["started_at"], output_tail: c["output"].to_s }
     end
-    cause = a["report.cause_report"].presence
-    text, error = report_md(a["agent.session_id"].presence)
+    cause = report["cause_report"].presence
+    text, error = report_md(report["session_id"].presence)
     {
-      outcome: a["report.outcome"], summary: a["report.summary"].presence, question: a["report.question"].presence,
+      time: report["at"], outcome: report["outcome"], summary: report["summary"].presence, question: report["question"].presence,
       cause_report: cause, checks: checks,
-      artifacts: Array(a["report.artifacts"]).map do |p|
+      artifacts: Array(report["artifacts"]).map do |p|
         { path: p, url: paths.call(:artifacts, p), image: IMAGE_TYPES.include?(File.extname(p).downcase) }
       end,
-      no_artifacts: a["report.outcome"] == "done" && checks.none? { |c| c[:passed] } &&
+      no_artifacts: report["outcome"] == "done" && checks.none? { |c| c[:passed] } &&
         !(cause && run.dig("pr", "url").blank?),
       report_md: text, report_md_error: error,
     }
   end
 
   def report_md(session_id)
-    return [ nil, "The report names no Agent session, so artifacts/report.md cannot show." ] unless session_id
+    return [ nil, "The Agent session of this report is not recorded, so artifacts/report.md cannot show." ] unless session_id
 
     body, = EventStore.agent_artifacts!(project_id: project.id, session_id: session_id, path: REPORT_FILE,
       read_timeout: TIMEOUT_SECONDS)
@@ -346,11 +310,5 @@ class RunView
     [ nil, "artifacts/report.md is not uploaded yet." ]
   rescue EventStore::Unavailable, EventStore::Rejected => e
     [ nil, "EventStore can't read artifacts/report.md: #{e.message}" ]
-  end
-
-  def answer
-    event_store_answer("Run") do
-      EventStore.run!(project_id: project.id, run_id: id).tap { |found| @not_found = true if found.nil? }
-    end
   end
 end

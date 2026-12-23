@@ -12,6 +12,8 @@ class DispatcherRead < Data.define(:state, :answer, :title, :message)
     dispatcher = Dispatcher.new(user: user, organization: organization, limits: limits)
     answer = yield dispatcher
     return new(state: "ok", answer: answer, title: nil, message: nil) if answer.is_a?(Hash) && answer.key?(needs)
+    # Dispatcher#run gives nil for a 404, also from an older Dispatcher.
+    return failed("not_found", "Not found", "The Dispatcher does not have it.") if answer.nil?
 
     failed("upgrade", "The Dispatcher needs an upgrade",
       "The Dispatcher at #{organization.dispatcher_url} is #{version_of(dispatcher)}. " \

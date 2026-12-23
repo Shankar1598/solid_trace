@@ -17,9 +17,11 @@ module McpTools
       agent_project
     end
 
-    def read_dispatcher(needs:, &block)
+    def read_dispatcher(needs:, not_found: nil, &block)
       read = DispatcherRead.of(user: user, organization: organization, needs: needs, reader: "This tool", &block)
-      read.ok? ? read.answer : raise(ToolError, "#{read.title}: #{read.message}")
+      return read.answer if read.ok?
+
+      raise ToolError, read.state == "not_found" && not_found ? not_found : "#{read.title}: #{read.message}"
     end
 
     def run_id

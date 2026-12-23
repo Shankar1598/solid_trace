@@ -60,8 +60,8 @@ class Dispatcher
     parsed
   end
 
-  def run(id)
-    request(:get, "/api/v1/runs/#{ERB::Util.url_encode(id)}")
+  def run(id, detail: false)
+    request(:get, "/api/v1/runs/#{ERB::Util.url_encode(id)}#{"?detail=1" if detail}")
   rescue Refused => e
     raise unless e.status == 404
 

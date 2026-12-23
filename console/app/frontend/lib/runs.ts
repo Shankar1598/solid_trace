@@ -50,7 +50,7 @@ export interface RunRow {
 }
 
 export interface DispatcherNotice {
-  state: 'ok' | 'off' | 'unreachable' | 'refused' | 'upgrade'
+  state: 'ok' | 'off' | 'not_found' | 'unreachable' | 'refused' | 'upgrade'
   title: string | null
   message: string | null
 }
@@ -179,6 +179,7 @@ export interface RunCheck {
 }
 
 export interface RunReport {
+  time: string | null
   outcome: string
   summary: string | null
   question: string | null
@@ -210,6 +211,12 @@ export function eventKindText(kind: string): string {
   if (Object.hasOwn(KIND_TEXT, kind)) return KIND_TEXT[kind]
   const text = kind.replaceAll('_', ' ')
   return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+// A Dispatcher before v0.36.0 did not keep the run events.
+export function eventsMissingText(missing: number): string {
+  const what = missing === 1 ? 'The first event is not recorded: it is' : `The first ${missing} events are not recorded: they are`
+  return `${what} from before the Dispatcher v0.36.0.`
 }
 
 export function startStepText(name: string): string {

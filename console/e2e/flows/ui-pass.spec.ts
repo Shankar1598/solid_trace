@@ -12,10 +12,6 @@ const RUN = Date.now().toString(36)
 const work = join(consoleDir, 'tmp', `e2e-ui-pass-${RUN}`)
 const demoBin = join(work, 'factory-demo')
 
-const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
-  cwd: consoleDir, stdio: 'pipe', timeout: 120_000,
-}).toString().trim()
-
 type Demo = { process: ChildProcessWithoutNullStreams; out: () => string; exited: Promise<number | null> }
 
 function startDemo(command: 'up' | 'down', origin: string): Demo {
@@ -38,31 +34,7 @@ type Screen = { name: string; go: (page: Page) => Promise<void>; element?: strin
 let origin = ''
 let demo: Demo | undefined
 let runs: string[] = []
-let takenOverRun = ''
-let lostRun = ''
-let eventToken: { id: number; secret: string } | undefined
 const problems: string[] = []
-
-function runEvent(id: string, seq: number, at: Date, kind: string, state: string, details: Record<string, unknown> = {}) {
-  return {
-    time: at.toISOString(), level: 'info', message: `Run ${id}: ${kind}`,
-    'run.id': id, 'run.seq': seq, 'event.id': `${id}-${seq}`, 'event.kind': kind,
-    'run.state': state, 'run.reason': '', 'run.trigger': 'person', 'run.title': '', 'run.executions': 1,
-    'run.pr.url': '', 'run.pr.outcome': '', 'run.flags': [], 'run.base_branch': 'main',
-    'factory.project': PROJECT, repository: `bitbucket.org/example/${PROJECT}`, folder: '',
-    'actor.kind': 'person', 'actor.id': '7', 'actor.name': 'Ana Admin',
-    ...details,
-    'run.started_by.kind': 'person', 'run.started_by.id': '7', 'run.started_by.name': 'Ana Admin',
-  }
-}
-
-async function sendEvents(events: object[]) {
-  const resp = await fetch(`${INGEST_URL}/api/agent/v1/run-events`, {
-    method: 'POST', headers: { Authorization: `Bearer ${eventToken!.secret}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(events),
-  })
-  expect(resp.status, await resp.clone().text()).toBe(200)
-}
 
 test.describe.configure({ mode: 'serial' })
 
@@ -84,13 +56,12 @@ test.afterAll(async () => {
     demo.process.kill('SIGKILL')
   }
   if (existsSync(join(consoleDir, 'tmp', 'factory-demo.json'))) await startDemo('down', origin).exited
-  if (eventToken) rails(`ApiToken.where(id: ${eventToken.id}).destroy_all`)
   rmSync(work, { recursive: true, force: true })
   mkdirSync(OUT, { recursive: true })
   writeFileSync(join(OUT, 'problems.txt'), problems.join('\n') + '\n')
 })
 
-test('the demo and two more Runs are up', async () => {
+test('the demo is up', async () => {
   test.setTimeout(420_000)
   demo = startDemo('up', origin)
   await expect.poll(() => demo!.out(), { message: () => `the demo is ready:\n${demo!.out()}`, timeout: 300_000, intervals: [500] })
@@ -98,43 +69,6 @@ test('the demo and two more Runs are up', async () => {
   const list = demo.out().split('The Runs:\n')[1].split('\n\n')[0]
   runs = [...list.matchAll(/^ {2}(\S+) {2}\S.*$/gm)].map(m => m[1])
   expect(runs, demo.out()).toHaveLength(6)
-
-  const made = JSON.parse(rails(`
-    org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
-    admin = User.find_by!(email: ${JSON.stringify(ADMIN.email)})
-    token, secret = ApiToken.issue!(user: admin, name: "UI pass events ${RUN}", scopes: Oauth::Scopes::DISPATCHER, organization_id: org.id)
-    print({ id: token.id, secret: secret }.to_json)
-  `))
-  eventToken = made
-  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000)
-  const dee = { 'actor.kind': 'person', 'actor.id': '12', 'actor.name': 'Dee Member' }
-  const dispatcher = { 'actor.kind': 'dispatcher', 'actor.id': '', 'actor.name': 'Dispatcher' }
-  const vm = 'agent-machine-1'
-  const attach = 'docker exec -it -u engineer factory-local-agent-machine-1 sudo -u agent hc attach take-over'
-
-  takenOverRun = `uipass-taken-${RUN}`
-  const t = takenOverRun
-  const title = { 'run.title': 'Fix the shipping rate for the island zones' }
-  await sendEvents([
-    runEvent(t, 1, ago(40), 'created', 'queued', title),
-    runEvent(t, 2, ago(40), 'queued', 'queued', title),
-    runEvent(t, 3, ago(39), 'execution_started', 'running', { ...title, 'execution.id': 'x1', 'execution.account': 'team-2', 'execution.vm': vm }),
-    runEvent(t, 4, ago(20), 'execution_ended', 'running', { ...title, 'execution.id': 'x1', 'execution.vm': vm, 'execution.reason': 'taken over', 'execution.exit_code': 130 }),
-    runEvent(t, 5, ago(20), 'take_over', 'taken_over', { ...title, ...dee, 'execution.id': 'x2', 'take_over.from_execution': 'x1', 'execution.vm': vm, 'execution.attach': attach }),
-    runEvent(t, 6, ago(19), 'execution_started', 'taken_over', { ...title, ...dee, 'execution.id': 'x2', 'execution.form': 'interactive', 'execution.account': 'team-2', 'execution.vm': vm, 'execution.attach': attach }),
-  ])
-
-  lostRun = `uipass-lost-${RUN}`
-  const l = lostRun
-  const lost = { 'run.title': 'Move the order history to the new table', 'run.executions': 2 }
-  await sendEvents([
-    runEvent(l, 1, ago(30), 'created', 'queued', lost),
-    runEvent(l, 2, ago(30), 'queued', 'queued', lost),
-    runEvent(l, 3, ago(29), 'execution_started', 'running', { ...lost, 'execution.id': 'x1', 'execution.account': 'team-1', 'execution.vm': 'agent-machine-3' }),
-    runEvent(l, 4, ago(20), 'machine_lost', 'queued', { ...lost, ...dispatcher, 'execution.id': 'x1', 'machine_lost.reason': 'machine lost', 'machine_lost.in_a_row': 1, 'machine_lost.restart': true }),
-    runEvent(l, 5, ago(19), 'queued', 'queued', { ...lost, ...dispatcher }),
-    runEvent(l, 6, ago(18), 'execution_started', 'running', { ...lost, 'execution.id': 'x2', 'execution.account': 'team-1', 'execution.vm': 'agent-machine-4' }),
-  ])
 })
 
 test('every factory page at both sizes and themes', async ({ browser, baseURL }) => {
@@ -156,8 +90,6 @@ test('every factory page at both sizes and themes', async ({ browser, baseURL })
     { name: 'run-done-no-artifacts', go: async p => { await p.goto(run(runs[1])); await expect(p.locator('[data-flag="no-artifacts"]')).toBeVisible() } },
     { name: 'run-waiting', go: async p => { await p.goto(run(runs[2])); await expect(p.locator('[data-section="events"]')).toBeVisible() } },
     { name: 'run-failed', go: async p => { await p.goto(run(runs[3])); await expect(p.locator('[data-section="events"]')).toBeVisible() } },
-    { name: 'run-taken-over', go: async p => { await p.goto(run(takenOverRun)); await expect(p.locator('[data-take-over="vm"]')).toBeVisible() } },
-    { name: 'run-lost-execution', go: async p => { await p.goto(run(lostRun)); await expect(p.locator('[data-section="events"]')).toBeVisible() } },
     {
       name: 'project-factory-section', element: '[data-section="factory"]',
       go: async p => {
