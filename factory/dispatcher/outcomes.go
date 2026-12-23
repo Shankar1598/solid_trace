@@ -199,9 +199,9 @@ func peopleCommits(commits []forge.Commit, complete bool) dispatcherapi.KnownCou
 	return count
 }
 
-// tried counts the failures from the first one since the last good try, and
-// not from an older time: the Dispatcher can stop for days. lastFailure is
-// true when they go on for failuresFor.
+// tried keeps the time of the first failed try since the last good one, and
+// not an older time: the Dispatcher can stop for days. lastFailure is true
+// when the tries fail for failuresFor.
 func (o *outcomeRow) tried(now time.Time, err error) (lastFailure bool) {
 	if err == nil {
 		o.failingSince = nil
@@ -349,8 +349,8 @@ func (s *store) saveOutcome(from, to outcomeRow, at time.Time) error {
 		base_branch = ?, facts_final = ?, revert_state = ?, revert_commit = ?, revert_at = ?, next_at = ?,
 		failing_since = ?
 		WHERE run_id = ? AND next_at = ?`,
-		microsOf(to.OpenedAt), microsOf(to.DecidedAt), people, to.mergeCommit, to.baseBranch, to.Final, to.Revert.State,
-		to.Revert.Commit, microsOf(to.Revert.At), microsOf(to.nextAt), microsOf(to.failingSince), from.id, microsOf(from.nextAt))
+		micros(to.OpenedAt), micros(to.DecidedAt), people, to.mergeCommit, to.baseBranch, to.Final, to.Revert.State,
+		to.Revert.Commit, micros(to.Revert.At), micros(to.nextAt), micros(to.failingSince), from.id, micros(from.nextAt))
 	if err != nil {
 		return err
 	}
@@ -363,13 +363,6 @@ func (s *store) saveOutcome(from, to outcomeRow, at time.Time) error {
 		}
 	}
 	return s.commit(tx)
-}
-
-func microsOf(at *time.Time) sql.NullInt64 {
-	if at == nil {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: at.UnixMicro(), Valid: true}
 }
 
 func outcomeIn(ctx context.Context, conn *sql.Conn, runID string) (*dispatcherapi.PROutcome, error) {
