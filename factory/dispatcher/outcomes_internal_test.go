@@ -522,6 +522,22 @@ func TestAMergeWithNoMergeCommitOnBitbucketHasAnUnknownTimeAndAnUnknownRevert(t 
 	w.f.SetState(outcomeRepo, pr, "MERGED")
 	w.step(prCheckEvery)
 
+	// The merge commit can come late, so the row waits 1 hour for it.
+	if o := w.outcome("r-1"); o.Final {
+		t.Errorf("at the first read, the outcome is %+v, want not final", o)
+	}
+	if events := w.events("r-1", "outcome_row"); len(events) != 0 {
+		t.Errorf("at the first read, the outcome_row events are %v, want none", events)
+	}
+	for range 11 {
+		w.step(5 * time.Minute)
+	}
+	if o := w.outcome("r-1"); o.Final {
+		t.Errorf("55 minutes after the row was recorded, the outcome is %+v, want not final", o)
+	}
+	w.step(5 * time.Minute)
+	w.step(5 * time.Minute)
+
 	got := w.rawOutcome("r-1")
 	if got["open_seconds"] != unknown || got["decided_at"] != nil || got["opened_at"] != jsonTime(opened) || got["people_commits"] != 0.0 ||
 		got["final"] != true {
