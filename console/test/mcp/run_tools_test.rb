@@ -5,7 +5,7 @@ require "webmock/minitest"
 
 class McpRunToolsTest < ActiveSupport::TestCase
   include McpTestHelper
-  include DispatcherRunsHelper
+  include RunDetailsHelper
 
   DISPATCHER = "http://10.100.0.3:8080"
 
@@ -169,23 +169,23 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "get_run answers the Run's fields, Executions, last report with its checks, and events" do
-    asked = stub_run("r1", summary("r1", state: "done", seq: 5, kind: "report", executions: 2,
-                                         pr: { "url" => "https://bitbucket.org/acme/shop/pull-requests/9", "outcome" => "" }, active: true),
+    stub_run("r1", summary("r1", state: "done", seq: 5, kind: "report", executions: 2,
+                              pr: { "url" => "https://bitbucket.org/acme/shop/pull-requests/9", "outcome" => "" }, active: true),
       [ event(1, "2026-11-15T10:00:00Z", "created"),
         event(2, "2026-11-15T10:00:05Z", "execution_started", "execution.id" => "x1", "execution.account" => "acct-1", "execution.vm" => "vm-a"),
         event(3, "2026-11-15T10:20:05Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "needs a person",
               "execution.exit_code" => 0, "execution.account" => "acct-1", "execution.vm" => "vm-a"),
         event(4, "2026-11-15T10:30:00Z", "execution_started", "execution.id" => "x2", "execution.account" => "acct-2", "execution.vm" => "vm-b",
-              "actor.kind" => "person", "actor.id" => "8", "actor.name" => "Bo"),
+              "execution.form" => "interactive", "actor.kind" => "person", "actor.id" => "8", "actor.name" => "Bo"),
         event(5, "2026-11-15T10:40:00Z", "report", "execution.id" => "x2", "report.outcome" => "done", "report.summary" => "Fixed the total.",
-              "report.checks" => [ { "command" => "bin/rails test", "exit_status" => 0, "time" => "2026-11-15T10:39:00Z", "output_tail" => "12 runs, 0 failures" },
-                                   { "command" => "bun run lint", "exit_status" => 1, "output_tail" => "1 error" } ],
+              "report.checks" => [ { "command" => "bin/rails test", "exit_status" => 0, "started_at" => "2026-11-15T10:39:00Z", "output" => "12 runs, 0 failures" },
+                                   { "command" => "bun run lint", "exit_status" => 1, "started_at" => "2026-11-15T10:39:30Z", "output" => "1 error" } ],
               "report.artifacts" => [ "artifacts/report.md", "artifacts/cart.png" ]) ])
 
     got = call_tool(:get_run, user: @user, run: "r1")
 
     assert_not got.error?
-    assert_requested asked
+    assert_run_reads DISPATCHER, "r1", [ { "detail" => "1" } ], user: @user, organization: @acme
     run = got.json["run"]
     assert_equal [ "r1", "done", "checkout", "bitbucket.org/acme/shop", "web", "main", 2, true ],
       run.values_at("id", "state", "project", "repository", "folder", "base_branch", "executions", "active")
@@ -195,7 +195,8 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [ "x1", "2026-11-15T10:00:05.000Z", "2026-11-15T10:20:05.000Z", 1200, "needs a person", 0, "acct-1", "vm-a" ],
       first.values_at("id", "started_at", "ended_at", "duration_seconds", "reason", "exit_code", "account", "vm")
     assert_equal [ "x2", nil, nil, "acct-2", "vm-b" ], second.values_at("id", "ended_at", "duration_seconds", "account", "vm")
-    assert_equal({ "kind" => "person", "id" => "8", "name" => "Bo" }, second["actor"])
+    assert_equal({ "kind" => "person", "id" => "7", "name" => "Ana" }, first["actor"], "who started the Run")
+    assert_equal({ "kind" => "person", "id" => "8", "name" => "Bo" }, second["actor"], "who took it over")
 
     report = got.json["report"]
     assert_equal [ "done", "Fixed the total.", "x2", [ "artifacts/report.md", "artifacts/cart.png" ] ],
@@ -239,6 +240,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
       .to_return(status: 200, headers: json, body: { line: { version: 1, next: 2, tasks: [ TASK ] }.to_json, cut: false }.to_json)
 
     got = call_tool(:get_run, user: @user, run: "r1")
+    assert_not got.error?, got.text
 
     assert_requested rows, times: 1
     assert_requested line, times: 1
@@ -260,7 +262,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
       got = call_tool(:get_run, user: @user, run: "r1")
 
-      assert_not got.error?
+      assert_not got.error?, got.text
       assert_equal "r1", got.json.dig("run", "id")
       assert_nil got.json["task_lists"]
       assert_match "EventStore can't read the Agent sessions of the Run", got.json["task_lists_error"]
@@ -279,6 +281,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
         event(6, "2026-11-15T10:41:00Z", "execution_ended", "execution.id" => "x2", "execution.reason" => "lost") ])
 
     got = call_tool(:get_run, user: @user, run: "r1")
+    assert_not got.error?, got.text
 
     report = got.json["report"]
     assert_equal [ "x2", "done", "Fixed the total.", nil ], report.values_at("execution_id", "outcome", "summary", "question")
@@ -290,14 +293,15 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_nil second["exit_code"]
   end
 
-  test "get_run answers no report while the Run has none, and a tool error for a Run that has no events" do
+  test "get_run answers no report while the Run has none, and a tool error for a Run that the Dispatcher does not have" do
     stub_run("r2", summary("r2", state: "queued", kind: "queued"), [ event(1, "2026-11-15T10:00:00Z", "created") ])
     got = call_tool(:get_run, user: @user, run: "r2")
+    assert_not got.error?, got.text
     assert_nil got.json["report"]
     assert_equal [], got.json["executions"]
     assert_equal [], got.json["task_lists"]
 
-    stub_request(:get, "#{EventStore.base_url}/api/#{@agent.id}/runs/nope").to_return(status: 404, body: { error: "No such Run" }.to_json)
+    stub_no_run(DISPATCHER, "nope")
     got = call_tool(:get_run, user: @user, run: "nope")
     assert got.error?
     assert_match "No Run nope", got.text
@@ -355,14 +359,14 @@ class McpRunToolsTest < ActiveSupport::TestCase
     run = summary("r1", state: "taken_over", active: true, run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1")
 
     stub_run("r1", run, events)
-    starting = call_tool(:get_run, user: @user, run: "r1").json
+    starting = read_run("r1")
     stub_run("r1", run, events + [ ready ])
-    got = call_tool(:get_run, user: @user, run: "r1").json
+    got = read_run("r1")
     stub_run("r1", run.merge("state" => "stopped", "active" => false),
       events + [ ready, event(8, "2026-11-15T11:00:00Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "stopped") ])
-    ended = call_tool(:get_run, user: @user, run: "r1").json
+    ended = read_run("r1")
 
-    assert_equal %w[attach shell root_shell herdr_via ready start_steps run], got.keys.first(7), "the commands come first"
+    assert_equal %w[attach shell root_shell herdr_via ready start_steps data_disk run], got.keys.first(8), "the commands come first"
     assert_equal [ "ssh env-r1 -t sudo -u agent hc attach shell", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
     assert_equal [ "ssh env-r1 -t sudo -u agent hc attach shell", "ssh env-r1 -t sudo -n -iu agent", "ssh env-r1 -t sudo -n -i",
                    "ssh env-r1 -T sudo -n -u agent -H hc connect #", true ], got.values_at("attach", "shell", "root_shell", "herdr_via", "ready")
@@ -375,39 +379,29 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_not got["run"].key?("kind"), "the kind of the last event is not a field of the Run"
     assert_equal [ nil, nil, nil, nil, false ], ended.values_at("attach", "shell", "root_shell", "herdr_via", "ready"),
       "an ended dev environment has no command"
-    assert_not got.key?("data_disk"), "with the Factory off, no data disk"
   end
 
   test "get_run gives a dev environment's data disk as the Dispatcher gives it, from one read with the memory" do
-    @acme.update!(dispatcher_url: DISPATCHER)
     run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1")
-    stub_run("r1", run, [ event(1, "2026-11-15T10:00:00Z", "queued") ])
-    read = stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
-      body: { id: "r1", data_disk: { name: "data-r0", run: "r0", new: false, used: true, next: true,
-                                     deletes_at: "2026-12-15T11:00:00Z" } }.to_json)
+    stub_run("r1", run, [ event(1, "2026-11-15T10:00:00Z", "queued") ],
+      data_disk: { name: "data-r0", run: "r0", new: false, used: true, next: true, deletes_at: "2026-12-15T11:00:00Z" })
 
-    got = call_tool(:get_run, user: @user, run: "r1").json
+    got = read_run("r1")
 
     assert_equal %w[attach shell root_shell herdr_via ready start_steps data_disk run], got.keys.first(8)
     assert_equal({ "name" => "data-r0", "run" => "r0", "new" => false, "used" => true, "next" => true,
                    "deletes_at" => "2026-12-15T11:00:00Z", "deleted_at" => nil }, got["data_disk"])
     assert_equal [], got["memory"]
-    assert_requested read, times: 1
+    assert_run_reads DISPATCHER, "r1", [ { "detail" => "1" } ], user: @user, organization: @acme
     assert_match "data_disk has name, run (the Run that made it), new", McpTools::GetRun.description
     assert_match(/used \(true when a VM used it.*next \(true\s+when the next dev environment/m, McpTools::GetRun.description)
-
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_timeout
-    silent = call_tool(:get_run, user: @user, run: "r1")
-    assert_not silent.error?
-    assert_nil silent.json["data_disk"]
-    assert_match "did not answer in time", silent.json["data_disk_error"]
   end
 
   BOARD_HEAD = "3f1c2ab9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3"
 
   def board_run
     agent = { kind: "agent", id: "ex_9" }
-    { id: "r1", memory: [], stage: "build", head_commit: BOARD_HEAD, active: true,
+    { stage: "build", head_commit: BOARD_HEAD, active: true,
       tickets: [
         { id: "T1", title: "Dispatcher", stage: "review", fail_count: 1, contract_commits: [ "9abcdef" ],
           test_commands: [ "go test ./dispatcher/" ], created_at: "2026-11-15T10:00:00Z", updated_at: "2026-11-15T10:20:00Z",
@@ -428,11 +422,9 @@ class McpRunToolsTest < ActiveSupport::TestCase
       ] }
   end
 
-  test "get_run gives a task Run's board while the Factory is on: the Run stage, the tickets with their stages, the changes that were not applied and the would-refuse rows" do
-    @acme.update!(dispatcher_url: DISPATCHER)
-    stub_run("r1", summary("r1", state: "running", active: true), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
-    read = stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: board_run.to_json)
+  test "get_run gives a task Run's board: the Run stage, the tickets with their stages, the changes that were not applied and the would-refuse rows" do
+    stub_run("r1", summary("r1", state: "running", active: true), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ],
+      **board_run)
 
     got = call_tool(:get_run, user: @user, run: "r1")
 
@@ -448,29 +440,21 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [ [ "ex_9", BOARD_HEAD, [ "T1", "T2" ], false, true ] ],
       board["would_refuse"].map { |r| [ *r.values_at("execution_id", "head_commit"), r["open_tickets"].map { |o| o["id"] }, *r.values_at("no_check_passed", "refuses") ] }
     assert_equal [], got.json["memory"]
-    assert_requested read, times: 1
-    %w[board board_error stage tickets fail_count last_check head_commit not_applied would_refuse open_tickets no_check_passed].each do |field|
+    assert_run_reads DISPATCHER, "r1", [ { "detail" => "1" } ], user: @user, organization: @acme
+    %w[board stage tickets fail_count last_check head_commit not_applied would_refuse open_tickets no_check_passed].each do |field|
       assert_match field, McpTools::GetRun.description
     end
-
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_timeout
-    silent = call_tool(:get_run, user: @user, run: "r1")
-    assert_not silent.error?
-    assert silent.json.key?("board"), "board is null when the Dispatcher does not answer"
-    assert_nil silent.json["board"]
-    assert_match "did not answer in time", silent.json["board_error"].to_s
   end
 
-  test "get_run gives no board with the Factory off or for a dev environment" do
-    stub_run("r1", summary("r1", state: "running", active: true), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
-    assert_not call_tool(:get_run, user: @user, run: "r1").json.key?("board"), "the Factory is off"
-
-    @acme.update!(dispatcher_url: DISPATCHER)
+  test "get_run gives no board for a dev environment" do
     run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1")
-    stub_run("r1", run, [ event(1, "2026-11-15T10:00:00Z", "queued") ])
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: board_run.to_json)
-    assert_not call_tool(:get_run, user: @user, run: "r1").json.key?("board"), "a dev environment"
+    stub_run("r1", run, [ event(1, "2026-11-15T10:00:00Z", "queued") ], **board_run)
+
+    got = call_tool(:get_run, user: @user, run: "r1")
+
+    assert_not got.error?, got.text
+    assert_equal "environment", got.json.dig("run", "run_kind")
+    assert_not got.json.key?("board")
   end
 
   test "get_run gives no attach command for a Closed dev environment, also when its last state is taken_over" do
@@ -480,7 +464,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
               "execution.form" => "interactive", "execution.attach" => "ssh -t env-r1 sudo -u agent hc attach shell"),
         event(3, "2026-11-15T10:01:44Z", "start_step", "execution.id" => "x1", "step.name" => "shell ready") ])
 
-    got = call_tool(:get_run, user: @user, run: "r1").json
+    got = read_run("r1")
 
     assert_equal [ nil, false ], got.values_at("attach", "ready")
   end
@@ -491,7 +475,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
         event(2, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
               "execution.form" => "interactive", "execution.attach" => "ssh -t env-r1 sudo -u agent hc attach shell") ])
 
-    got = call_tool(:get_run, user: @user, run: "r1").json
+    got = read_run("r1")
 
     assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", false ], got.values_at("attach", "ready"), "the shell of another Execution was ready"
   end
@@ -499,7 +483,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   test "get_run gives a task Run its kind, and no attach command or start steps" do
     stub_run("r1", summary("r1", state: "running"), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
 
-    got = call_tool(:get_run, user: @user, run: "r1").json
+    got = read_run("r1")
 
     assert_equal "task", got.dig("run", "run_kind")
     assert_equal [], got.keys & %w[attach ready start_steps]
@@ -511,14 +495,13 @@ class McpRunToolsTest < ActiveSupport::TestCase
       [ event(1, "2026-11-15T10:00:00Z", "created", "run.model" => "sonnet", "run.effort" => "low"),
         event(2, "2026-11-15T10:00:05Z", "execution_started", "execution.id" => "x1", "run.model" => "sonnet", "run.effort" => "low") ])
 
-    got = call_tool(:get_run, user: @user, run: "r1").json
+    got = read_run("r1")
 
     assert_equal [ "sonnet", "low" ], got["run"].values_at("model", "effort")
     assert_equal({}, got["events"].last["details"], "the choice is a field of the Run, not a detail of each event")
 
-    WebMock.reset!
     stub_run("r1", summary("r1", state: "running"), [ event(1, "2026-11-15T10:00:00Z", "created") ])
-    assert_equal [ "", "" ], call_tool(:get_run, user: @user, run: "r1").json["run"].values_at("model", "effort")
+    assert_equal [ "", "" ], read_run("r1")["run"].values_at("model", "effort")
   end
 
   test "get_run gives what Claude Code loaded in a harness_loaded event's details" do
@@ -527,7 +510,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
           "harness.effort" => "xhigh", "harness.plugins" => "pstack 0.15.51, solidtrace 0.33.0",
           "harness.skills" => "solidtrace:autobuild", "harness.agents" => "pstack:poteto-agent") ])
 
-    got = call_tool(:get_run, user: @user, run: "r1").json["events"].first
+    got = read_run("r1")["events"].first
 
     assert_equal "harness_loaded", got["kind"]
     assert_equal({ "harness.model" => "claude-opus-5-5", "harness.effort" => "xhigh", "harness.plugins" => "pstack 0.15.51, solidtrace 0.33.0",
@@ -543,7 +526,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
         event(4, "2026-11-15T10:30:00Z", "execution_started", "execution.id" => "x2", "logs.project" => "run-logs"),
         event(5, "2026-11-15T10:40:00Z", "execution_ended", "execution.id" => "x2") ])
 
-    got = call_tool(:get_run, user: @user, run: "r1").json
+    got = read_run("r1")
 
     assert_equal({ "project" => "run-logs", "query" => 'where run_id == "r1"', "from" => "2026-11-15T09:59:00.000Z",
                    "to" => "2026-11-15T10:41:00.000Z" }, got["logs"])
@@ -558,18 +541,18 @@ class McpRunToolsTest < ActiveSupport::TestCase
         event(4, "2026-11-15T10:40:00Z", "execution_ended", "execution.id" => "x2"),
         event(5, "2026-11-18T09:00:00Z", "pr_outcome", "run.pr.outcome" => "merged") ])
 
-    got = call_tool(:get_run, user: @user, run: "r1").json["logs"]
+    got = read_run("r1")["logs"]
 
     assert_equal [ "2026-11-15T10:19:00.000Z", "2026-11-15T10:41:00.000Z" ], got.values_at("from", "to")
   end
 
   test "get_run gives no logs for a Run whose Executions sent no Run Logs, and a live Run's range ends after now" do
     stub_run("r1", summary("r1", state: "running"), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
-    assert_nil call_tool(:get_run, user: @user, run: "r1").json["logs"]
+    assert_nil read_run("r1")["logs"]
 
     stub_run("r2", summary("r2", state: "running"),
       [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1", "logs.project" => "run-logs") ])
-    assert_equal "2026-11-15T12:01:00.000Z", call_tool(:get_run, user: @user, run: "r2").json.dig("logs", "to")
+    assert_equal "2026-11-15T12:01:00.000Z", read_run("r2").dig("logs", "to")
   end
 
   test "get_run gives each Execution's form, and the attach command of a take-over" do
@@ -581,6 +564,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
               "execution.form" => "interactive", "execution.attach" => "ssh -t vm-a sudo -u agent hc attach take-over") ])
 
     got = call_tool(:get_run, user: @user, run: "r1")
+    assert_not got.error?, got.text
 
     assert_equal [ [ "x1", "headless", nil ], [ "x2", "interactive", "ssh -t vm-a sudo -u agent hc attach take-over" ] ],
       got.json["executions"].map { |e| e.values_at("id", "form", "attach") }
@@ -965,8 +949,15 @@ class McpRunToolsTest < ActiveSupport::TestCase
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: answer.to_json)
   end
 
-  def stub_run(id, run, events)
-    stub_request(:get, "#{EventStore.base_url}/api/#{@agent.id}/runs/#{id}")
-      .to_return(status: 200, body: { run: run, events: events }.to_json, headers: { "Content-Type" => "application/json" })
+  def read_run(id)
+    got = call_tool(:get_run, user: @user, run: id)
+    assert_not got.error?, got.text
+    got.json
+  end
+
+  # The Dispatcher has the Run as these run events leave it, with more fields.
+  def stub_run(id, run, events, **fields)
+    factory_on
+    stub_run_read(DISPATCHER, run_after(run, events).merge("id" => id, **fields.stringify_keys))
   end
 end

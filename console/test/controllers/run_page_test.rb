@@ -5,13 +5,14 @@ require "webmock/minitest"
 
 class RunPageTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
+  include RunDetailsHelper
 
   DISPATCHER = "http://10.100.0.3:8080"
   SESSION = "7d1e5a90-2c4b-4f7a-8e61-5b3c9d0a2e17"
   HEAD = "3f1c2ab9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3"
 
   setup do
-    @organization = create(:organization, slug: "acme")
+    @organization = create(:organization, slug: "acme", dispatcher_url: DISPATCHER)
     @admin = create(:user, name: "Ada")
     create(:organization_user, organization: @organization, user: @admin, role: :admin)
     @member = create(:user, name: "Bob")
@@ -20,8 +21,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     @project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin,
       entries: [ "github.com/acme/shop" ], confirmed: "1").project
     travel_to Time.utc(2026, 10, 3, 12, 0, 0)
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1")
-      .to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: { error: "no Run run_1" }.to_json)
+    stub_event_store_runs
   end
 
   def snapshot(state, reason: "", pr: { "url" => "", "outcome" => "" }, executions: 1)
@@ -42,8 +42,8 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
   def checks(lint_status: 1)
     [
-      { name: "unit", command: "bun test", exit_status: 0, time: "2026-10-03T10:20:00Z", output_tail: "12 pass" },
-      { name: "lint", command: "bun lint", exit_status: lint_status, time: "2026-10-03T10:21:00Z", output_tail: "1 error" }
+      { name: "unit", command: "bun test", exit_status: 0, passed: true, started_at: "2026-10-03T10:20:00Z", output: "12 pass" },
+      { name: "lint", command: "bun lint", exit_status: lint_status, passed: lint_status.zero?, started_at: "2026-10-03T10:21:00Z", output: "1 error" }
     ]
   end
 
@@ -55,7 +55,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
       event(3, "2026-10-03T10:01:00Z", "execution_started", "running", **started),
       event(4, "2026-10-03T10:05:00Z", "message_accepted", "running", actor: { kind: "person", id: "9", name: "Cy" },
         "message.text" => "Also fix the tax line"),
-      event(5, "2026-10-03T10:30:00Z", "report", last_state, "agent.session_id" => SESSION, "report.outcome" => "done",
+      event(5, "2026-10-03T10:30:00Z", "report", last_state, "execution.id" => "x1", "agent.session_id" => SESSION, "report.outcome" => "done",
         "report.summary" => "Fixed the total.", "report.checks" => report_checks,
         "report.artifacts" => [ "artifacts/cart.png", "artifacts/report.md" ]),
       event(6, "2026-10-03T10:31:30Z", "execution_ended", last_state, **started, "execution.reason" => "report",
@@ -70,8 +70,8 @@ class RunPageTest < ActionDispatch::IntegrationTest
             base_branch: "develop", trigger: "cli", title: "Fix the cart total", actor: { kind: "person", id: "7", name: "Ana" },
             pr: { url: pr_url, outcome: pr_outcome }, executions: 1,
             active: !closed, closed: closed }
-    stub_request(:get, "#{EventStore.base_url}/api/#{@project.id}/runs/run_1")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { run: run, events: list }.to_json)
+    @run = run_after(run, list)
+    stub_run_read(DISPATCHER, @run)
   end
 
   def stub_artifact(path, body, type)
@@ -84,7 +84,14 @@ class RunPageTest < ActionDispatch::IntegrationTest
     get run_path(org_slug: "acme", id: "run_1"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
     assert_response :success
     assert_equal "Runs/Show", response.parsed_body["component"]
+    assert response.parsed_body.dig("props", "run", "run", "state").present?, "the page has no Run from the Dispatcher"
     response.parsed_body.dig("props", "run")
+  end
+
+  # The props that the page gives beside run, at once or deferred.
+  def later_props
+    props = response.parsed_body["props"].slice("run_memory", "run_board", "run_data_disk").compact.keys
+    (props + Array(response.parsed_body.dig("deferredProps", "default"))).uniq.sort
   end
 
   def run_memory
@@ -98,7 +105,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     response.parsed_body.dig("props", prop)
   end
 
-  test "a member sees each field of the Run from its events" do
+  test "a member sees each field of the Run" do
     stub_run
     report = stub_artifact("artifacts/report.md", "# Report\n\nFixed the total.\n\nThe whole text.\n", "text/markdown; charset=utf-8")
     sign_in_as(@member)
@@ -229,18 +236,13 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a dev environment shows its data disk from the Dispatcher after the page: the Run that made it, new or reused, used, next, and its delete time while it is free" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run([ event(1, "2026-10-03T10:00:00Z", "created", "queued"), event(2, "2026-10-03T11:00:00Z", "stop", "stopped") ],
       pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
-    dispatcher = ->(disk) do
-      stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
-        body: { id: "run_1", data_disk: disk }.compact.to_json)
-    end
+    dispatcher = ->(disk) { stub_run_read(DISPATCHER, @run.merge("data_disk" => disk).compact) }
     sign_in_as(@member)
 
-    page
-    assert_equal [ "run_data_disk" ], response.parsed_body.dig("deferredProps", "default"), "an environment has no Factory memory"
     assert_not page["environment"].key?("disks")
+    assert_equal [ "run_data_disk" ], later_props, "an environment has no Factory memory"
 
     dispatcher.call({ name: "data-run_0", run: "run_0", new: false, used: true, next: true, deletes_at: "2026-11-02T11:00:00Z" })
     assert_equal({ "disk" => { "name" => "data-run_0", "run" => "run_0", "new" => false, "used" => true, "next" => true,
@@ -260,7 +262,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     dispatcher.call(nil)
     assert_equal({ "disk" => nil, "error" => nil }, deferred("run_data_disk"), "no VM create yet")
 
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
+    stub_request(:get, run_read(DISPATCHER, "run_1")).to_timeout
     answer = deferred("run_data_disk")
     assert_nil answer["disk"]
     assert_match "did not answer in time", answer["error"]
@@ -418,7 +420,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal [ "Stop and use the other branch", nil ], interrupts.map { |e| e["detail"] }
   end
 
-  test "an Execution of a lost machine has no end and is not live" do
+  test "an Execution of a lost machine has its end, and the lost machine as its reason, and is not live" do
     lost = event(4, "2026-10-03T10:20:00Z", "machine_lost", "queued", actor: { kind: "dispatcher", id: "", name: "Dispatcher" },
       "execution.id" => "x1", "machine_lost.reason" => "machine lost", "machine_lost.restart" => true)
     stub_run(events.first(3) + [ lost ])
@@ -426,7 +428,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
     execution = page["executions"].sole
 
-    assert_equal [ "x1", nil, nil, "machine lost", false ], execution.values_at("id", "end", "duration_seconds", "reason", "live")
+    assert_equal [ "x1", "2026-10-03T10:20:00Z", 1140, "machine lost", false ], execution.values_at("id", "end", "duration_seconds", "reason", "live")
   end
 
   test "an Execution that is running is live" do
@@ -457,7 +459,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a done report with no check that passed shows 'no artifacts'" do
-    failed = checks.map { |c| c.merge(exit_status: 2) }
+    failed = checks.map { |c| c.merge(exit_status: 2, passed: false) }
     stub_run(events(report_checks: failed))
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
@@ -466,7 +468,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a check with no exit status has not passed, so a done report with only that check shows 'no artifacts'" do
-    stub_run(events(report_checks: [ { name: "unit", command: "bun test", time: "2026-10-03T10:20:00Z", output_tail: "" } ]))
+    stub_run(events(report_checks: [ { name: "unit", command: "bun test", started_at: "2026-10-03T10:20:00Z", output: "" } ]))
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
@@ -498,22 +500,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_match "not uploaded", report["report_md_error"]
   end
 
-  test "when EventStore cannot read the Run, the page shows the EventStore error and an empty Run row" do
-    stub_request(:get, "#{EventStore.base_url}/api/#{@project.id}/runs/run_1").to_return(status: 503, body: "down")
-    sign_in_as(@member)
-
-    view = page
-
-    assert_equal false, view.dig("event_store", "available")
-    assert view.dig("event_store", "error").present?
-    run = view["run"]
-    assert_equal "run_1", run["id"]
-    assert_equal({ "kind" => "", "id" => "", "name" => "" }, run["actor"])
-    assert_equal({ "url" => "", "outcome" => "" }, run["pr"])
-    assert_equal [ "", "" ], run.values_at("model", "effort")
-    assert_equal false, view.dig("stop", "can")
-  end
-
   test "an Issue Run's report with a cause report and no PR shows the cause report, and is not 'no artifacts'" do
     list = events(report_checks: [])
     list[4][:attributes]["report.cause_report"] = "The cart rounded each line."
@@ -528,7 +514,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "an Issue Run's report with a cause report, a PR and no check that passed is 'no artifacts'" do
-    list = events(report_checks: checks(lint_status: 1).map { |c| c.merge(exit_status: 1) })
+    list = events(report_checks: checks(lint_status: 1).map { |c| c.merge(exit_status: 1, passed: false) })
     list[4][:attributes]["report.cause_report"] = "The cart rounded each line."
     stub_run(list)
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
@@ -574,19 +560,18 @@ class RunPageTest < ActionDispatch::IntegrationTest
     other = create(:organization, slug: "other")
     other_admin = create(:user)
     create(:organization_user, organization: other, user: other_admin, role: :admin)
-    other_project = AgentSessionsSettings.turn_on(organization: other, user: other_admin,
-      entries: [ "github.com/other/app" ], confirmed: "1").project
+    AgentSessionsSettings.turn_on(organization: other, user: other_admin,
+      entries: [ "github.com/other/app" ], confirmed: "1")
+    other.update!(dispatcher_url: "http://10.100.0.4:7610")
     own = stub_run
-    asked = stub_request(:get, "#{EventStore.base_url}/api/#{other_project.id}/runs/run_1")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
-                 body: { run: { id: "run_1", state: "running", closed: false }, events: [] }.to_json)
+    stub_run_read(other.dispatcher_url, @run.deep_merge("detail" => { "row" => { "state" => "running" }, "reports" => [] }, "state" => "running"))
     sign_in_as(other_admin)
 
     get run_path(org_slug: "other", id: "run_1"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
 
     assert_response :success
     assert_equal "running", response.parsed_body.dig("props", "run", "run", "state")
-    assert_requested asked
+    assert_run_reads other.dispatcher_url, "run_1", [ { "detail" => "1" } ], user: other_admin, organization: other
     assert_not_requested own
   end
 
@@ -600,8 +585,8 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_not_requested :get, %r{/artifacts}
   end
 
-  test "a Run that EventStore does not have is 404" do
-    stub_request(:get, "#{EventStore.base_url}/api/#{@project.id}/runs/run_2").to_return(status: 404, body: { error: "No such Run" }.to_json)
+  test "a Run that the Dispatcher does not have is 404" do
+    stub_no_run(DISPATCHER, "run_2")
     sign_in_as(@member)
 
     get run_path(org_slug: "acme", id: "run_2")
@@ -609,20 +594,15 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
-  test "the Stop button shows only with a Dispatcher URL, on a Run that can stop" do
+  test "the Stop button shows on a Run that can stop" do
     stub_run(events.first(4))
     sign_in_as(@member)
-
-    assert_equal false, page.dig("stop", "can")
-
-    @organization.update!(dispatcher_url: DISPATCHER)
 
     assert_equal true, page.dig("stop", "can")
     assert_equal stop_run_path(org_slug: "acme", id: "run_1"), page.dig("stop", "path")
   end
 
   test "a Run that is done cannot stop" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
@@ -631,7 +611,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a closed Run cannot stop, also when its last state is running" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run(events.first(4), pr_outcome: "declined", closed: true)
     sign_in_as(@member)
 
@@ -640,7 +619,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the Stop button sends a stop with a factory token for the signed-in user, and the page shows the stopped state" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run(events.first(4))
     stop = stub_request(:post, "#{DISPATCHER}/api/v1/runs/run_1/stop")
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { id: "run_1", state: "stopped" }.to_json)
@@ -658,7 +636,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a stop that the Dispatcher refuses shows its error" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs/run_1/stop")
       .to_return(status: 409, headers: { "Content-Type" => "application/json" }, body: { error: "the Run is closed" }.to_json)
     sign_in_as(@member)
@@ -670,6 +647,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a stop with no Dispatcher URL is 404 and calls nothing" do
+    @organization.update!(dispatcher_url: nil)
     sign_in_as(@member)
 
     post stop_run_path(org_slug: "acme", id: "run_1")
@@ -678,15 +656,13 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the Memory list has each version of the Factory memory that the Run wrote, with a link to that version" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     writer = { kind: "run", run_id: "run_1", execution_id: "x1" }
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
-      body: { id: "run_1", memory: [
+    stub_dispatcher_run({ memory: [
         { project: "shop", name: "db notes.md", version: 1, hash: "h1", written_at: "2026-10-03T10:20:00Z", writer: writer, base_version: 0 },
         { project: "shop", name: "old.md", version: 3, deleted: true, hash: "", written_at: "2026-10-03T10:21:00Z", writer: writer, base_version: 2 }
-      ] }.to_json)
+      ] })
     sign_in_as(@member)
 
     memory = run_memory
@@ -697,45 +673,25 @@ class RunPageTest < ActionDispatch::IntegrationTest
       memory["versions"].map { |v| v["path"] }
   end
 
-  test "the Memory list is empty for a Run that the Dispatcher does not have, says why when the Dispatcher fails, and is not there with the Factory off" do
+  test "the Memory list is empty for a Run that wrote none, and says why when the Dispatcher fails" do
     stub_run
-    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
-    page
-    assert_nil response.parsed_body["props"].fetch("run_memory")
-
-    @organization.update!(dispatcher_url: DISPATCHER)
     assert_equal({ "versions" => [], "error" => nil }, run_memory)
 
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
+    stub_request(:get, run_read(DISPATCHER, "run_1")).to_timeout
     memory = run_memory
     assert_equal [], memory["versions"]
     assert_match "did not answer in time", memory["error"]
   end
 
-  test "the page does not wait for the Dispatcher: the Factory memory loads after the page shows" do
-    @organization.update!(dispatcher_url: DISPATCHER)
-    stub_run
-    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
-    dispatcher = stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
-    sign_in_as(@member)
-
-    assert_equal "done", page.dig("run", "state")
-    assert_not response.parsed_body["props"].key?("run_memory")
-    assert_not response.parsed_body["props"].key?("run_board")
-    assert_equal %w[run_board run_memory], response.parsed_body.dig("deferredProps", "default").sort
-    assert_not_requested dispatcher
-  end
-
   test "the Memory list says why when the Dispatcher refuses the Run with a status other than 404" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     { 403 => "the person is not a member of acme", 500 => "database is locked" }.each do |status, error|
-      stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1")
+      stub_request(:get, run_read(DISPATCHER, "run_1"))
         .to_return(status: status, headers: { "Content-Type" => "application/json" }, body: { error: error }.to_json)
 
       assert_equal({ "versions" => [], "error" => error.upcase_first }, run_memory)
@@ -767,21 +723,19 @@ class RunPageTest < ActionDispatch::IntegrationTest
       ] }.merge(fields)
   end
 
-  def stub_dispatcher_run(run)
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: run.to_json)
+  # The Run of the last stub_run, with more fields.
+  def stub_dispatcher_run(fields)
+    stub_run_read(DISPATCHER, @run.merge(fields.stringify_keys))
   end
 
-  test "a task Run's board loads from the Dispatcher after the page: the Run stage, each ticket with its last check and its changes that were not applied, and the would-refuse rows" do
-    @organization.update!(dispatcher_url: DISPATCHER)
+  test "a task Run's board comes from the Dispatcher: the Run stage, each ticket with its last check and its changes that were not applied, and the would-refuse rows" do
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     stub_dispatcher_run(board_run)
     sign_in_as(@member)
 
     page
-    assert_not response.parsed_body["props"].key?("run_board"), "the page does not wait for the Dispatcher"
-    assert_includes response.parsed_body.dig("deferredProps", "default"), "run_board"
+    assert_includes later_props, "run_board"
 
     answer = deferred("run_board")
     assert_nil answer["error"]
@@ -806,51 +760,35 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the board of a Run with no tickets has none and says whether the Run is active, and is null with the error when the Dispatcher does not answer" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
-    unknown = deferred("run_board")
-    assert_kind_of Hash, unknown, "a task Run has the run_board prop while the Factory is on"
-    assert_nil unknown["error"], "the Dispatcher does not have the Run"
-    assert_empty Array(unknown.dig("board", "tickets"))
-    assert_not unknown.dig("board", "active")
-
-    stub_dispatcher_run({ id: "run_1", memory: [], active: true })
+    stub_dispatcher_run({ active: true })
     answer = deferred("run_board")
     assert_nil answer["error"]
     assert_equal [ true, [] ], answer["board"].values_at("active", "tickets"), "an active Run with no tickets yet"
 
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
+    stub_request(:get, run_read(DISPATCHER, "run_1")).to_timeout
     silent = deferred("run_board")
     assert_nil silent["board"]
     assert_match "did not answer in time", silent["error"]
   end
 
-  test "the page has no board with the Factory off or for a dev environment, and asks the Dispatcher nothing for it" do
-    stub_run
-    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
+  test "the page of a dev environment has no board, and the page is 404 with the Factory off" do
+    stub_run([ event(1, "2026-10-03T10:00:00Z", "created", "queued"), event(2, "2026-10-03T11:00:00Z", "stop", "stopped") ],
+      pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
     sign_in_as(@member)
 
     page
-    assert_nil response.parsed_body["props"]["run_board"], "the Factory is off"
-    assert_not_includes Array(response.parsed_body.dig("deferredProps", "default")), "run_board"
-    assert_nil deferred("run_board")
+    assert_equal [ "run_data_disk" ], later_props
 
-    @organization.update!(dispatcher_url: DISPATCHER)
-    stub_run([ event(1, "2026-10-03T10:00:00Z", "created", "queued"), event(2, "2026-10-03T11:00:00Z", "stop", "stopped") ],
-      pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
-    read = stub_dispatcher_run(board_run)
-
-    page
-    assert_nil response.parsed_body["props"]["run_board"], "a dev environment"
-    assert_equal [ "run_data_disk" ], response.parsed_body.dig("deferredProps", "default")
-    assert_not_requested read
+    @organization.update!(dispatcher_url: nil)
+    get run_path(org_slug: "acme", id: "run_1")
+    assert_response :not_found
   end
 
   test "the Factory memory and the board load from one read of the Dispatcher" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     read = stub_dispatcher_run(board_run(memory: [
@@ -870,7 +808,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a member who is not in the Organization gets 404 for the page, the Run artifacts and the stop" do
-    @organization.update!(dispatcher_url: DISPATCHER)
     sign_in_as(create(:user))
 
     get run_path(org_slug: "acme", id: "run_1")
@@ -881,6 +818,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_response :not_found
 
     assert_not_requested :any, %r{#{DISPATCHER}}
-    assert_not_requested :any, %r{/runs/run_1}
+    assert_no_run_read_from_event_store
   end
 end
