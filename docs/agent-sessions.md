@@ -939,14 +939,14 @@ A card shows the title, who started the Run, "N of M tickets done" when the Run 
 
 While the board is open and its tab is visible, it reads the Dispatcher again each 5 seconds, with no page load. After a failed read, it keeps the last cards, says why, and waits longer, at most 60 seconds.
 
-**The List view** shows each Run that was made at or before the end of the time range (30 days if you set no range) and whose last event is at or after the start of the range. Each Run shows as it is now: the state and its reason, the title and the Run id, the Project, the repository, the trigger, who started it and the time of the last event. Active Runs come first, then the latest event first. A URL with `state`, `range`, `from` or `to` and no `view` also opens the List view.
+**The List view** shows each Run that was made at or before the end of the time range (30 days if you set no range) and whose last event is at or after the start of the range. Each Run shows as it is now: the state and its reason, the title, the Project, the repository, the trigger, who started it and the time of the last event. Active Runs come first, then the latest event first. A URL with `state`, `range`, `from` or `to` and no `view` also opens the List view.
 
 - Filter by **Project** and by **State**. **Waiting on a person** shows the Runs that wait for an answer, in one click; click it again to see all states. The filters are in the page's URL, so you can share a filtered view.
 - Each Run that is not closed has an event in the last 30 days, because a Run closes after 30 days with no activity. To see older Runs, set a longer range.
 - Click a Run's title to open its page.
 - A time with "about" is an estimate: the Run had no event since the Dispatcher's upgrade to v0.36.0, and the Dispatcher did not record the time of an event before that. The next event of the Run gives the exact time.
 - When the Dispatcher does not answer, both views show "Kitchen is unreachable" with the Dispatcher's address. When the Dispatcher is older than v0.36.0, they say that the Dispatcher needs an upgrade, with its version.
-- A [dev environment](#work-in-a-dev-environment) has **Dev environment** and its machine kind below its id.
+- A [dev environment](#work-in-a-dev-environment) has **Dev environment** and its machine kind below its title.
 
 ## Read a Run
 
