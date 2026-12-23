@@ -35,6 +35,7 @@ class Dispatcher
   READ_TIMEOUT = 10
   SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze
   STATUS_PATH = "/api/v1/status"
+  RUNS_PATH = %r{\A/api/v1/runs(?:[/?]|\z)}
   # The first release whose Dispatcher gives the Run state that Console reads.
   NEEDED_VERSION = "v0.36.0"
 
@@ -91,7 +92,7 @@ class Dispatcher
 
     uri = URI.join("#{@url.chomp("/")}/", path.delete_prefix("/"))
     request = Net::HTTP.const_get(method.to_s.capitalize).new(uri)
-    request["Authorization"] = "Bearer #{console_token(method)}" if token
+    request["Authorization"] = "Bearer #{console_token(method, path)}" if token
     request["Accept"] = "application/json"
     if body
       request["Content-Type"] = "application/json"
@@ -116,9 +117,10 @@ class Dispatcher
                        "runs and that Console can reach it at this URL."
   end
 
-  # The Dispatcher keeps the check of each token for 60 s, so the reads of one minute send the same token.
-  def console_token(method)
-    now = method == :get ? Time.current.beginning_of_minute : Time.current
+  # The Runs board and the Fleet read the Runs again and again. The Dispatcher keeps the check of each token for
+  # 60 s, so the reads of the Runs in one minute send the same token. Each other call sends a new token.
+  def console_token(method, path)
+    now = method == :get && path.match?(RUNS_PATH) ? Time.current.beginning_of_minute : Time.current
     Oauth::ConsoleToken.issue(user: @user, organization: @organization, now: now)
   end
 
