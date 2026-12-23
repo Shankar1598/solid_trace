@@ -91,7 +91,7 @@ class Dispatcher
 
     uri = URI.join("#{@url.chomp("/")}/", path.delete_prefix("/"))
     request = Net::HTTP.const_get(method.to_s.capitalize).new(uri)
-    request["Authorization"] = "Bearer #{Oauth::ConsoleToken.issue(user: @user, organization: @organization)}" if token
+    request["Authorization"] = "Bearer #{console_token(method)}" if token
     request["Accept"] = "application/json"
     if body
       request["Content-Type"] = "application/json"
@@ -114,6 +114,12 @@ class Dispatcher
   rescue SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError, EOFError => e
     raise Unavailable, "Console could not connect to the Dispatcher at #{@url} (#{e.message}). Check that it " \
                        "runs and that Console can reach it at this URL."
+  end
+
+  # The Dispatcher keeps the check of each token for 60 s, so the reads of one minute send the same token.
+  def console_token(method)
+    now = method == :get ? Time.current.beginning_of_minute : Time.current
+    Oauth::ConsoleToken.issue(user: @user, organization: @organization, now: now)
   end
 
   def parse(response)
