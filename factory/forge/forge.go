@@ -73,14 +73,11 @@ type Commit struct {
 	Bot                        bool
 }
 
-// A search reads at most maxCommitPages pages of at most commitsPerPage
-// commits.
 const (
 	maxCommitPages = 20
 	commitsPerPage = 100
 )
 
-// timeIn reads a time of a forge's answer: nil when it is not a time.
 func timeIn(value string) *time.Time {
 	at, err := time.Parse(time.RFC3339, value)
 	if err != nil {

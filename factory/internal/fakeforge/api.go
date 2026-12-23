@@ -34,7 +34,6 @@ func fieldError(field, message string) *apiError {
 
 type rawFile []byte
 
-// linkedPage is a page of a list, with the Link header of the next page.
 type linkedPage struct {
 	values any
 	link   string

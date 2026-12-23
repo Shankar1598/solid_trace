@@ -11,7 +11,6 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// bitbucketAnswers is an API that gives the body for the end of the path.
 func bitbucketAnswers(t *testing.T, bodies map[string]string) *forge.Bitbucket {
 	t.Helper()
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

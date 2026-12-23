@@ -58,7 +58,6 @@ func (c bitbucketCommit) commit() Commit {
 		Bot: c.Author.User.Type == "app_user"}
 }
 
-// emailIn gives the email of a git author such as "Asha <asha@example.com>".
 func emailIn(raw string) string {
 	_, email, ok := strings.Cut(raw, "<")
 	if !ok {

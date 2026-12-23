@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -112,7 +113,6 @@ type loggedCommit struct {
 	authored, committed        time.Time
 }
 
-// log gives the commits of a git log of args, newest first.
 func (f *Forge) log(repo string, args ...string) ([]loggedCommit, bool) {
 	out, err := f.git2(f.bare(repo), append([]string{"log", "--topo-order", "-z",
 		"--format=%H%x1f%an%x1f%ae%x1f%at%x1f%ct%x1f%B"}, args...)...)
@@ -135,8 +135,6 @@ func (f *Forge) log(repo string, args ...string) ([]loggedCommit, bool) {
 	return commits, true
 }
 
-// prCommits gives the commits of the PR, newest first, with the merge
-// commit when merge is true.
 func (f *Forge) prCommits(repo string, p *PR, merge bool) []loggedCommit {
 	if p.MergeCommit == "" {
 		commits, _ := f.log(repo, "refs/heads/"+p.Destination+"..refs/heads/"+p.Source)
@@ -149,8 +147,6 @@ func (f *Forge) prCommits(repo string, p *PR, merge bool) []loggedCommit {
 	return commits
 }
 
-// pageOf gives the bounds of the page that the query asks for, and the URL
-// of the next page ("" for the last one).
 func (f *Forge) pageOf(r *http.Request, sizeName string, size, most, total int) (from, to int, next string, e *apiError) {
 	number := 1
 	for name, into := range map[string]*int{sizeName: &size, "page": &number} {
@@ -316,9 +312,7 @@ func (f *Forge) githubPRCommits(r *http.Request, repo string) (int, any, *apiErr
 		return 0, nil, e
 	}
 	commits := f.prCommits(repo, p, false)
-	for i, j := 0, len(commits)-1; i < j; i, j = i+1, j-1 {
-		commits[i], commits[j] = commits[j], commits[i]
-	}
+	slices.Reverse(commits)
 	return f.githubCommitList(r, commits[:min(len(commits), maxGitHubPRCommits)])
 }
 
@@ -337,13 +331,7 @@ func (f *Forge) githubCommits(r *http.Request, repo string) (int, any, *apiError
 		if err != nil {
 			return 0, nil, &apiError{status: http.StatusUnprocessableEntity, message: "Invalid since"}
 		}
-		kept := commits[:0]
-		for _, c := range commits {
-			if !c.committed.Before(at) {
-				kept = append(kept, c)
-			}
-		}
-		commits = kept
+		commits = slices.DeleteFunc(commits, func(c loggedCommit) bool { return c.committed.Before(at) })
 	}
 	return f.githubCommitList(r, commits)
 }
@@ -378,8 +366,6 @@ func (f *Forge) HangPath(path string) (reached <-chan struct{}, release func()) 
 	return h.reached, release
 }
 
-// waitPath waits while HangPath holds the request, and is false when the
-// client went.
 func (f *Forge) waitPath(r *http.Request) bool {
 	f.mu.Lock()
 	var held *hang

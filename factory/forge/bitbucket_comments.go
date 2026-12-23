@@ -89,9 +89,8 @@ type bitbucketList struct {
 	maxPages     int
 }
 
-// readPages gives each page of a list to read, until read is false. It
-// follows a next page only on the API of the repository, because each request
-// has the token.
+// readPages follows a next page only on the API of the repository, because
+// each request has the token.
 func readPages[T any](ctx context.Context, b *Bitbucket, list bitbucketList, repository, path string, read func(page []T) bool) error {
 	workspace, name, err := b.split(repository)
 	if err != nil {
