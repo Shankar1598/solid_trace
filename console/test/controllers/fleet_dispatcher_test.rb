@@ -195,7 +195,7 @@ class FleetDispatcherTest < ActionDispatch::IntegrationTest
 
     assert_equal OK, view["dispatcher"]
     assert_equal false, view.dig("event_store", "available")
-    assert_match "EventStore can't read the fleet", view.dig("event_store", "error")
+    assert_match(/\AEventStore can't read the Agent sessions: /, view.dig("event_store", "error"))
     assert_equal [ WAITS, "runqueued0000001", TAKEN, "runaccountlimit1", "runopenpr0000001" ], view["rows"].pluck("id")
     assert_equal [ "Which rule wins?", nil, "2026-12-22T10:00:00.123456Z" ], view["rows"].first.values_at("question", "current_step", "last")
 

@@ -22,6 +22,7 @@ const UPGRADE: DispatcherNotice = {
   state: 'upgrade', title: 'The Dispatcher needs an upgrade',
   message: 'The Dispatcher at http://10.0.0.3:8080 is v0.35.1. This page needs v0.36.0 or later.',
 }
+const REFUSED: DispatcherNotice = { state: 'refused', title: 'The Dispatcher refused the read', message: "The Dispatcher's SolidTrace token is not active" }
 const EVENT_STORE_DOWN = { available: false, error: 'EventStore cannot read the fleet' }
 
 const text = (markup: string) => markup.replace(/<!-- -->/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
@@ -30,6 +31,16 @@ const list = (view: Partial<FleetView>, factoryOn = true) =>
   text(renderToStaticMarkup(createElement(FleetList, { view: viewOf(view), slug: 'acme', factoryOn, now })))
 const summary = (view: Partial<FleetView>) =>
   text(renderToStaticMarkup(createElement(FleetSummary, { view: viewOf(view), factoryOn: true, now })))
+const markup = (view: Partial<FleetView>) => renderToStaticMarkup(createElement(FleetList, { view: viewOf(view), slug: 'acme', factoryOn: true, now }))
+const groupOf = (page: string, group: string) => page.match(new RegExp(`<tbody[^>]*data-group="${group}".*?</tbody>`, 's'))?.[0] ?? ''
+
+const ofRun = (id: string, last: string, current_step: FleetRow['current_step']): FleetRow =>
+  ({ ...session, id, last, run: { id: `run_of_${id}`, project: 'shop' }, current_step })
+const CALL = { tool_call: { name: 'Bash', description: 'Run the tests' }, last_line_kind: 'assistant/tool_use' }
+const MESSAGE_ONLY = { person_message: 'Fix the prices', last_line_kind: 'user' }
+const JUST_NOW = '2026-12-22T11:59:50Z'
+const HOURS_AGO = '2026-12-22T10:00:00Z'
+const RUNS_NOT_READ = [UNREACHABLE, REFUSED, UPGRADE]
 
 describe('the Fleet with no answer from the Dispatcher', () => {
   it('says why above the Agent sessions, and does not say that no agent waits', () => {
@@ -75,5 +86,47 @@ describe('the Fleet with no answer from EventStore', () => {
     expect(page).toContain('EventStore cannot read the fleet')
     expect(page).toContain('Kitchen is unreachable')
     expect(page).not.toContain('No agents at work')
+  })
+})
+
+describe('an Agent session of a Run, when the Runs of the Dispatcher were not read', () => {
+  const rows = [ofRun('recent', JUST_NOW, CALL), ofRun('old', HOURS_AGO, CALL)]
+
+  it.each(RUNS_NOT_READ)('is in the group of its own activity, in the table and in the counts: $state', dispatcher => {
+    const page = markup({ dispatcher, rows })
+    expect(groupOf(page, 'working')).toContain('data-session="recent"')
+    expect(groupOf(page, 'quiet')).toContain('data-session="old"')
+    expect(summary({ dispatcher, rows })).toContain('1 working')
+    expect(summary({ dispatcher, rows })).toContain('1 quiet')
+  })
+
+  it.each(RUNS_NOT_READ)('has a row when it is new, with a message of a person and no reply: $state', dispatcher => {
+    const page = markup({ dispatcher, rows: [ofRun('new', JUST_NOW, MESSAGE_ONLY)] })
+    expect(groupOf(page, 'working')).toContain('data-session="new"')
+  })
+
+  it('is quiet when the Runs were read, and has no row with only a message of a person', () => {
+    const read = [...rows, ofRun('new', JUST_NOW, MESSAGE_ONLY)]
+    const page = markup({ rows: read })
+    expect(groupOf(page, 'quiet')).toContain('data-session="recent"')
+    expect(groupOf(page, 'quiet')).toContain('data-session="old"')
+    expect(page).not.toContain('data-session="new"')
+    expect(summary({ rows: read })).toContain('0 working')
+    expect(summary({ rows: read })).toContain('2 quiet')
+  })
+})
+
+describe('the row of a Run at work, when EventStore did not give its step', () => {
+  const atWork: FleetRow = { ...waiting, state: 'running', reason: '', question: null, current_step: null, last: HOURS_AGO }
+  const rowOf = (view: Partial<FleetView>) => markup({ rows: [atWork], ...view }).match(/<tr[^>]*data-run="run_1".*?<\/tr>/s)?.[0] ?? ''
+
+  it('says no step and warns of no silence', () => {
+    expect(rowOf({})).toContain('No step yet')
+    expect(rowOf({})).toContain('text-warning')
+
+    const notRead = rowOf({ event_store: EVENT_STORE_DOWN })
+    expect(notRead).toContain('Fix the cart total')
+    expect(notRead).not.toContain('No step yet')
+    expect(notRead).not.toContain('text-warning')
   })
 })

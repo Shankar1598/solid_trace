@@ -39,7 +39,7 @@ class DispatcherStatesTest < ActionDispatch::IntegrationTest
 
   # The tests of the reader have these.
   TESTED = {
-    runs_board: [ "refuses the connection" ], runs_list: [ "refuses the connection", "does not answer in time" ],
+    runs_board: [ "refuses the connection" ], runs_list: [ "refuses the connection" ],
     run_page: [ "does not answer in time" ], run_artifact: [ "does not answer in time" ],
     list_runs: [ "does not answer in time" ], get_run: [ "does not answer in time" ],
   }.freeze
@@ -134,9 +134,6 @@ class DispatcherStatesTest < ActionDispatch::IntegrationTest
         assert_no_run_read_from_event_store
       end
     end
-
-    # RunsControllerTest has this one of the List view.
-    next if reader == :runs_list
 
     test "#{name} asks for an upgrade only in the Organization whose Dispatcher is older" do
       organization("other", OTHER_DISPATCHER)
