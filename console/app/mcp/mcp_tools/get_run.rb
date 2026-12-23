@@ -36,6 +36,14 @@ module McpTools
       report, null when there is none: time (null when it is not recorded), outcome, summary, question, the checks that the
       factory's tool ran (command, result pass or fail, exit_status, time, output_tail), the paths of its Run artifacts, and
       artifacts_note: null, or why those files cannot open (the Agent session of the report is not recorded).
+      outcome is the outcome row of the Run's PR, null for a Run with no merged or declined PR, and for a PR that was
+      decided before the Dispatcher's upgrade to v0.36.0. It has pr_id, outcome (merged or declined), recorded_at,
+      opened_at, decided_at, open_seconds (from opened_at to decided_at), people_commits (the commits that people pushed
+      to the PR after the agent's last commit), final (true when the Dispatcher reads these values no more) and revert.
+      A value that the forge did not give is unknown, not zero: "unknown" for open_seconds and people_commits, null for a
+      time. revert has state, commit and at (the time of that commit). state is not_merged (the PR was declined),
+      watching (the Dispatcher looks for a revert on the base branch for 14 days after the merge), found, none, or unknown
+      (no search was possible, or the last one failed). It finds a revert only by the text of its commit message.
       events_missing is the count of the Run's first events that the Dispatcher did not record, because they are from before
       it kept them: events has only the later ones, so an empty events with events_missing above 0 does not say that
       nothing occurred. events lists each recorded run event in

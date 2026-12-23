@@ -15,7 +15,7 @@ class RunDetail
   end
 
   def to_h
-    { run: run, executions: executions, report: report, events_missing: @view.events_missing, events: events }
+    { run: run, executions: executions, report: report, outcome: outcome, events_missing: @view.events_missing, events: events }
   end
 
   def run
@@ -40,6 +40,15 @@ class RunDetail
       "checks" => Array(report["checks"]).map { |check| check_h(check) },
       "artifacts" => Array(report["artifacts"]), "artifacts_note" => @view.artifacts_note(report),
     }
+  end
+
+  def outcome
+    outcome = @view.outcome
+    return unless outcome
+
+    revert = outcome["revert"]
+    outcome.merge("revert" => revert.merge("at" => time(revert["at"])),
+      **%w[recorded_at opened_at decided_at].index_with { |field| time(outcome[field]) })
   end
 
   def events

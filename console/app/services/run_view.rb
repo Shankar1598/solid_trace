@@ -14,6 +14,7 @@ class RunView
     "report" => "report.outcome", "pr_opened" => "run.pr.url", "pr_outcome" => "run.pr.outcome",
     "logs_not_sent" => "logs.reason",
   }.freeze
+  OUTCOME_ROW = "outcome_row"
   CHECK_KEYS = %w[name command exit_status passed started_at head_commit clean].freeze
   # The Run Logs' times come from the agent VM's clock, and the last ones
   # arrive after the end of their Execution.
@@ -129,8 +130,13 @@ class RunView
     @detail["events_missing"].to_i
   end
 
+  # The outcome row of the Run's PR, nil when there is none. Only get_run gives it.
+  def outcome
+    @detail["outcome"]
+  end
+
   def events
-    @events ||= stored_events.map do |event|
+    @events ||= stored_events.reject { |event| event["event.kind"] == OUTCOME_ROW }.map do |event|
       kind = event["event.kind"].to_s
       {
         seq: event["run.seq"], time: event["time"], kind: kind, state: event["run.state"], reason: event["run.reason"].presence,
