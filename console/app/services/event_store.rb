@@ -134,10 +134,10 @@ class EventStore
       post!("#{base_url}/api/#{project_id}/transactions", body, read_timeout: read_timeout, open_timeout: 3)
     end
 
-    def agent_sessions!(project_id:, from:, to:, user_id: nil, repository: nil, project: nil, run: nil, also_runs: nil, sort: nil,
+    def agent_sessions!(project_id:, from:, to:, user_id: nil, repository: nil, project: nil, run: nil, sort: nil,
                         direction: nil, limit: nil, read_timeout: 10)
       body = { from: utc(from), to: utc(to), user_id: user_id, repository: repository, project: project, run: run,
-               also_runs: also_runs.presence, sort: sort, direction: direction, limit: limit }.compact
+               sort: sort, direction: direction, limit: limit }.compact
       post!("#{base_url}/api/#{project_id}/agent-sessions", body, read_timeout: read_timeout, open_timeout: 3)
     end
 

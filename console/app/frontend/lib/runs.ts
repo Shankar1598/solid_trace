@@ -34,6 +34,7 @@ export interface RunRow {
   base_branch?: string
   trigger: string
   title: string
+  question?: string
   run_kind: string
   machine_kind?: string
   vm?: string

@@ -240,7 +240,6 @@ type AgentSessionFilter struct {
 	Repository string
 	Project    string
 	Run        string
-	AlsoRuns   []string
 	Order      AgentSessionOrder
 }
 
@@ -250,14 +249,8 @@ const (
 )
 
 func (s *ClickHouseLogs) AgentSessionList(ctx context.Context, projectID uint32, f AgentSessionFilter) ([]AgentSessionTotals, error) {
-	inDays, inRange := `day >= toDate(?)`, `max(last_time) >= ? AND min(first_time) <= ?`
-	daysArgs, rangeArgs := []any{f.From.Add(-time.Hour)}, []any{f.From, f.To}
-	if len(f.AlsoRuns) > 0 {
-		inDays, inRange = `(`+inDays+` OR run_id IN ?)`, `(`+inRange+` OR any(run_id) IN ?)`
-		daysArgs, rangeArgs = append(daysArgs, f.AlsoRuns), append(rangeArgs, f.AlsoRuns)
-	}
-	selected := `SELECT session_id FROM agent_sessions WHERE project_id = ? AND ` + inDays
-	args := append([]any{projectID}, daysArgs...)
+	selected := `SELECT session_id FROM agent_sessions WHERE project_id = ? AND day >= toDate(?)`
+	args := []any{projectID, f.From.Add(-time.Hour)}
 	if f.UserID != 0 {
 		selected += ` AND user_id = ?`
 		args = append(args, uint64(f.UserID))
@@ -276,8 +269,8 @@ func (s *ClickHouseLogs) AgentSessionList(ctx context.Context, projectID uint32,
 	case AgentSessionsOfNoRun:
 		selected += ` AND run_id = ''`
 	}
-	selected += ` AND endsWith(path, '.jsonl') GROUP BY session_id, day, path, version HAVING ` + inRange
-	args = append(args, rangeArgs...)
+	selected += ` AND endsWith(path, '.jsonl') GROUP BY session_id, day, path, version HAVING max(last_time) >= ? AND min(first_time) <= ?`
+	args = append(args, f.From, f.To)
 	return s.agentSessionTotals(ctx, projectID, f.Order, ` AND session_id IN (`+selected+`)`, args...)
 }
 

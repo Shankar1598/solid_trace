@@ -68,7 +68,7 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect(group).toHaveAttribute('aria-expanded', 'true')
   await expect(nav.getByRole('link', { name: 'Runs', exact: true }), 'one Runs link: no top-level Runs').toHaveCount(1)
   const kitchenLinks = nav.locator('[data-sidebar-group="kitchen"] a')
-  await expect(kitchenLinks).toHaveText(['Runs', 'Fleet', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
+  await expect(kitchenLinks).toHaveText(['Runs', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
   await expect(kitchenLinks.first()).toHaveAttribute('aria-current', 'page')
 
   await page.goto(`/${ORG}/issues`)

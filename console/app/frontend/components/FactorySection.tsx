@@ -152,8 +152,8 @@ function FactoryForm({ paths, canEdit, settings }: {
             <div className="space-y-1">
               <Label htmlFor="factory-task_list">Agent task list</Label>
               <p className="text-xs text-muted-foreground">
-                Tell the agents of this Project's Runs to keep a list of their Agent tasks, which the Fleet page
-                shows. A change applies to the Runs that start after the save.
+                Tell the agents of this Project's Runs to keep a list of their Agent tasks, which you can
+                read over MCP. A change applies to the Runs that start after the save.
               </p>
             </div>
           </div>

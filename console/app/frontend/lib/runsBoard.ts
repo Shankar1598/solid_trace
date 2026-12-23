@@ -1,15 +1,18 @@
 import { RUN_STAGES } from './runBoard'
-import { isEnvironment, startedText, stateTone, type RunRow, type Tone } from './runs'
+import { isEnvironment, startedText, stateTone, WAITING_ON_PERSON, type RunRow, type Tone } from './runs'
 
 export type RunsViewName = 'board' | 'list'
 
-export type RunColumn = 'queued' | 'criteria' | 'design' | 'build' | 'final_review' | 'pr_open' | 'no_stages'
+export type RunColumn = 'needs_you' | 'queued' | 'criteria' | 'design' | 'build' | 'final_review' | 'pr_open' | 'no_stages'
 
 export interface RunsBoardCard {
   id: string
   title: string
   started: string
   tickets: string | null
+  // Only in the Needs you column, which hides the column that the Run would have without the wait.
+  stage: string | null
+  question: string | null
   badges: string[]
   tone: Tone
 }
@@ -20,6 +23,7 @@ export interface RunsBoardView {
 }
 
 const COLUMNS: { column: RunColumn; label: string }[] = [
+  { column: 'needs_you', label: 'Needs you' },
   { column: 'queued', label: 'Queued' },
   ...RUN_STAGES.map(({ stage, label }) =>
     stage === 'pr' ? { column: 'pr_open' as const, label: 'PR open' } : { column: stage as RunColumn, label }),
@@ -27,12 +31,15 @@ const COLUMNS: { column: RunColumn; label: string }[] = [
 ]
 
 const BADGES: Record<string, string> = {
-  waiting_on_person: 'Needs you',
   taken_over: 'Taken over',
   waiting_on_account_limit: 'Waits on an account limit',
 }
 
 export function runColumn(run: Pick<RunRow, 'state' | 'pr' | 'stage'>): RunColumn {
+  return run.state === WAITING_ON_PERSON ? 'needs_you' : columnOfWork(run)
+}
+
+function columnOfWork(run: Pick<RunRow, 'state' | 'pr' | 'stage'>): RunColumn {
   // A queued Run waits for a machine, also when it has an open PR.
   if (run.state === 'queued') return 'queued'
   // The stage moves to `pr` before the forge gives the PR.
@@ -40,12 +47,20 @@ export function runColumn(run: Pick<RunRow, 'state' | 'pr' | 'stage'>): RunColum
   return RUN_STAGES.some(s => s.stage === run.stage) ? (run.stage as RunColumn) : 'no_stages'
 }
 
+function stageLabel(run: RunRow): string | null {
+  const column = columnOfWork(run)
+  return COLUMNS.find(c => c.column === column && c.column !== 'no_stages')?.label ?? null
+}
+
 function card(run: RunRow): RunsBoardCard {
+  const waits = run.state === WAITING_ON_PERSON
   return {
     id: run.id,
     title: run.title,
     started: startedText(run),
     tickets: run.tickets === null ? null : `${run.tickets_done} of ${run.tickets} tickets done`,
+    stage: waits ? stageLabel(run) : null,
+    question: (waits && run.question) || null,
     badges: Object.hasOwn(BADGES, run.state) ? [BADGES[run.state]] : [],
     tone: stateTone(run.state),
   }

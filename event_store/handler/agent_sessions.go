@@ -51,7 +51,6 @@ type agentSessionsRequest struct {
 	Repository string     `json:"repository"`
 	Project    string     `json:"project"`
 	Run        string     `json:"run"`
-	AlsoRuns   []string   `json:"also_runs"`
 	Limit      int        `json:"limit"`
 	Sort       string     `json:"sort"`
 	Direction  string     `json:"direction"`
@@ -129,9 +128,6 @@ func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	if req.Run != "" && req.Run != storage.AgentSessionsOfRuns && req.Run != storage.AgentSessionsOfNoRun {
 		return c.Status(400).JSON(fiber.Map{"error": `run must be "run", "none" or absent`})
 	}
-	if len(req.AlsoRuns) > agentSessionsLimit {
-		return c.Status(400).JSON(fiber.Map{"error": fmt.Sprintf("give at most %d also_runs", agentSessionsLimit)})
-	}
 	if req.Limit < 0 || req.Limit > agentSessionsLimit {
 		return c.Status(400).JSON(fiber.Map{"error": "limit must be from 1 to 500"})
 	}
@@ -150,7 +146,7 @@ func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	defer cancel()
 	sessions, err := h.sessions.AgentSessionList(ctx, projectID, storage.AgentSessionFilter{
 		From: *req.From, To: *req.To, UserID: req.UserID, Repository: req.Repository, Project: req.Project, Run: req.Run,
-		AlsoRuns: req.AlsoRuns, Order: storage.AgentSessionOrder{Sort: req.Sort, Ascending: req.Direction == "asc"},
+		Order: storage.AgentSessionOrder{Sort: req.Sort, Ascending: req.Direction == "asc"},
 	})
 	if err != nil {
 		logger.L.Error("Reading the Agent sessions failed", "project_id", projectID, "error", err)
