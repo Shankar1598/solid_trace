@@ -215,16 +215,6 @@ func (g *GitHub) DefaultBranchFile(ctx context.Context, repository string, paths
 	return "", nil, nil
 }
 
-func (g *GitHub) PRFacts(context.Context, string, int) (PRFacts, error) { return PRFacts{}, nil }
-
-func (g *GitHub) PRCommits(context.Context, string, int) ([]Commit, bool, error) {
-	return nil, false, nil
-}
-
-func (g *GitHub) CommitsAfter(context.Context, string, string, string, time.Time) ([]Commit, error) {
-	return nil, nil
-}
-
 func (g *GitHub) WIPRef(runID string) (string, error) { return wipRef(g.WIPRefs, runID) }
 
 func (g *GitHub) git() gitRemote {
@@ -310,18 +300,21 @@ func (g *GitHub) send(ctx context.Context, action, repository, method, path stri
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	unanswered := func(message, hint string) error {
+		return &Error{Forge: "GitHub", Action: action, Repository: repository, Message: message, Hint: hint, Unanswered: true}
+	}
 	client := g.HTTP
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fail(0, "GitHub did not answer: "+scrub(g.Token, err.Error()), "Try again later; if it stays, check the network to GitHub")
+		return nil, unanswered("GitHub did not answer: "+scrub(g.Token, err.Error()), "Try again later; if it stays, check the network to GitHub")
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if err != nil {
-		return nil, fail(0, "GitHub's answer stopped: "+scrub(g.Token, err.Error()), "Try again later")
+		return nil, unanswered("GitHub's answer stopped: "+scrub(g.Token, err.Error()), "Try again later")
 	}
 	if resp.StatusCode/100 != 2 {
 		status := resp.StatusCode

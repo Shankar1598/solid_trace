@@ -293,18 +293,21 @@ func (b *Bitbucket) send(ctx context.Context, action, repository, method, path s
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	unanswered := func(message, hint string) error {
+		return &Error{Forge: "Bitbucket", Action: action, Repository: repository, Message: message, Hint: hint, Unanswered: true}
+	}
 	client := b.HTTP
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fail(0, "Bitbucket did not answer: "+b.scrub(err.Error()), "Try again later; if it stays, check the network to Bitbucket")
+		return nil, unanswered("Bitbucket did not answer: "+b.scrub(err.Error()), "Try again later; if it stays, check the network to Bitbucket")
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if err != nil {
-		return nil, fail(0, "Bitbucket's answer stopped: "+b.scrub(err.Error()), "Try again later")
+		return nil, unanswered("Bitbucket's answer stopped: "+b.scrub(err.Error()), "Try again later")
 	}
 	if resp.StatusCode/100 != 2 {
 		return nil, fail(resp.StatusCode, b.scrub(errorMessage(resp.StatusCode, data)), bitbucketHint(resp.StatusCode))
@@ -360,16 +363,6 @@ func bitbucketHint(status int) string {
 		return "Bitbucket has a fault: try again later"
 	}
 	return ""
-}
-
-func (b *Bitbucket) PRFacts(context.Context, string, int) (PRFacts, error) { return PRFacts{}, nil }
-
-func (b *Bitbucket) PRCommits(context.Context, string, int) ([]Commit, bool, error) {
-	return nil, false, nil
-}
-
-func (b *Bitbucket) CommitsAfter(context.Context, string, string, string, time.Time) ([]Commit, error) {
-	return nil, nil
 }
 
 func (b *Bitbucket) WIPRef(runID string) (string, error) { return wipRef(b.WIPRefs, runID) }

@@ -2,6 +2,7 @@ package forge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -45,12 +46,14 @@ type Forge interface {
 	// and inline comments, replies, and resolved and deleted ones.
 	PRComments(ctx context.Context, repository string, id int) ([]Comment, error)
 	PostPRComment(ctx context.Context, repository string, id int, comment NewComment) (Comment, error)
+	// PRFacts gives the facts of a PR. With an error, it gives the facts
+	// that it read before the error.
 	PRFacts(ctx context.Context, repository string, id int) (PRFacts, error)
 	// PRCommits gives the PR's commits, oldest first, without the merge
 	// commit. complete is false when the forge cut the list.
 	PRCommits(ctx context.Context, repository string, id int) (commits []Commit, complete bool, err error)
 	// CommitsAfter gives the commits on branch that are not in merge, or
-	// that are not older than since.
+	// that are not older than since, newest first.
 	CommitsAfter(ctx context.Context, repository, branch, merge string, since time.Time) ([]Commit, error)
 }
 
@@ -62,10 +65,36 @@ type PRFacts struct {
 	Base            string
 }
 
+// Commit is a commit on a forge. At is the commit time, zero when the forge
+// gives none.
 type Commit struct {
 	Hash, AuthorEmail, Message string
 	At                         time.Time
 	Bot                        bool
+}
+
+// A search reads at most maxCommitPages pages of at most commitsPerPage
+// commits.
+const (
+	maxCommitPages = 20
+	commitsPerPage = 100
+)
+
+// timeIn reads a time of a forge's answer: nil when it is not a time.
+func timeIn(value string) *time.Time {
+	at, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil
+	}
+	at = at.UTC()
+	return &at
+}
+
+func timeOrZero(at *time.Time) time.Time {
+	if at == nil {
+		return time.Time{}
+	}
+	return *at
 }
 
 type Account struct {
@@ -170,7 +199,15 @@ type Error struct {
 	Status     int
 	Message    string
 	Hint       string
+	// Unanswered is true when the forge gave no whole answer: it is down,
+	// or it is too slow.
+	Unanswered bool
 }
+
+// ErrUnanswered is in the chain of each Error that is Unanswered.
+var ErrUnanswered = errors.New("the forge did not answer")
+
+func (e *Error) Is(target error) bool { return target == ErrUnanswered && e.Unanswered }
 
 func (e *Error) Error() string {
 	var b strings.Builder
