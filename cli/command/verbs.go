@@ -596,8 +596,8 @@ solidtrace schedules delete ID
 			run:      status,
 			help: `solidtrace status
     Inside a Run only: print the Run stage, and the stage of each Build
-    ticket with its title and its count of failed guards. The command
-    always exits 0 when it cannot read, so a Run goes on.
+    ticket with its title and its count of fails. The command always
+    exits 0 when it cannot read, so a Run goes on.
 `,
 		},
 		{

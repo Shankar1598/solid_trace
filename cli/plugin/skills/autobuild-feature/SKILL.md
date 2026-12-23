@@ -34,11 +34,11 @@ These rules of this skill replace those of poteto-mode:
 | Product agent | `opus` `high` | the ask, the design doc, `docs/`, the product's screens and commands | writes the acceptance criteria |
 | Designer | `opus` `high` | the criteria, the design doc, the code | writes the design note |
 | Contract writer | `opus` `high` | the design note, the ticket's id, the ticket's worktree | writes the failing tests of one ticket |
-| Implementer | `sonnet` `high`, or `opus` `high` (step 3, or after one fail) | the brief | makes the contract tests pass |
+| Implementer | `sonnet` `high`, or `opus` `high` (step 3, or after two fails) | the brief | makes the contract tests pass |
 | Verifier | `sonnet` `high` | the brief, the diff command, the live checks | runs the live checks and reads the diff |
-| Clean-up agent | `sonnet` `high` | the diff command, the contract files | runs `deslop`, then `no-comments` |
-| Review-test writer | `sonnet` `high`, or `opus` `high` after one fail | the findings with decision `fix`, the test files and test commands | writes and commits a failing test for each bug finding |
-| Fixer | `sonnet` `high`, or `opus` `high` after one fail | the findings with decision `fix`, the brief | fixes the findings |
+| Clean-up agent | `sonnet` `high`, or `opus` `high` after two fails | the diff command, the contract files | runs `deslop`, then `no-comments` |
+| Review-test writer | `sonnet` `high`, or `opus` `high` after two fails | the findings with decision `fix`, the test files and test commands | writes and commits a failing test for each bug finding |
+| Fixer | `sonnet` `high`, or `opus` `high` after two fails | the findings with decision `fix`, the brief | fixes the findings |
 
 The design note keeps what the designer learned of the code, so each contract writer reads the note and the files of its ticket. Another agent writes the code: an agent that writes the tests and the code writes tests that agree with its code.
 
@@ -111,11 +111,16 @@ With no stages printed, continue from `$run/tickets.tsv` and git.
 
 4. **Record the decisions.** Record a decision block with `solidtrace review block`, as `${CLAUDE_SKILL_DIR}/../code-review/findings.md` says in The decision block, each time you choose between options that a reviewer could choose differently, and each time the person decides something. Tell each subagent to do the same in its own transcript, and give it that file's full path.
 
-5. **Build each ticket on a contract.** For each ticket, in order, keep one fail count that starts at 0.
+5. **Build each ticket on a contract.** Build the tickets in order.
 
-   **The fail rule.** A failed guard, a failed verify, or a review test that is not red (step 6.1) is one fail: add 1 to the fail count. It holds for the implementer, and for the review-test writer and the fixer of step 6.
-   - **Sonnet fails once:** spawn a fresh agent for the same role with `opus` and `high`, the brief and the outputs, and record a decision block.
-   - **Opus fails once**, also when it was the first agent: stop the build and ask for a person, as `${CLAUDE_SKILL_DIR}/rare-cases.md` › Opus failed says. Read it before you do anything else.
+   **The fail rule.** A red check, a guard or a verify that fails because of an agent's work is one fail of that agent. Each agent has its own count. The tests that an agent runs before it says that it is done do not count.
+   - **First fail of an agent:** resume it with the output of the check.
+   - **Second fail of a Sonnet agent:** spawn a fresh agent for the same role with `opus` and `high`, the brief and the outputs, and record a decision block.
+   - **Second fail of an Opus agent:** stop the build and ask for a person, as `${CLAUDE_SKILL_DIR}/rare-cases.md` › Opus failed says. Read it before you do anything else.
+   - **After each retry**, run the failed check again. After a failed verify, run the guard, then spawn a fresh verifier.
+   - **Record each fail** with `solidtrace ticket <id> fail`. Leave the record out in steps 5.2, 7 and 8: the Dispatcher does not apply it there.
+
+   **A setup fault is not a fail.** It is a check that failed for a reason outside the agent's work: it ran in the wrong folder, a fact is missing or belongs to another ticket (such as a path that you told the agent to change but did not add), another process had the test database or the port, or a service was down. Repair the cause, and run the check again. When the same setup fault comes back after the repair, stop as Opus failed says. A file outside the ticket's paths that the agent changed on its own is a fail.
 
    **A ticket with no code to test**, such as docs or a schema dump, gets no contract: skip 5.1 and 5.2, add no `test` fact, and run `solidtrace ticket <id> red` to move it to `build`. The guard then checks its commits and its paths only. The rest of step 5 stays the same.
 
@@ -128,14 +133,14 @@ With no stages printed, continue from `$run/tickets.tsv` and git.
    ```
 
    1. **Contract.** Spawn a fresh contract writer in the ticket's worktree, with the path of `design.md` and the ticket's id. It writes tests from the ticket's criteria that fail now and pass when the ticket is done, and commits them alone, with the trailer `Contract: <ticket>`. After the commit, it runs `ticket <id> contract` (see "The stages"). It replies with the commit's SHA in each repository and the commands that run the tests, relative to the repository's root. Its brief says that they name no worktree: step 7 runs the same commands on the feature branch. Add each SHA as a `contract` fact and each command as a `test` fact.
-   2. **Red check.** Run `step.sh "$run" red <ticket>`. Each command must be red, and fail on an assertion, not on a build or load error. When one is not, resume the contract writer once with the output. When it is still not red on an assertion, stop as the fail rule says.
+   2. **Red check.** Run `step.sh "$run" red <ticket>`. Each command must be red, and fail on an assertion, not on a build or load error. When one is not, follow the fail rule.
    3. **Build.** Write the brief: the goal, the ticket's criteria, the design note's path, the paths that the ticket may change, the test commands, the live check, and what is out of scope. Spawn the implementer, with `opus` when you accepted the note's mark in step 3. Its rules: make the contract tests pass and commit; never change a contract test; when a test looks wrong, stop and say why. When it stops so, follow `${CLAUDE_SKILL_DIR}/rare-cases.md` › A contract test looks wrong.
-   4. **Guard.** Run `step.sh "$run" guard <ticket>`. It records `guard` when it passes and `fail` when it fails. When it fails, follow the fail rule.
+   4. **Guard.** Run `step.sh "$run" guard <ticket>`. It records `guard` when it passes, and nothing when it fails. When it fails, follow the fail rule.
    5. **Verify.** Spawn a fresh verifier. Give it the brief, the command `git diff <ticket start> HEAD` in each repository, and the live check, but not the implementer's report. It does two things, and replies pass or fail with the output of each command:
       - It runs the live check itself.
       - It reads the diff for code that only passes the tests: a test value in the code, a special case for the test's input, a path that never runs.
 
-      When it passes, run `solidtrace ticket <id> verified`. When it fails, run `solidtrace ticket <id> fail`, and follow the fail rule with its reply as the output.
+      When it passes, run `solidtrace ticket <id> verified`. When it fails, follow the fail rule with its reply as the output.
    6. **Clean up.** Spawn a fresh clean-up agent in the worktree. Its brief:
       - Run `deslop`, then pstack's `no-comments`, on `git diff <ticket start> HEAD`, and commit.
       - `deslop` is the first that exists of `"$(git rev-parse --show-toplevel)/.claude/skills/deslop/SKILL.md"`, `~/.claude/skills/deslop/SKILL.md` and `${CLAUDE_SKILL_DIR}/../deslop/SKILL.md`.
@@ -143,7 +148,7 @@ With no stages printed, continue from `$run/tickets.tsv` and git.
 
       Then run the guard again. When it passes, run `solidtrace ticket <id> cleaned`. When it fails, follow `${CLAUDE_SKILL_DIR}/rare-cases.md` › The guard failed after the clean-up.
    7. **Review.** Run `solidtrace:code-review` with the Skill tool once in this session on the ticket's commits. Decide its findings as it says. When a finding has the decision `fix`, run `solidtrace ticket <id> fix`, then fix the findings with the fix round below, not by hand. A finding that breaks the design is a new ticket, with all of step 5: first run `solidtrace ticket <new id> add --title "<title>"`.
-   8. **Log.** Add one line to `$run/tickets.tsv`: the ticket, the implementer's model, the fail count, and the tokens of each subagent of the ticket, from the end notice of each. Then move the feature branch forward, and run `solidtrace ticket <id> done`.
+   8. **Log.** Add one line to `$run/tickets.tsv`: the ticket, the implementer's model, the total fail count of its agents, and the tokens of each subagent of the ticket, from the end notice of each. Then move the feature branch forward, and run `solidtrace ticket <id> done`.
 
 6. **The fix round.** Each fix that a review asks for runs so. The guard of a fix round in step 5 is `step.sh "$run" guard <ticket>`. In step 8 the work is on the feature branch, and the guard is `step.sh "$run" guard branch`: the guard of one ticket fails there on the files of the other tickets. Each ticket is done in step 8, so the brief of 6.1 has no `ticket <id> contract` record, and you run no `ticket <id> fixed`. A `red` record there is not applied. This is expected.
    1. **The tests.** For the findings of type bug with decision `fix`, spawn a fresh review-test writer. A code-quality finding gets no test. Give it each finding, the ticket's test files and its `test` commands. Its brief:

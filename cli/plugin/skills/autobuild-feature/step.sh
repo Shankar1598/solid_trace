@@ -23,8 +23,9 @@
 # red    runs each test command of the ticket. A test command that passes is not red.
 #
 # It records the stages with the solidtrace CLI: "add branch <repository> start" records the Run stage criteria,
-# a red check where each command is red records "ticket <ticket> red", and "guard <ticket>" records
-# "ticket <ticket> guard" when it passes and "ticket <ticket> fail" when it fails. "guard branch" records nothing.
+# a red check where each command is red records "ticket <ticket> red", and a "guard <ticket>" that passes records
+# "ticket <ticket> guard". A check that fails records nothing: the lead decides if it is a fail of an agent, and
+# records it. "guard branch" records nothing.
 # A record never changes the exit code or the stdout. Its output goes to stderr. With no solidtrace, or one
 # that has no such command, it is one note line at most.
 #
@@ -124,7 +125,5 @@ while IFS= read -r repo; do
   echo "== $repo"
   (cd "$repo" && "$here/guard.sh" "${args[@]}") || failed=1
 done <<<"$repos"
-if [[ $ticket != branch ]]; then
-  if ((failed)); then record ticket "$ticket" fail; else record ticket "$ticket" guard; fi
-fi
+[[ $ticket == branch ]] || ((failed)) || record ticket "$ticket" guard
 exit "$failed"

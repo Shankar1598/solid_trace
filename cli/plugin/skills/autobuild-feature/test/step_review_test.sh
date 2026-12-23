@@ -62,20 +62,17 @@ call() {
   serr=$(<"$tmp/stderr") log=$(<"$cli_log")
   out="exit $code; solidtrace got: ${log//$'\n'/, }; stderr: ${serr//$'\n'/ / }"
 }
-# n <text> <line>: how many lines of <text> are exactly <line>.
-n() { grep -cxF -- "$2" <<<"$1" || true; }
 lines() { if [[ -z $1 ]]; then echo 0; else wc -l <<<"$1"; fi; }
 
 (cd api && echo b >app/b.txt && git add . && git commit -qm "Change api")
 (cd schema && mkdir -p docs && echo x >docs/notes.md && git add . && git commit -qm "Note it")
 call "$recorder" guard T1
-check "a guard that fails in one of two repositories records one fail and no guard" \
-  '((code == 1)) && [[ $(n "$log" "ticket T1 fail") == 1 && $(n "$log" "ticket T1 guard") == 0 && $(lines "$log") == 1 ]]'
+check "a guard that fails in one of two repositories records nothing" '((code == 1)) && [[ -z $log ]]'
 
 (cd schema && git rm -q docs/notes.md && git reset -q --hard HEAD~1)
 call "$recorder" guard T1
-check "a guard that passes in both repositories records one guard and no fail" \
-  '((code == 0)) && [[ $(n "$log" "ticket T1 guard") == 1 && $(n "$log" "ticket T1 fail") == 0 && $(lines "$log") == 1 ]]'
+check "a guard that passes in both repositories records one guard" \
+  '((code == 0)) && [[ $log == "ticket T1 guard" ]]'
 
 call "$noisy" guard T1
 check "the output of a record that fails reaches stderr" '((code == 0)) && [[ $serr == *"could not record: boom"* ]]'

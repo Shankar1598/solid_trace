@@ -23,7 +23,10 @@ The implementer stopped and said why. Decide.
 
 ## The guard failed after the clean-up
 
-`step.sh` recorded `fail`, and the ticket is in `build` again. Follow the fail rule of step 5. When the guard passes, `step.sh` records `guard` and the ticket is in `verify`: run `solidtrace ticket <id> verified`, then `solidtrace ticket <id> cleaned`.
+Follow the fail rule of step 5.
+
+- **A fail of the clean-up agent:** your `fail` record moves the ticket back to `build`. When the guard passes, `step.sh` records `guard` and the ticket is in `verify`: run `solidtrace ticket <id> verified`, then `solidtrace ticket <id> cleaned`.
+- **A setup fault:** the ticket stays in `clean_up`. When the guard passes, run `solidtrace ticket <id> cleaned`.
 
 ## Merging the trunk
 

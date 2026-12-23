@@ -209,7 +209,6 @@ call "$recorder" "$r1" guard T1
 guard_fail=$log guard_fail_code=$code
 call "$recorder" "$r1" guard branch
 branch_fail=$log branch_fail_code=$code
-same "a guard that fails" 1 1 "$r1" guard T1
 
 (echo 'a() { echo 1; }; b() { echo 1; }' >app/lib.sh && git commit -qam "Build b")
 call "$recorder" "$r1" guard T1
@@ -217,9 +216,9 @@ guard_pass=$log guard_pass_code=$code
 call "$recorder" "$r1" guard branch
 out="guard T1 fails: exit $guard_fail_code, got: $guard_fail; passes: exit $guard_pass_code, got: $guard_pass"
 out+="; guard branch fails: got: $branch_fail; passes: exit $code, got: $log"
-check "guard records the ticket's guard when it passes and fail when it fails, and guard branch records nothing" \
+check "guard records the ticket's guard when it passes and nothing when it fails, and guard branch records nothing" \
   '((guard_fail_code == 1 && guard_pass_code == 0 && branch_fail_code == 1 && code == 0)) &&
-   [[ $guard_fail == "ticket T1 fail" && $guard_pass == "ticket T1 guard" && -z $branch_fail && -z $log ]]'
+   [[ -z $guard_fail && $guard_pass == "ticket T1 guard" && -z $branch_fail && -z $log ]]'
 same "a guard that passes" 1 0 "$r1" guard T1
 
 # in_run <fake> <step.sh arguments>: the call as in a factory Run, with the agent's socket set.
