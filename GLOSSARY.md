@@ -388,6 +388,10 @@ _Avoid_: open run, running run
 A **Run** that can no longer continue, because its PR is merged or declined, or 30 days have passed since its last activity (the end of an Execution or a message it accepted). A Run that is done with no PR, failed or stopped is neither active nor closed.
 _Avoid_: finished run, ended run
 
+**Runs board**:
+The default view of the Runs page: a card for each **Active Run**, in the columns Queued, Criteria, Design, Build, Final review, PR open and No stages. A queued Run is in Queued, else a Run with an open PR is in PR open, else a Run is in the column of its **Run stage**. A **Dev environment** is not on it. The other view of the page is the List view. It is not the Build tickets board of one Run, which shows its **Build tickets**.
+_Avoid_: Kanban, board (alone), Run board
+
 **Execution**:
 One time that a **Run** works on a machine, until it ends, waits for a person or an account limit, or is stopped. An answer, PR feedback or a take-over continues the Run in a new Execution. While the Run's agent owes a report (it has not reported, or a message came after its last report), the Execution waits for the agent's subagents that run in the background. A command that a subagent leaves running is a background task: the Execution does not wait for it.
 _Avoid_: attempt, retry, allocation

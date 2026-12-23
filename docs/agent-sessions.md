@@ -920,13 +920,28 @@ The wrapper's Stop hook checks each stop of a headless Run's agent:
 
 ## Read the Runs
 
-Each member opens **Kitchen** → **Runs**. The page reads the Runs from the Organization's Dispatcher. It shows each Run that was made at or before the end of the time range (30 days if you set no range) and whose last event is at or after the start of the range. Each Run shows as it is now: the state and its reason, the title and the Run id, the Project, the repository, the trigger, who started it and the time of the last event. Active Runs come first, then the latest event first.
+Each member opens **Kitchen** → **Runs**. The page reads the Runs from the Organization's Dispatcher. It has two views, **Board** and **List**, and the URL keeps the view (`view=board` or `view=list`), so a link opens the same view.
+
+**The Runs board** is the default view. It shows the Active Runs of now, each in exactly one column:
+
+| Column | Runs |
+|---|---|
+| Queued | a queued Run, also one with an open PR |
+| Criteria, Design, Build, Final review | a Run at that Run stage |
+| PR open | a Run with an open PR, or at the Run stage PR |
+| No stages | each other Run |
+
+A card shows the title, who started the Run, "N of M tickets done" when the Run has Build tickets (M also counts the dropped ones), and **Needs you**, **Taken over** or **Waits on an account limit** when that is true. Click a card to open the Run page. Filter by **Project**. Dev environments are not on the board: a line under it says how many are in the List view. The board shows at most 500 Runs.
+
+While the board is open and its tab is visible, it reads the Dispatcher again each 5 seconds, with no page load. After a failed read, it keeps the last cards, says why, and waits longer, at most 60 seconds.
+
+**The List view** shows each Run that was made at or before the end of the time range (30 days if you set no range) and whose last event is at or after the start of the range. Each Run shows as it is now: the state and its reason, the title and the Run id, the Project, the repository, the trigger, who started it and the time of the last event. Active Runs come first, then the latest event first. A URL with `state`, `range`, `from` or `to` and no `view` also opens the List view.
 
 - Filter by **Project** and by **State**. **Waiting on a person** shows the Runs that wait for an answer, in one click; click it again to see all states. The filters are in the page's URL, so you can share a filtered view.
 - Each Run that is not closed has an event in the last 30 days, because a Run closes after 30 days with no activity. To see older Runs, set a longer range.
 - Click a Run's title to open its page.
 - A time with "about" is an estimate: the Run had no event since the Dispatcher's upgrade to v0.36.0, and the Dispatcher did not record the time of an event before that. The next event of the Run gives the exact time.
-- When the Dispatcher does not answer, the page shows "Kitchen is unreachable" with the Dispatcher's address, and no Runs. When the Dispatcher is older than v0.36.0, the page says that the Dispatcher needs an upgrade, with its version.
+- When the Dispatcher does not answer, both views show "Kitchen is unreachable" with the Dispatcher's address. When the Dispatcher is older than v0.36.0, they say that the Dispatcher needs an upgrade, with its version.
 - A [dev environment](#work-in-a-dev-environment) has **Dev environment** and its machine kind below its id.
 
 ## Read a Run
@@ -969,7 +984,7 @@ Console makes one Dashboard, **Factory**, for each Organization, so that you see
 
 The Dispatcher sends each run event at least once, so a `closed` event can come two times. Each Query has a `distinct` stage on the time, `run.id`, `run.seq` and its value, so that a Run counts one time. The Queries are in `console/config/factory_dashboard_queries.yml`, and EventStore's tests run them on closed run events.
 
-Console makes the Dashboard one time, when it first sees Factory settings of the Organization: when an Admin saves them in a Project's Factory section; at the next read of a Factory section that has settings (a save with the CLI or the API does not pass Console); or at the first read of the Runs page that finds a Run. It needs the Agent Project, so an Organization with none gets it at a later read. After that, Console never makes it again, also when a member deletes it. Any member can change or delete the Dashboard.
+Console makes the Dashboard one time, when it first sees Factory settings of the Organization: when an Admin saves them in a Project's Factory section; at the next read of a Factory section that has settings (a save with the CLI or the API does not pass Console); or at the first load of the Runs page that shows a Run. It needs the Agent Project, so an Organization with none gets it at a later read. After that, Console never makes it again, also when a member deletes it. Any member can change or delete the Dashboard.
 
 **Take over** a running Run with `solidtrace take-over <run id>`. The Run's agent stops, and its Agent session continues in a terminal on the same VM, in a new Execution. The command prints the VM and waits until the terminal is ready. While it waits, it shows each start step with its time, as `solidtrace env start` does (see "Work in a dev environment" below). The Run's answer gives the take-over Execution's `ready_at` when its terminal runs. Then the command attaches you: it runs the attach command with `sh -c`, in your terminal and with your environment. The Dispatcher makes the attach command from the operator's VM-ssh setting, `DISPATCHER_VM_SSH`. An example is `ssh <vm> -t sudo -u <run user> hc attach take-over`. Ctrl-C during the wait stops the wait, not the take-over. Ctrl-C in the terminal goes to the Agent session. When you leave the terminal with Ctrl-\, the take-over goes on. Then `solidtrace attach <run id>` attaches you again, and `solidtrace hand-back` gives the Run back to the agent. When you exit the Agent session, the take-over Execution ends some seconds later, after the wrapper saves your work. So the CLI reads the Run for about 3 seconds and says how the take-over ended. When the Execution still runs after that, the CLI cannot tell if you left the terminal or exited the Agent session. Then it says both, and `solidtrace runs get <run id>` shows if the take-over ended. When the attach command fails, the CLI gives its exit code and the command. Then you can run the command again, or get access to the VM. With `--no-attach`, or when stdin or stdout is not a terminal, the command does not wait and does not attach you. This is the case in an agent's shell or a script. The command prints the VM and the attach command at once, or says that the Run is queued. An Execution on a VM of an older agent image has no attach command, and neither has an Execution that started before the Dispatcher's upgrade. Then the CLI says so. The CLI runs an attach command only when it comes from a Dispatcher of the CLI's release (the Execution's `terminal` field). With an older Dispatcher, the CLI prints the attach command, does not run it, and does not wait. The CLI also runs it only when the Dispatcher URL is `https`, a loopback address or `localhost`, or a tailnet address (in `100.64.0.0/10`, or a name that ends in `.ts.net`) that the CLI reaches with no proxy. Over plain `http` to another address or through a proxy (`HTTP_PROXY`, unless `NO_PROXY` names the host), a person who can change the traffic can change the command, so the CLI prints the command with the reason, and does not run it. During the take-over, the Stop hook does not ask for a report. A message to the Run is kept, and starts a new Execution when the take-over ends. When you exit the Agent session with no report, the Run waits on a person with the reason "take-over ended with no report". A report of done gives done. At the end of the take-over, the wrapper saves the work that you did not commit. The Run's next Execution restores it (see the work-in-progress save below).
 
@@ -1126,7 +1141,7 @@ When one of these writes fails, the dev environment starts. The shell starts wit
 
 **List** your dev environments that are not ended with `solidtrace env list`. It gives the id, the machine kind, the branch, the state, `ready` (`yes` when the shell is ready) and `data_disk` (the name of its data disk, empty before the create of its VM).
 
-**Follow** it in Console. The Runs page shows **Dev environment** and the machine kind on its row. Its Run page shows the machine kind, the VM, the attach command, the data disk, and each start step with its time and the seconds from the step before: queued, VM ready, cloned, setup returned and shell ready. So you see which step is slow. The page has no PR, report, Artifacts or memory part. A dev environment takes no message, take-over or hand-back: the Dispatcher refuses them.
+**Follow** it in Console. The List view of the Runs page shows **Dev environment** and the machine kind on its row. Its Run page shows the machine kind, the VM, the attach command, the data disk, and each start step with its time and the seconds from the step before: queued, VM ready, cloned, setup returned and shell ready. So you see which step is slow. The page has no PR, report, Artifacts or memory part. A dev environment takes no message, take-over or hand-back: the Dispatcher refuses them.
 
 **Stop** it with `solidtrace stop <run id>`, the Stop button on its Run page, or the MCP tool `stop_run`. It also ends by itself:
 

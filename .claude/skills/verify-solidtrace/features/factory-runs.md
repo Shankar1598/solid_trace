@@ -7,7 +7,8 @@ A Run is one piece of work that the factory's Dispatcher gives to an agent. A me
 - `runs-factory-section`: an admin edits `#factory-repository` in `[data-section="factory"]` on the Project page, and a member sees it `readonly`.
 - `runs-cli-settings`: `solidtrace connections set forge` and `solidtrace projects set|get` from an admin. A member's token is refused with `only an Admin`.
 - `runs-start-cli`: `solidtrace start --project <slug> "<prompt>"` prints `Run <id> is queued.` and the Run page's URL.
-- `runs-list`: `/<org>/runs` has `tr[data-run="<id>"]` with the state (`Running`, `Stopped`, ...) and the prompt.
+- `runs-list`: `/<org>/runs?view=list` has `tr[data-run="<id>"]` with the state (`Running`, `Stopped`, ...) and the prompt.
+- `runs-board`: `/<org>/runs` has `[data-run-column="<key>"]` (`queued`, `criteria`, `design`, `build`, `final_review`, `pr_open`, `no_stages`) with a `[data-run-card="<id>"]` for each Active Run that is not a dev environment. It reads the Runs again each 5 s.
 - `runs-page`: `/<org>/runs/<id>` shows the Run id, `[data-section="events"] [data-event=...]`, `[data-section="executions"]`, `[data-section="report"]` and `[data-section="interventions"]`.
 - `runs-stop`: `[data-action="stop-run"]` (a confirm dialog) ends the Execution. Events `execution_ended` and `stop` appear, the intervention says `by <email>`, and the button goes away.
 - `runs-token-scope`: the Execution's token gets 200 on its own Agent session, 403 on another, and 401 after the Execution.
@@ -30,6 +31,7 @@ Preconditions:
 - At least 3 GB of memory is free. The flow runs Chromium, the Dispatcher and wrapper processes next to the stack.
 
 - **Admin settings, read-only member.** `"$V" flow -- e2e/flows/runs.spec.ts -g "only an Admin"`. Pass: the repository saves and reloads, `solidtrace projects get` shows it with `forge`, and the member's field is `readonly` and has no `Save` button.
+- **The Runs board.** `"$V" flow -- e2e/flows/runs-board.spec.ts`. It needs no kill boundary: a fake Dispatcher (`console/e2e/support/fakeDispatcher.ts`) gives the Runs. Pass: each Active Run is in one column, a card moves with no page load, a hidden tab sends no request, the waits grow after failed reads, and the URL keeps the view.
 - **Start, follow and stop a Run.** `"$V" flow -- e2e/flows/runs.spec.ts`. Pass: the member's `solidtrace start` exits 0 with `Run <id> is queued.`, and `tr[data-run=<id>]` shows `Running` and then `Stopped`. The Run page has one `execution_started` event, then `execution_ended` and `stop` events after the Stop button. The intervention names `member@solidtrace.local`, and the token is 403 on a different Agent session and 401 after the end.
 - **Resume in a second Execution.** `"$V" flow -- e2e/flows/runs.spec.ts` (the last test, which needs the first one). Pass: after `solidtrace message` to the done Run, the second Execution's token is for the same Agent session, its wrapper log (`second-execution-wrapper.log` in the test's evidence folder, from the control API's `GET /executions/<id>/output`) has no `wrapper: restore:` line, and its harness' arguments (`second-harness-args.txt`) have `--resume <session id>`.
 - **Integration and Issue Runs.** `"$V" flow -- e2e/flows/factory-integration.spec.ts`. Pass: one Run with the heading `Cause report`, and the Issue's `Comments` tab has a comment by the link `Factory`.
