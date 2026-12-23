@@ -985,6 +985,28 @@ The `closed` run event of a Run carries its totals, so that you can measure the 
 
 Each event also has the PR outcome (`run.pr.outcome`), the trigger (`run.trigger`) and the Project (`factory.project`).
 
+### The outcome row of a PR
+
+When a Run's PR is merged or declined, the Dispatcher makes one [outcome row](../GLOSSARY.md) for it. It then reads the values from Bitbucket or GitHub, apart from the close: a forge that is slow or down does not delay the close of a Run. `get_run` gives the row as `outcome`. No page shows it.
+
+The Dispatcher also sends the row as a run event with the kind `outcome_row`, for Queries and Charts on the Agent Project. The first event comes when the values are final. For a merged PR, a second one comes when the search for a revert ends. A Run can thus have two of them: take the one with the highest `run.seq`. An `outcome_row` event does not change the time of the Run's last event. Its Attributes:
+
+- `outcome.pr_id`, and `outcome.result`: `merged` or `declined`.
+- `outcome.open_seconds`: from the opening of the PR to its merge or decline.
+- `outcome.people_commits`: the commits that people pushed to the PR after the agent's last commit. Commits of bots do not count.
+- `outcome.final`: true when the Dispatcher reads these values no more.
+- `outcome.revert_state`: `not_merged` (the PR was declined), `watching`, `found`, `none` or `unknown`. `outcome.revert_commit` and `outcome.revert_at` have the commit of the revert and its time, and are empty when there is none.
+
+A value that the forge does not give is the text `unknown`, never 0. In a Query, read a number with `.:Float64`, which gives NULL for that text. These values are unknown:
+
+- `people_commits`, when no commit of the PR is from the agent, or when the PR has more than 250 commits on GitHub.
+- `open_seconds`, for a fast-forward merge on Bitbucket: Bitbucket gives no time of that merge.
+- Each value that the Dispatcher could not read for 24 hours. It tries again every 5 minutes, and its log says why a read failed.
+
+**The search for a revert** reads the commits of the base branch after the merge, one time each hour for 14 days, and one last time at the end. A commit is the revert when its message has `This reverts commit <hash>` with 12 or more characters of the merge commit's hash, or on GitHub `Reverts <owner>/<repo>#<number>`. A revert with another text is not found. The state is `none` when the last search found no revert. It is `unknown` when the last search failed for 24 hours, or when no search was possible, because the forge gave no base branch or no merge commit. A search that needs more than 20 pages of 100 commits fails.
+
+A PR that was decided before the Dispatcher's upgrade to v0.36.0 has no outcome row. A PR that is decided after its Run closed for no activity has none too.
+
 ### The starter Factory Dashboard
 
 Console makes one Dashboard, **Factory**, for each Organization, so that you see if the factory pays for itself. It is on the Agent Project, has a Dashboard filter, **Project**, and shows 30 days. Its four Charts read the `closed` run events:
