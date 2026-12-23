@@ -1,12 +1,12 @@
 ---
 name: autobuild-feature
-description: Build a feature end to end with no work by hand from the lead. Opus agents write the acceptance criteria, the design and a contract of failing tests for each ticket. Sonnet agents build, verify and clean up each ticket. A script checks that no contract test changed. A SolidTrace code-review runs after each ticket and open-pr at the end.
+description: Build a feature end to end with no work by hand from the lead. Not for a one-line change. Opus agents write the acceptance criteria, the design and a contract of failing tests for each ticket. Sonnet agents build, verify and clean up each ticket. A script checks that no contract test changed. A SolidTrace code-review runs after each ticket and open-pr at the end.
 disable-model-invocation: true
 ---
 
 # Autobuild feature
 
-The person typed this command to start the build. Build what `$ARGUMENTS` names: a task, a design doc (a path), or tracker tickets (a Linear id or link). When the arguments ask for a local PR, for example `use local pr`, the PR is local (step 8), and the rest of the arguments name the task. With no task in the arguments, build the spec or the task of this conversation: the newest one that the person wrote, approved, or asked you to write. With none of them, ask for the task and stop.
+The person typed this command to start the build. Build what `$ARGUMENTS` names: a task, a design doc (a path), or tracker tickets (a Linear id or link). When the arguments ask for a local PR, for example `use local pr`, the PR is local (step 8). The words `unattended` and `wait for approval` select who approves the acceptance criteria (**One question**, below). The rest of the arguments name the task. With no task in the arguments, build the spec or the task of this conversation: the newest one that the person wrote, approved, or asked you to write. With none of them, ask for the task and stop.
 
 You are the lead. You run the steps, decide, run short commands (`step.sh`, the test commands, `git`, `solidtrace review`), and write the briefs, the PR body and the final reply. You write no code and no tests, and you change no file of the repository by hand. A subagent does each change. You write the files of `$run` (below) yourself.
 
@@ -21,7 +21,7 @@ These rules of this skill replace those of poteto-mode:
 - **Clean-up.** `deslop` and `no-comments` run only in the clean-up steps (5.6, 7 and 8), by the clean-up agent. Not before each commit or each review.
 - **Agents.** Each role is `subagent_type: "pstack:poteto-agent"`. Pass `model` and `effort` on each spawn. The first line of each brief is `Read <pstack>/skills/poteto-mode/worker.md before anything else.`, with the full path.
 - **Resume within a ticket.** When an agent must do more work on its own ticket, resume it with `SendMessage`. Spawn a fresh one only when the resume fails, or when the fail rule of step 5 says so. Each ticket starts with fresh agents: a resumed agent reads its whole history again on each reply, so an agent carried from ticket to ticket costs more on each ticket.
-- **One question.** Ask the person only at step 2, to approve the acceptance criteria that an agent wrote. In `-p` mode, ask in plain text. After step 2, ask nothing, except when the fail rule of step 5 stops the build. A product question that comes up later goes in the final reply as open.
+- **One question.** An **attended** build asks the person only at step 2, to approve the acceptance criteria that an agent wrote. In `-p` mode, ask in plain text. An **unattended** build asks nothing: where step 2 says to ask the person, decide, and record the decision. The arguments select it: `wait for approval` is attended, and `unattended` is unattended. With neither, a factory Run (`SOLIDTRACE_AGENT_SOCKET` is set) is unattended, and each other build is attended. After step 2, ask only when the fail rule of step 5 stops the build. A product question that comes up later goes in the final reply as open.
 - **No rebase after a contract.** Do not rebase or squash a commit after a contract commit, except the rebase of step 5.3. A rebase changes the contract SHAs, and the guard then fails.
 - **No side PRs.** A fix that the goal needs is a ticket. Each other problem that you find goes in the final reply.
 - **No heartbeat.** Do not start `/loop`. The end of each subagent wakes you.
@@ -84,10 +84,12 @@ With no stages printed, continue from `$run/tickets.tsv` and git.
 
 2. **Get the acceptance criteria.**
    - When the task gives criteria (a tracker ticket, a design doc, or the person's text), use them as they are written. Read a tracker ticket with the tracker's MCP tools of this session. Number the criteria `AC1`, `AC2` and on, in their order. Do not change a criterion. When one is wrong or cannot be done, move it out with a decision block, or ask the person when it changes what the person sees.
-   - When the task gives no criteria, spawn the product agent. It writes criteria that a person can see and check, from the ask, the design doc, `docs/`, and the product's screens and commands. Not from the low-level code. Show the criteria to the person, and ask the person to approve them. Wait.
+   - When the task gives no criteria, spawn the product agent. It writes criteria that a person can see and check, from the ask, the design doc, `docs/`, and the product's screens and commands. Not from the low-level code. You write them in `$run/acceptance.md`. Then:
+     - **Unattended:** record a decision block that says that nobody approved these criteria, and continue.
+     - **Attended:** show the criteria to the person, ask the person to approve them, and wait. In a Run, do this as `${CLAUDE_SKILL_DIR}/rare-cases.md` › The approval in a Run says.
    - The ticket of the build is the tracker ticket, the design doc (its path is its id), or `$run/acceptance.md` for criteria that the person or the product agent wrote. Write that file with the title on the first line and one criterion on each line.
 
-3. **Design.** One designer for the whole build writes the design. With a design doc, it settles only what the doc leaves open, and it uses the doc's tickets in the doc's order. With no design doc, it settles the full design and splits the work into tickets. It writes `$run/design.md`: two shapes, the shape that it picks and why, the files, the data shape, and the tickets in order, each with its criteria, the paths that it may change in each repository, and its live check (a named flow or command, and what it must show to pass). A one-line task is one ticket. The designer marks a ticket `implementer: opus`, with a reason, only when the ticket's main risk is one that its contract tests cannot check: a race, a migration of live data, a security boundary, or performance.
+3. **Design.** One designer for the whole build writes the design. With a design doc, it settles only what the doc leaves open, and it uses the doc's tickets in the doc's order. With no design doc, it settles the full design and splits the work into tickets. It writes `$run/design.md`: two shapes, the shape that it picks and why, the files, the data shape, and the tickets in order, each with its criteria, the paths that it may change in each repository, and its live check (a named flow or command, and what it must show to pass). The designer marks a ticket `implementer: opus`, with a reason, only when the ticket's main risk is one that its contract tests cannot check: a race, a migration of live data, a security boundary, or performance.
 
    **Limits of the design.** The designer reads code and decides. Its brief asks for no more checks than these:
    - **No test runs.** The note names the test commands of each ticket, from the repository's docs, scripts or CI files. The designer does not run or time them: the red check (step 5.2) runs the contract's commands before another agent writes the code.
@@ -135,7 +137,7 @@ With no stages printed, continue from `$run/tickets.tsv` and git.
    1. **Contract.** Spawn a fresh contract writer in the ticket's worktree, with the path of `design.md` and the ticket's id. It writes tests from the ticket's criteria that fail now and pass when the ticket is done, and commits them alone, with the trailer `Contract: <ticket>`. After the commit, it runs `ticket <id> contract` (see "The stages"). It replies with the commit's SHA in each repository and the commands that run the tests, relative to the repository's root. Its brief says that they name no worktree: step 7 runs the same commands on the feature branch. Add each SHA as a `contract` fact and each command as a `test` fact.
    2. **Red check.** Run `step.sh "$run" red <ticket>`. Each command must be red, and fail on an assertion, not on a build or load error. When one is not, follow the fail rule.
    3. **Build.** Write the brief: the goal, the ticket's criteria, the design note's path, the paths that the ticket may change, the test commands, the live check, and what is out of scope. Spawn the implementer, with `opus` when you accepted the note's mark in step 3. Its rules: make the contract tests pass and commit; never change a contract test; when a test looks wrong, stop and say why. When it stops so, follow `${CLAUDE_SKILL_DIR}/rare-cases.md` › A contract test looks wrong.
-   4. **Guard.** Run `step.sh "$run" guard <ticket>`. It records `guard` when it passes, and nothing when it fails. When it fails, follow the fail rule.
+   4. **Guard.** Run `step.sh "$run" guard <ticket>`. It records `guard` when it passes. When it fails, follow the fail rule.
    5. **Verify.** Spawn a fresh verifier. Give it the brief, the command `git diff <ticket start> HEAD` in each repository, and the live check, but not the implementer's report. It does two things, and replies pass or fail with the output of each command:
       - It runs the live check itself.
       - It reads the diff for code that only passes the tests: a test value in the code, a special case for the test's input, a path that never runs.
@@ -144,7 +146,7 @@ With no stages printed, continue from `$run/tickets.tsv` and git.
    6. **Clean up.** Spawn a fresh clean-up agent in the worktree. Its brief:
       - Run `deslop`, then pstack's `no-comments`, on `git diff <ticket start> HEAD`, and commit.
       - `deslop` is the first that exists of `"$(git rev-parse --show-toplevel)/.claude/skills/deslop/SKILL.md"`, `~/.claude/skills/deslop/SKILL.md` and `${CLAUDE_SKILL_DIR}/../deslop/SKILL.md`.
-      - Never change a contract file. Encode no constraint (the build is unattended). Report open each fix that needs a new shape.
+      - Never change a contract file. Encode no constraint (nobody answers a question here). Report open each fix that needs a new shape.
 
       Then run the guard again. When it passes, run `solidtrace ticket <id> cleaned`. When it fails, follow `${CLAUDE_SKILL_DIR}/rare-cases.md` › The guard failed after the clean-up.
    7. **Review.** Run `solidtrace:code-review` with the Skill tool once in this session on the ticket's commits. Decide its findings as it says. When a finding has the decision `fix`, run `solidtrace ticket <id> fix`, then fix the findings with the fix round below, not by hand. A finding that breaks the design is a new ticket, with all of step 5: first run `solidtrace ticket <new id> add --title "<title>"`.
@@ -166,6 +168,7 @@ With no stages printed, continue from `$run/tickets.tsv` and git.
    - Skip its `deslop` and `no-comments` steps when no commit changed code after the last clean-up (step 5.6 or 7). Else give them to a fresh clean-up agent.
    - Fix each finding of the final reviews (deep review, HA, security) and each `not_proved` criterion with the fix round of step 6, not by hand.
    - Tell its acceptance checker that the build has a final live run: it proves the criteria with the tests and the code, and runs no live check.
+   - **Criteria that nobody approved.** When the product agent wrote the criteria of an unattended build, list each one in the PR body, in **Blast Radius** under **Your decision**, as written by the agent and not approved. Say it in the final reply too.
    - **The final live run.** After the security review and its fixes, and before `open-pr` records the review, spawn one fresh verifier with every live check of the build and `git diff <feature start> HEAD` of each repository. Skip it when no commit changed code after the last verifier. Its output is the live proof of the PR body. When it fails, fix it with the fix round of step 6, and run it again. A `not_checked` criterion becomes `proved` only with a check that it ran. Record that yourself.
 
    - **The last guard.** The PR shows only the checks of its last commit. When a commit came after the last `guard branch`, run it again before `open-pr` pushes. When it fails, follow the fail rule.

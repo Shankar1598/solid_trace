@@ -2,6 +2,17 @@
 
 Read the section that a step of `SKILL.md` names, when its case occurs.
 
+## The approval in a Run
+
+The person may read only the report, so give all of the criteria in it:
+
+```bash
+solidtrace report --outcome needs-a-person --summary "The build waits for the approval of its acceptance criteria" \
+  --question "Do you approve these acceptance criteria? $(cat "$run/acceptance.md")"
+```
+
+After the answer, the Run can continue in a new checkout. When `$run` is gone, do step 1 again. Then write the approved criteria in `$run/acceptance.md`, before step 3.
+
 ## Opus failed
 
 Stop the build and ask for a person. Start no other agent and open no PR.
