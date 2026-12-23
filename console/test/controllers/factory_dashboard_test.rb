@@ -141,6 +141,67 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
     assert_empty factory_dashboards
   end
 
+  test "the board of an Organization whose Runs are all finished makes the Dashboard" do
+    sign_in_as(@member)
+    stub_runs([ finished_row ])
+
+    runs_page
+
+    assert_equal [ "board", [] ], board_view_and_rows
+    assert_equal 1, factory_dashboards.size
+    assert_requested(:get, runs_url, query: hash_including("limit" => "1"), times: 1) do |request|
+      query = request.uri.query_values
+      query.keys.sort == %w[from limit to] &&
+        [ Time.iso8601(query["from"]), Time.iso8601(query["to"]) ] == [ Time.utc(2026, 9, 3, 12), Time.utc(2026, 10, 3, 12) ]
+    end
+  end
+
+  test "an Organization with no Run at all gets no Dashboard from the board" do
+    sign_in_as(@member)
+    stub_runs([])
+
+    runs_page
+
+    assert_empty factory_dashboards
+    assert_nil @organization.reload.factory_dashboard_made_at
+  end
+
+  test "with the Dashboard made already, a board with no card reads the Runs one time" do
+    FactoryDashboard.make_once(organization: Organization.find(@organization.id), user: @admin)
+    assert_equal 1, factory_dashboards.size
+    sign_in_as(@member)
+    stub_runs([ finished_row ])
+
+    runs_page
+
+    assert_requested :get, runs_url, query: hash_including({}), times: 1
+  end
+
+  test "a refresh of a board with no card reads the Runs one time and makes no Dashboard" do
+    sign_in_as(@member)
+    stub_runs([ finished_row ])
+
+    runs_page("X-Inertia-Partial-Component" => "Runs/Index", "X-Inertia-Partial-Data" => "runs")
+
+    assert_requested :get, runs_url, query: hash_including({}), times: 1
+    assert_empty factory_dashboards
+  end
+
+  test "a Dispatcher that goes down after the read of the board does not fail the page" do
+    sign_in_as(@member)
+    stub_runs([])
+    stub_request(:get, runs_url).with(query: hash_including({}))
+      .to_return(json({ runs: [], more: false })).then.to_raise(Errno::ECONNREFUSED)
+
+    runs_page
+
+    assert_equal [ "board", [] ], board_view_and_rows
+    assert_equal "ok", response.parsed_body.dig("props", "runs", "dispatcher", "state")
+    assert_requested :get, runs_url, query: hash_including({}), times: 2
+    assert_empty factory_dashboards
+    assert_nil @organization.reload.factory_dashboard_made_at
+  end
+
   test "a member who deletes the Dashboard does not get a new one at the next read" do
     stub_dispatcher(settings: settings_row)
     sign_in_as(@admin)
@@ -243,6 +304,19 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
       get runs_path(org_slug: "acme"), headers: inertia.merge(headers)
     end
     assert_response :success
+  end
+
+  def runs_url
+    "#{DISPATCHER}/api/v1/runs"
+  end
+
+  def finished_row
+    dispatcher_row("run_done", state: "done", active: false)
+  end
+
+  def board_view_and_rows
+    runs = response.parsed_body.dig("props", "runs")
+    [ runs["view"], runs["rows"].pluck("id") ]
   end
 
   def inertia
