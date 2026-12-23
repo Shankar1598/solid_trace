@@ -268,7 +268,6 @@ type execution struct {
 	vector          *vector
 	logsStopped     bool
 	vectorWait      time.Duration
-	cancelWork      context.CancelFunc
 	lastOutput      atomic.Int64
 	delivered       atomic.Int64
 	checksMu        sync.Mutex
@@ -276,6 +275,7 @@ type execution struct {
 	running         map[checkKey]int
 
 	working       context.Context
+	cancelWork    context.CancelFunc
 	artifactSlots chan struct{}
 
 	needsPerson       chan struct{}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -20,29 +21,28 @@ import (
 // a time. The next upload waits before the wrapper reads its file.
 const artifactSlots = 2
 
-var errArtifactsStopped = errors.New("the wrapper uploads no Artifact now")
+const noArtifactNow = "the wrapper uploads no Artifact now"
 
 type artifactCall func(ctx context.Context, w http.ResponseWriter, r *http.Request, id string) (agentapi.Artifact, error)
 
 // relayArtifacts serves the three Artifact calls of the agent ingest API, and
 // no other call of it. The wrapper sends each one with the Execution's token.
 func (e *execution) relayArtifacts(mux *http.ServeMux) {
-	solidTrace := e.uploads.capturer.API
 	mux.HandleFunc(agentsocket.AddArtifactRoute, e.relayArtifact("session", e.withFile(
 		func(ctx context.Context, session string, caption *string, file []byte) (agentapi.Artifact, error) {
 			text := ""
 			if caption != nil {
 				text = *caption
 			}
-			return solidTrace.AddArtifact(ctx, session, text, file)
+			return e.uploads.capturer.API.AddArtifact(ctx, session, text, file)
 		})))
 	mux.HandleFunc(agentsocket.ChangeArtifactRoute, e.relayArtifact("id", e.withFile(
 		func(ctx context.Context, id string, caption *string, file []byte) (agentapi.Artifact, error) {
-			return solidTrace.ChangeArtifact(ctx, id, caption, file)
+			return e.uploads.capturer.API.ChangeArtifact(ctx, id, caption, file)
 		})))
 	mux.HandleFunc(agentsocket.DeleteArtifactRoute, e.relayArtifact("id",
 		func(ctx context.Context, _ http.ResponseWriter, _ *http.Request, id string) (agentapi.Artifact, error) {
-			return solidTrace.DeleteArtifact(ctx, id)
+			return e.uploads.capturer.API.DeleteArtifact(ctx, id)
 		}))
 }
 
@@ -60,46 +60,55 @@ func (e *execution) relayArtifact(wildcard string, call artifactCall) http.Handl
 		ctx, stop := context.WithCancel(r.Context())
 		defer stop()
 		defer context.AfterFunc(e.working, stop)()
-		var artifact agentapi.Artifact
-		err := errArtifactsStopped
-		if e.artifactsStopped() == "" {
-			artifact, err = call(ctx, w, r, id)
-		}
-		if err == nil {
-			e.answerArtifact(w, http.StatusOK, artifact)
+		if why := e.artifactStopReason(); why != "" {
+			e.refuseStoppedArtifact(w, why)
 			return
 		}
-		var tooLarge *http.MaxBytesError
-		var refused *agentapi.Error
-		switch why := e.artifactsStopped(); {
-		case why != "":
-			// The server reads the rest of a small body before it sends the
-			// answer. The end does not wait for a body that does not come.
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now())
-			e.refuseArtifact(w, http.StatusConflict, why+": "+errArtifactsStopped.Error())
-		case errors.As(err, &tooLarge):
-			e.refuseArtifact(w, http.StatusRequestEntityTooLarge, "an Artifact is at most 32 MiB")
-		case errors.As(err, &refused) && refused.Status == http.StatusUnauthorized:
-			e.refuseArtifact(w, http.StatusBadGateway, "SolidTrace does not accept the token of this Execution")
-		case errors.As(err, &refused) && refused.Status >= http.StatusBadRequest:
-			e.refuseArtifact(w, refused.Status, refused.Message)
-		default:
-			e.refuseArtifact(w, http.StatusBadGateway, "the wrapper could not send the Artifact to SolidTrace: "+err.Error())
+		artifact, err := call(ctx, w, r, id)
+		if err != nil {
+			e.refuseFailedArtifact(w, err)
+			return
 		}
+		e.answerArtifact(w, http.StatusOK, artifact)
 	}
 }
 
-func (e *execution) artifactsStopped() string {
-	if e.isMarked() {
-		return errMarked.Error()
+// artifactStopReason says why the wrapper uploads no Artifact: "" while it
+// does. The work also ends when the harness exits by itself.
+func (e *execution) artifactStopReason() string {
+	why := e.stopReason()
+	if why == "" && e.working.Err() != nil {
+		return executionEnding
 	}
-	e.mu.Lock()
-	ending := e.ending
-	e.mu.Unlock()
-	if ending || e.working.Err() != nil {
-		return "the Execution is ending"
+	return why
+}
+
+func (e *execution) refuseStoppedArtifact(w http.ResponseWriter, why string) {
+	// The server reads the rest of a small body before it sends the answer.
+	// The end does not wait for a body that does not come.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+	e.refuseArtifact(w, http.StatusConflict, why+": "+noArtifactNow)
+}
+
+func (e *execution) refuseFailedArtifact(w http.ResponseWriter, err error) {
+	// The end of the work stops a call that runs, which then fails.
+	if why := e.artifactStopReason(); why != "" {
+		e.refuseStoppedArtifact(w, why)
+		return
 	}
-	return ""
+	var tooLarge *http.MaxBytesError
+	var refused *agentapi.Error
+	switch {
+	case errors.As(err, &tooLarge):
+		e.refuseArtifact(w, http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("an Artifact is at most %d MiB", agentapi.MaxArtifactBytes>>20))
+	case errors.As(err, &refused) && refused.Status == http.StatusUnauthorized:
+		e.refuseArtifact(w, http.StatusBadGateway, "SolidTrace does not accept the token of this Execution")
+	case errors.As(err, &refused) && refused.Status >= http.StatusBadRequest:
+		e.refuseArtifact(w, refused.Status, refused.Message)
+	default:
+		e.refuseArtifact(w, http.StatusBadGateway, "the wrapper could not send the Artifact to SolidTrace: "+err.Error())
+	}
 }
 
 func (e *execution) withFile(
