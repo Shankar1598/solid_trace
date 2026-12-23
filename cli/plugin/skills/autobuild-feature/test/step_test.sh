@@ -73,7 +73,7 @@ step add branch api start "$start_api"
 step add branch schema start "$start_schema"
 step add T1 api size 3
 check "an unknown kind exits 2" '((code == 2))'
-check "a usage error prints the four forms of the call" '[[ $(grep -c "^step.sh <run dir>" <<<"$out") == 4 && $(wc -l <<<"$out") == 4 ]]'
+check "a usage error prints the five forms of the call" '[[ $(grep -c "^step.sh <run dir>" <<<"$out") == 5 && $(wc -l <<<"$out") == 5 ]]'
 
 step red T1
 check "the red check shows a failing contract test as red" '((code == 0)) && has "red      it fails" && has "== api: $test_cmd"'
@@ -220,6 +220,43 @@ check "guard records the ticket's guard when it passes and nothing when it fails
   '((guard_fail_code == 1 && guard_pass_code == 0 && branch_fail_code == 1 && code == 0)) &&
    [[ -z $guard_fail && $guard_pass == "ticket T1 guard" && -z $branch_fail && -z $log ]]'
 same "a guard that passes" 1 0 "$r1" guard T1
+
+call "$recorder" "$tmp/new/run" add branch . start "$start"
+check "the first add makes the run folder" '((code == 0)) && [[ $(<"$tmp/new/run/steps.tsv") == "branch"*"$start" ]]'
+call "$recorder" "$tmp/new/run" add branch . test false
+call "$recorder" "$tmp/new/run" red branch
+check "the red check of a fix round on the feature branch records nothing, as branch is not a ticket" '((code == 0)) && [[ -z $log ]]'
+
+# The fails. Each agent of a ticket has its own count, and the script says what comes next.
+r2=$tmp/run2
+mkdir -p "$r2"
+# next <expected start of the reply> <expected record> <fail arguments>
+next() {
+  local label=$1 want=$2 record=$3
+  shift 3
+  call "$recorder" "$r2" fail "$@"
+  out="exit $code; stdout: $sout; solidtrace got: $log"
+  check "$label" '((code == 0)) && [[ $sout == *"$want"* && $log == "$record" ]]'
+}
+next "the first fail of a Sonnet agent: resume it" "resume it" "ticket T1 fail" T1 implementer sonnet guard
+next "the first fail of another agent of the ticket has its own count" "resume it" "ticket T1 fail" T1 clean-up sonnet guard
+next "the first fail of the same role in another ticket has its own count" "resume it" "ticket T2 fail" T2 implementer sonnet verify
+next "the second fail of a Sonnet agent: a fresh Opus agent" "spawn a fresh opus" "ticket T1 fail" T1 implementer sonnet verify
+next "the first fail of the Opus agent that took over: resume it" "resume it" "ticket T1 fail" T1 implementer opus guard
+next "the second fail of an Opus agent: stop the build" "stop the build" "ticket T1 fail" T1 implementer opus guard
+next "a later fixer has its own count" "resume it" "" branch fixer-2 sonnet verify
+next "the Dispatcher takes no fail of a contract writer, so none is recorded" "resume it" "" T1 contract-writer opus red
+check "fails.tsv has one line for each fail" '[[ $(wc -l <"$r2/fails.tsv") == 8 ]]'
+for path in "$nocli" "$older" "$broken"; do
+  call "$path" "$tmp/add" fail T1 fixer sonnet guard
+  check "a fail says what comes next also when it cannot be recorded" '((code == 0)) && [[ $sout == "fail "* && $(lines "$serr") -le 1 ]]'
+done
+for bad in "T1 fixer haiku guard" "T1 fixer sonnet lint" "T1 fixer sonnet"; do
+  read -ra words <<<"$bad"
+  call "$recorder" "$r2" fail "${words[@]}"
+  check "a fail with a wrong value exits 2 and counts nothing: $bad" \
+    '((code == 2)) && [[ -z $log && $(wc -l <"$r2/fails.tsv") == 8 ]]'
+done
 
 # in_run <fake> <step.sh arguments>: the call as in a factory Run, with the agent's socket set.
 in_run() {
