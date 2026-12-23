@@ -19,7 +19,7 @@ const (
 	linkSocket  = agentsocket.Env + "=/no/agent.sock"
 	linkPR      = `"https://github.com/acme/shop/pull/7"`
 
-	organizationURL = "SOLIDTRACE_ORGANIZATION_URL="
+	organizationURLPrefix = agentsocket.OrganizationURLEnv + "="
 )
 
 // cliWith runs the CLI's main with only the SolidTrace variables of env, and
@@ -47,7 +47,7 @@ func cliWith(t *testing.T, signedIn bool, env []string, args ...string) (int, st
 	cmd := exec.Command(self, args...)
 	cmd.Env = append(append(os.Environ(), "SOLIDTRACE_TEST_MAIN=1", "SOLIDTRACE_CONFIG_DIR="+config, "CLAUDE_CONFIG_DIR="+claude,
 		"CLAUDE_CODE_SESSION_ID="+linkSession, "SOLIDTRACE_ORG=", dispatcherapi.EnvTokenFile+"=", agentsocket.Env+"=",
-		organizationURL), env...)
+		organizationURLPrefix), env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	var exit *exec.ExitError
@@ -80,17 +80,17 @@ func TestTheRecordLinkInARunIsTheOneOfASignedInComputer(t *testing.T) {
 	} {
 		t.Run(c.name+" on a signed-in computer", func(t *testing.T) { wantRecordLink(t, true, nil, c.pr, c.want) })
 		t.Run(c.name+" in a Run", func(t *testing.T) {
-			wantRecordLink(t, false, []string{linkSocket, organizationURL + "https://console.example.com/acme"}, c.pr, c.want)
+			wantRecordLink(t, false, []string{linkSocket, organizationURLPrefix + "https://console.example.com/acme"}, c.pr, c.want)
 		})
 		t.Run(c.name+" in a Run with a slash at the end", func(t *testing.T) {
-			wantRecordLink(t, false, []string{linkSocket, organizationURL + "https://console.example.com/acme/"}, c.pr, c.want)
+			wantRecordLink(t, false, []string{linkSocket, organizationURLPrefix + "https://console.example.com/acme/"}, c.pr, c.want)
 		})
 	}
 }
 
 func TestTheRecordLinkInARunComesOnlyFromTheOrganizationURL(t *testing.T) {
 	t.Run("before the sign-in", func(t *testing.T) {
-		wantRecordLink(t, true, []string{linkSocket, organizationURL + "https://factory.example.com/globex"}, "null",
+		wantRecordLink(t, true, []string{linkSocket, organizationURLPrefix + "https://factory.example.com/globex"}, "null",
 			"link: https://factory.example.com/globex/review_records/record?key="+linkSession+"\n")
 	})
 	t.Run("no variable and a sign-in", func(t *testing.T) { wantRecordLink(t, true, []string{linkSocket}, "null", "") })
@@ -98,7 +98,7 @@ func TestTheRecordLinkInARunComesOnlyFromTheOrganizationURL(t *testing.T) {
 }
 
 func TestOutsideARunTheOrganizationURLChangesNothing(t *testing.T) {
-	env := []string{organizationURL + "https://factory.example.com/globex"}
+	env := []string{organizationURLPrefix + "https://factory.example.com/globex"}
 	t.Run("the record link of the sign-in", func(t *testing.T) {
 		wantRecordLink(t, true, env, "null", "link: https://console.example.com/acme/review_records/record?key="+linkSession+"\n")
 	})

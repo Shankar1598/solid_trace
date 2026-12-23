@@ -206,6 +206,20 @@ func TestArtifactAddToAnOlderServerSaysToUpgradeIt(t *testing.T) {
 	}
 }
 
+func TestTheArtifactCommandsOutsideARunOnAServerThatGivesNoVersionSayToUpgradeTheServer(t *testing.T) {
+	w := newArtifactWorld(t)
+	w.agent.NoArtifacts = true
+	w.agent.Version = ""
+
+	for _, args := range w.artifactCommands() {
+		tooOld := "this SolidTrace server is too old to change or delete Artifacts: ask the operator to upgrade it"
+		if args[1] == "add" {
+			tooOld = "this SolidTrace server is too old for Artifacts: ask the operator to upgrade it"
+		}
+		w.wantPrinted(1, "", "solidtrace artifact "+args[1]+": "+args[2]+": "+tooOld+"\n", args...)
+	}
+}
+
 func TestArtifactAddToAnotherPersonsSessionSaysThatSolidTraceRefusedIt(t *testing.T) {
 	w := newWorld(t, acme, beta)
 	session := "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
