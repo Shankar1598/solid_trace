@@ -37,7 +37,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal NEW_COLUMNS.sort, (columns & NEW_COLUMNS).sort
     assert_equal false, got.json["more"]
     assert_not_includes got.json, "reports_missing"
-    assert_equal "http://console.test/acme/runs?range=30d", got.link
+    assert_equal "http://console.test/acme/runs?range=30d&view=list", got.link
   end
 
   test "list_runs gives each field of a Run, with its stage, its ticket counts and its question" do
@@ -91,7 +91,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
                    "state" => "waiting_on_person", "limit" => "20" }, list_query)
     assert_equal [], got.rows("runs")
     assert_equal true, got.json["more"]
-    assert_equal "http://console.test/acme/runs?project=checkout&range=7d&state=waiting_on_person", got.link
+    assert_equal "http://console.test/acme/runs?project=checkout&range=7d&state=waiting_on_person&view=list", got.link
   end
 
   test "list_runs says that the Factory is off for an Organization with no Dispatcher URL" do

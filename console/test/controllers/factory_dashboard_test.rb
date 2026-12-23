@@ -124,11 +124,21 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
     runs_page
     assert_empty factory_dashboards
 
-    stub_runs([ dispatcher_row("run_1", state: "done", active: false) ])
+    stub_runs([ dispatcher_row("run_1") ])
     runs_page
     runs_page
 
     assert_equal 1, factory_dashboards.size
+  end
+
+  test "a refresh of the Runs board makes no Dashboard" do
+    sign_in_as(@member)
+    stub_runs([ dispatcher_row("run_1") ])
+
+    runs_page("X-Inertia-Partial-Component" => "Runs/Index", "X-Inertia-Partial-Data" => "runs")
+
+    assert_equal [ "run_1" ], response.parsed_body.dig("props", "runs", "rows").pluck("id")
+    assert_empty factory_dashboards
   end
 
   test "a member who deletes the Dashboard does not get a new one at the next read" do
@@ -139,7 +149,7 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
 
     read_section
     save_settings
-    stub_runs([ dispatcher_row("run_1", state: "done", active: false) ])
+    stub_runs([ dispatcher_row("run_1") ])
     runs_page
 
     assert_empty factory_dashboards
@@ -228,9 +238,9 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
     stub_dispatcher_runs(DISPATCHER, runs: runs)
   end
 
-  def runs_page
+  def runs_page(headers = {})
     travel_to Time.utc(2026, 10, 3, 12, 0, 0) do
-      get runs_path(org_slug: "acme"), headers: inertia
+      get runs_path(org_slug: "acme"), headers: inertia.merge(headers)
     end
     assert_response :success
   end

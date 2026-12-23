@@ -14,9 +14,13 @@ module DispatcherRunsHelper
     row.merge("id" => id, **fields.stringify_keys)
   end
 
+  # As the Dispatcher does, it gives only the active Runs to a read with active=1.
   def stub_dispatcher_runs(url, runs: shared_run_rows, more: false)
-    stub_request(:get, "#{url}/api/v1/runs").with(query: hash_including({}))
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { runs: runs, more: more }.to_json)
+    stub_request(:get, "#{url}/api/v1/runs").with(query: hash_including({})).to_return do |request|
+      rows = runs.map(&:stringify_keys)
+      rows = rows.select { |row| row["active"] } if request.uri.query_values&.dig("active") == "1"
+      { status: 200, headers: { "Content-Type" => "application/json" }, body: { runs: rows, more: more }.to_json }
+    end
   end
 
   def stub_old_dispatcher(url, version: "v0.35.1")

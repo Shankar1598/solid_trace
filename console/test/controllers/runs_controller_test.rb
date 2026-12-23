@@ -37,13 +37,14 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     dispatcher_list_query(DISPATCHER, user: user, organization: @organization)
   end
 
-  test "a member sees the Runs of the last 30 days as the Dispatcher gives them, and EventStore gets no Run read" do
+  test "the List view gives the Runs of the last 30 days as the Dispatcher gives them, and EventStore gets no Run read" do
     turn_on
     stub_dispatcher_runs(DISPATCHER)
     sign_in_as(@member)
 
-    view = page
+    view = page(view: "list")
 
+    assert_equal "list", view["view"]
     assert_equal shared_run_rows.pluck("id"), view["rows"].pluck("id")
     assert_equal({ "from" => Time.utc(2026, 11, 22, 12), "to" => Time.utc(2026, 12, 22, 12), "limit" => "500" }, list_query)
     assert_no_run_read_from_event_store
@@ -56,12 +57,121 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     assert_equal false, view["more"]
   end
 
+  # Reads the page's Runs again, as the board does: an Inertia partial reload of the page's own URL.
+  def poll(**params)
+    get runs_path(org_slug: "acme", **params), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest,
+      "X-Inertia-Partial-Component" => "Runs/Index", "X-Inertia-Partial-Data" => "runs" }
+    assert_response :success
+    response.parsed_body.dig("props", "runs")
+  end
+
+  def assert_no_event_store_call
+    assert_not_requested :any, %r{\A#{Regexp.escape(EventStore.base_url)}}
+  end
+
+  test "the page opens on the board, which reads only the active Runs, of any time, and makes no EventStore call" do
+    turn_on
+    stub_dispatcher_runs(DISPATCHER)
+    sign_in_as(@member)
+    WebMock.reset_executed_requests!
+
+    view = page
+
+    assert_equal "board", view["view"]
+    assert_equal({ "active" => "1", "limit" => "500" }, list_query)
+    active = shared_run_rows.select { |row| row["active"] }
+    assert_equal active.pluck("id"), view["rows"].pluck("id")
+    assert_includes view["rows"].pluck("run_kind"), "environment", "the board counts the dev environments that it leaves out"
+    assert_equal "ok", view.dig("dispatcher", "state")
+    assert_no_event_store_call
+  end
+
+  test "view=board opens the board, and so does a view that does not exist" do
+    turn_on
+    stub_dispatcher_runs(DISPATCHER)
+    sign_in_as(@member)
+
+    %w[board kanban].each do |name|
+      WebMock.reset_executed_requests!
+
+      assert_equal "board", page(view: name)["view"], name
+      assert_equal({ "active" => "1", "limit" => "500" }, list_query, name)
+    end
+  end
+
+  test "a URL with a state or a range and no view opens the List view, so that an old link shows the same rows" do
+    turn_on
+    stub_dispatcher_runs(DISPATCHER)
+    sign_in_as(@member)
+
+    [ { state: "done" }, { range: "7d" }, { from: "2026-12-01T00:00:00Z", to: "2026-12-08T00:00:00Z" },
+      { project: "shop", state: "queued" } ].each do |params|
+      WebMock.reset_executed_requests!
+
+      assert_equal "list", page(**params)["view"], params.inspect
+      query = list_query
+      assert_not_includes query, "active", params.inspect
+      assert_includes query, "from", params.inspect
+    end
+  end
+
+  test "a URL with only a Project opens the board of that Project" do
+    turn_on
+    stub_dispatcher_runs(DISPATCHER)
+    sign_in_as(@member)
+
+    view = page(project: "shop")
+
+    assert_equal "board", view["view"]
+    assert_equal({ "active" => "1", "limit" => "500", "project" => "shop" }, list_query)
+    assert_equal "shop", view.dig("filters", "project")
+  end
+
+  test "the board does not use the state and the range of its URL, and keeps them for the List view" do
+    turn_on
+    stub_dispatcher_runs(DISPATCHER)
+    sign_in_as(@member)
+
+    view = page(view: "board", project: "shop", state: "done", range: "7d")
+
+    assert_equal "board", view["view"]
+    assert_equal({ "active" => "1", "limit" => "500", "project" => "shop" }, list_query)
+    assert_equal({ "project" => "shop", "state" => "done" }, view["filters"])
+    assert_equal "7d", view.dig("range", "span")
+  end
+
+  test "a refresh of the board is one read of the active Runs, and makes no EventStore call" do
+    turn_on
+    stub_dispatcher_runs(DISPATCHER)
+    sign_in_as(@member)
+    WebMock.reset_executed_requests!
+
+    view = poll(project: "shop")
+
+    assert_equal "board", view["view"]
+    assert_equal shared_run_rows.select { |row| row["active"] }.pluck("id"), view["rows"].pluck("id")
+    assert_equal({ "active" => "1", "limit" => "500", "project" => "shop" }, list_query)
+    assert_no_event_store_call
+  end
+
+  test "when the Dispatcher does not answer, the board says that Kitchen is unreachable" do
+    turn_on
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs").with(query: hash_including({})).to_raise(Errno::ECONNREFUSED)
+    sign_in_as(@member)
+
+    view = page
+
+    assert_equal [ "board", [] ], view.values_at("view", "rows")
+    assert_equal [ "unreachable", "Kitchen is unreachable" ], view["dispatcher"].values_at("state", "title")
+    assert_match DISPATCHER, view.dig("dispatcher", "message")
+  end
+
   test "each row has the fields that the List view shows, and the Run stage and the ticket counts" do
     turn_on
     stub_dispatcher_runs(DISPATCHER)
     sign_in_as(@member)
 
-    rows = page["rows"].index_by { |row| row["id"] }
+    rows = page(view: "list")["rows"].index_by { |row| row["id"] }
 
     assert_equal shared_run_rows.pluck("id").sort, rows.keys.sort
     waiting = rows["runwaitsperson01"]
@@ -85,7 +195,7 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     stub_dispatcher_runs(DISPATCHER, more: true)
     sign_in_as(@member)
 
-    assert_equal true, page["more"]
+    assert_equal true, page(view: "list")["more"]
   end
 
   test "each state of a Run (GLOSSARY, Run) is a choice of the state filter and goes to the Dispatcher" do
@@ -110,11 +220,11 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     stub_dispatcher_runs(DISPATCHER, runs: [])
     sign_in_as(@member)
 
-    assert_nil page(project: "  ").dig("filters", "project")
+    assert_nil page(view: "list", project: "  ").dig("filters", "project")
     assert_not_includes list_query, "project"
 
     WebMock.reset_executed_requests!
-    assert_equal "shop", page(project: "shop ").dig("filters", "project")
+    assert_equal "shop", page(view: "list", project: "shop ").dig("filters", "project")
     assert_equal "shop", list_query["project"]
   end
 
