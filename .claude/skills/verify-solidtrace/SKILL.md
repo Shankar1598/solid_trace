@@ -167,7 +167,7 @@ The evidence folder stays. Run `down` after every failed `up` or flow too, so th
 
 - Chromium on this box needs the libraries in `~/.cache/solid-trace/pw/libs`. Both `playwright.config.ts` and `snap.mjs` set `LD_LIBRARY_PATH` for them.
 - After you change a `.tsx` file, `touch` it before you run a flow. Vite can serve stale code after an edit. The stack runs Vite with `CHOKIDAR_USEPOLLING=1`, because worktrees use up the inotify limit.
-- Sign-in has a rate limit for each address (the request's IP, so every Playwright worker counts as 127.0.0.1) in 3 minutes: 10 in production, and 1000 in development, which the stack uses (`config.x.tries_allowed`). The OAuth device and authorization pages keep 10 for each address in 3 minutes in development too, and only the `flows-alone` flows use them.
+- Sign-in has a rate limit for each address (the request's IP, so every Playwright worker counts as 127.0.0.1) in 3 minutes: 10 in production, and 1000 in development, which the stack uses (`config.x.tries_allowed`). The OAuth device page has the same limits. The OAuth authorization page keeps 10 for each address in 3 minutes in development too, and only the `flows-alone` flows use it.
 - A new worktree needs `mise trust` in the checkout and `bun install` in `console/` before `up`. Without `node_modules`, Vite's auto-build calls itself in a loop.
 - `~/.netrc` must have mode 600. If it does not, every Console call to EventStore fails with "EventStore is unavailable".
 - A change in `event_store/vrl/rust/` needs `event_store/vrl/build`. The helper builds VRL only when the library is missing.

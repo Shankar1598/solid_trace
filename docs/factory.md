@@ -128,7 +128,7 @@ Install Caddy. Put [`caddy/Caddyfile`](../factory/reference/caddy/Caddyfile) in 
 
 ### 5. Make the Dispatcher's token in SolidTrace
 
-An Admin of the Organization opens **Settings → API tokens & MCP**, and makes **The Dispatcher's token**. The token acts as that Admin. Keep it safe: it is the Dispatcher's only access to SolidTrace. When the Admin leaves the Organization, the token stops, and the factory stops until an Admin makes a new one.
+An Admin of the Organization opens **Settings → API tokens & MCP**, and makes **The Dispatcher's token**. The token acts as that Admin. So each Artifact that a task Run uploads shows that Admin as its uploader ([Artifacts from a task Run](agent-sessions.md#artifacts-from-a-task-run)). Keep it safe: it is the Dispatcher's only access to SolidTrace. When the Admin leaves the Organization, the token stops, and the factory stops until an Admin makes a new one.
 
 ### 6. Start the Dispatcher
 
@@ -269,14 +269,17 @@ Each task Run of the Project gets the servers, whatever started it. A person, a 
 
 **Give each secret the least access.** Text from outside can steer a Run's agent. An Issue, a Log, a tracker ticket or a webhook can tell it to do a thing with its tools. So give the agent a Linear API key of a bot user that sees only the agent's team. Give it a Notion MCP token of a workspace that holds only what agents need. The agent can read the values, because they are in its MCP configuration. So can each member who starts a Run of the Project or takes one over: a take-over's terminal runs as the agent's user on the Run's VM. Give a secret no more access than you give each member of the Organization.
 
-**The mask.** Before the wrapper sends text out of the agent VM, it changes each character of each value to `*`. The length stays the same. The mask applies to:
+**The mask.** Before the wrapper sends text out of the agent VM, it changes each character of each value to `*`. The length stays the same. The mask finds a value only as it is written. It does not find an escaped form, such as `&amp;` for `&` in an HTML page. The mask applies to:
 
 - The uploaded Agent session: the transcript and the Run artifacts.
+- The captions and the text files of [`solidtrace artifact`](agent-sessions.md#artifacts-from-a-task-run). An image or a video does not change.
 - The report, with the output of its checks.
 - The PR's title and description.
 - The Run's message events.
 - The saves of the Factory memory.
-- The [Run Logs](#run-logs). Vector masks each key, string and whole number of each Log before it sends it. A number with more than 19 digits is not masked. Vector also masks the account token, the forge token and the MCP token of the Execution, because each process of the agent can write them in a Log. The other uploads of this list mask only the Run secrets.
+- The [Run Logs](#run-logs). Vector masks each key, string and whole number of each Log before it sends it. A number with more than 19 digits is not masked.
+
+In the Run Logs, and in the captions and the text files of Artifacts, the mask also applies to the account token, the forge token and the MCP token of the Execution, because each process of the agent can write them there. For the other items of this list, the mask applies only to the Run secrets.
 
 After the mask, the SolidTrace server removes each match of its Redaction patterns from the Agent session, before it stores it. It does this for each Agent session. The mask does not apply to the agent's commits. It does not stop the agent when the agent sends a value to a host that it can reach.
 
@@ -950,6 +953,7 @@ To check the second factory, start a Run of the Project (`solidtrace start --pro
   For the release with [Run Logs](#run-logs), bake the agent VM image again after you upgrade the Dispatcher: the image installs Vector, and the Run Logs of an older wrapper are not sent (a `logs_not_sent` event says why). Add `[logs]` to a Factory file only after the Dispatcher runs that release: an older Dispatcher refuses the unknown key `logs`, and then each Run of that repository fails at its start.
   For v0.36.0, upgrade each Dispatcher first, then SolidTrace. From v0.36.0, the Runs page, the Run page and the MCP tools `list_runs` and `get_run` read the Runs from the Dispatcher. With an older Dispatcher, they show no Run and say that the Dispatcher needs an upgrade. Runs continue. The older SolidTrace works with the new Dispatcher. The Dispatcher changes its database at its first start, and an older Dispatcher cannot use the new database: [back it up](#operate) first.
   For the release with the [Machines page](#machines), upgrade each Dispatcher first, then SolidTrace. With an older Dispatcher, the page and the MCP tool `list_machines` show no VM and say that the Dispatcher needs an upgrade. The Dispatcher's Nomad token needs no new permission.
+  For the release with [Artifacts from a task Run](agent-sessions.md#artifacts-from-a-task-run), upgrade the Dispatcher, then bake the agent VM image again. The new wrapper sends the `solidtrace artifact` calls of a Run, and `solidtrace review final` prints the `link:` line of the Review record there. Until you bake the image, those calls fail in a Run and there is no `link:` line, but the Run continues and opens its PR.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
 - **Turn the factory off:** clear the Organization's Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.

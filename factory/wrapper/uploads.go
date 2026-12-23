@@ -43,9 +43,12 @@ type uploads struct {
 	capturer   *capture.Capturer
 	memory     *memorySync
 
+	artifactTransport func() *http.Transport
+
 	mu      sync.Mutex
 	dir     *os.Root
 	token   dispatcherapi.SessionToken
+	tokens  []string
 	refused map[string]bool
 
 	stop     context.CancelFunc
@@ -55,7 +58,7 @@ type uploads struct {
 
 func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer, memory *memorySync) *uploads {
 	u := &uploads{client: c, task: task, projectDir: cfg.projectDir(), every: cfg.uploadEvery, log: log,
-		token: task.Uploads, refused: map[string]bool{}, memory: memory}
+		token: task.Uploads, tokens: []string{task.Uploads.Token}, refused: map[string]bool{}, memory: memory}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = http.ProxyFromEnvironment
 	u.capturer = &capture.Capturer{
@@ -66,6 +69,9 @@ func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer, m
 		Mask: c.mask.bytes,
 		Log:  func(format string, args ...any) { fmt.Fprintf(log, "wrapper: upload: "+format+"\n", args...) },
 	}
+	u.artifactTransport = sync.OnceValue(func() *http.Transport {
+		return u.capturer.API.HTTP.Transport.(*http.Transport).Clone()
+	})
 	return u
 }
 
@@ -140,8 +146,19 @@ func (u *uploads) askFor(ctx context.Context, req dispatcherapi.TokenRequest) er
 	}
 	u.mu.Lock()
 	u.token = tok
+	if !slices.Contains(u.tokens, tok.Token) {
+		u.tokens = append(u.tokens, tok.Token)
+	}
 	u.mu.Unlock()
 	return nil
+}
+
+// tokenMask hides each upload token that the Execution has had: a server can
+// name the one before in the message of a refusal.
+func (u *uploads) tokenMask() mask {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return newMask(u.tokens)
 }
 
 func (u *uploads) start() {
@@ -339,6 +356,10 @@ func (u *uploads) uploadSessions(ctx context.Context, final bool) {
 }
 
 func (u *uploads) claudeEnv(cfg config) []string {
-	return []string{"CLAUDE_CONFIG_DIR=" + cfg.claudeConfig, "CLAUDE_CODE_PROJECT_DIR_NAME=" + cfg.projectName,
+	env := []string{"CLAUDE_CONFIG_DIR=" + cfg.claudeConfig, "CLAUDE_CODE_PROJECT_DIR_NAME=" + cfg.projectName,
 		agentsocket.ArtifactsEnv + "=" + filepath.Join(u.projectDir, artifactsDir)}
+	if u.task.OrganizationURL != "" {
+		env = append(env, agentsocket.OrganizationURLEnv+"="+u.task.OrganizationURL)
+	}
+	return env
 }

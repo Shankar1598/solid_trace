@@ -41,6 +41,7 @@ func main() {
 		Version:         version.Version,
 		Detach:          detach,
 		AgentSocket:     os.Getenv(agentsocket.Env),
+		OrganizationURL: os.Getenv(agentsocket.OrganizationURLEnv),
 		TokenFile:       os.Getenv(dispatcherapi.EnvTokenFile),
 		ClaudeSessionID: os.Getenv(command.ClaudeSessionEnv),
 		ClaudeEffort:    os.Getenv("CLAUDE_EFFORT"),

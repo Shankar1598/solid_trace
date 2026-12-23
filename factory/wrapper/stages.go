@@ -27,15 +27,8 @@ func (e *execution) relayStageCall(verb, command, usage string, body func() any)
 		ctx, stop := context.WithCancel(r.Context())
 		defer stop()
 		defer context.AfterFunc(e.marked, stop)()
-		if e.isMarked() {
-			writeProblem(w, http.StatusConflict, errMarked.Error()+": a "+command+" call now does not count")
-			return
-		}
-		e.mu.Lock()
-		ending := e.ending
-		e.mu.Unlock()
-		if ending {
-			writeProblem(w, http.StatusConflict, "the Execution is ending: a "+command+" call now does not count")
+		if why := e.stopReason(); why != "" {
+			writeProblem(w, http.StatusConflict, why+": a "+command+" call now does not count")
 			return
 		}
 		a, err := e.client.call(ctx, verb, send)
@@ -56,6 +49,21 @@ func (e *execution) relayStageCall(verb, command, usage string, body func() any)
 			w.Write(a.body)
 		}
 	}
+}
+
+const executionEnding = "the Execution is ending"
+
+// stopReason says why a call of the agent does not count: "" while it does.
+func (e *execution) stopReason() string {
+	if e.isMarked() {
+		return errMarked.Error()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.ending {
+		return executionEnding
+	}
+	return ""
 }
 
 const (

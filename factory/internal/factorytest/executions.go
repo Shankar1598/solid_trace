@@ -84,6 +84,7 @@ func MainIfAsked() {
 			Now:               time.Now,
 			Version:           "0.0.0-test",
 			AgentSocket:       os.Getenv(agentsocket.Env),
+			OrganizationURL:   os.Getenv(agentsocket.OrganizationURLEnv),
 			ClaudeSessionID:   os.Getenv(command.ClaudeSessionEnv),
 			ClaudeProjectsDir: command.ClaudeProjectsDir(os.Getenv, home),
 		}))

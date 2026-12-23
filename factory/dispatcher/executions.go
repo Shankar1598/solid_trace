@@ -272,6 +272,10 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	if e.kind == dispatcherapi.RunEnvironment && access.committer != nil {
 		branch = environmentBranch(access.committer.Email, e.runID)
 	}
+	organizationURL := ""
+	if run.organizationSlug != "" {
+		organizationURL = d.config.SolidTraceURL + "/" + run.organizationSlug
+	}
 	writeJSON(w, http.StatusOK, dispatcherapi.Task{
 		RunID:               e.runID,
 		ExecutionID:         e.id,
@@ -296,6 +300,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		IngestURL:           d.config.ingestURL(),
 		Limits:              run.limits,
 		Uploads:             uploads,
+		OrganizationURL:     organizationURL,
 		MCP:                 mcp,
 		MCPServers:          servers,
 		Secrets:             secrets,

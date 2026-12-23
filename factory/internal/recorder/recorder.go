@@ -55,6 +55,7 @@ type Recorder struct {
 	comments          []IssueComment
 	children          []*ChildToken
 	uploads           []Upload
+	artifacts         []*Artifact
 	files             map[string]map[string]*storedFile
 	hangIngest        chan struct{}
 	refusePaths       map[string]bool
@@ -221,6 +222,10 @@ func (r *Recorder) serve(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 		r.serveAgentSessions(w, req, call)
+		return
+	}
+	if strings.HasPrefix(req.URL.Path, ArtifactsPath) {
+		r.changeArtifact(w, req, call)
 		return
 	}
 	if req.Method == http.MethodPost && req.URL.Path == "/mcp" {

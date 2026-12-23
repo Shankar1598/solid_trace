@@ -1,11 +1,15 @@
 // Package agentsocket is the agent's socket: the Unix socket on which the
 // wrapper of an Execution serves 'solidtrace check', 'solidtrace report',
-// 'solidtrace pr', 'solidtrace stage', 'solidtrace ticket' and
-// 'solidtrace status'. The agent holds no credential for the Dispatcher:
-// the wrapper adds its own Run and Execution, and sends the call with its
-// own identity.
+// 'solidtrace pr', 'solidtrace stage', 'solidtrace ticket',
+// 'solidtrace status' and 'solidtrace artifact'. The agent holds no
+// credential for the Dispatcher: the wrapper adds its own Run and Execution,
+// and sends the call with its own identity. The wrapper sends the Artifact
+// calls to SolidTrace with the token of the Execution, which the agent does
+// not get.
 //
-// The protocol is HTTP over the socket, with JSON bodies.
+// The protocol is HTTP over the socket, with JSON bodies. The Artifact calls
+// are those of the agent ingest API: the body of an upload is the bytes of
+// the file.
 package agentsocket
 
 import (
@@ -19,7 +23,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/solidtrace/cli/agentapi"
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/version"
 )
 
 // Env is the environment variable that holds the socket's path in the
@@ -30,6 +36,11 @@ const Env = "SOLIDTRACE_AGENT_SOCKET"
 // Run's artifacts/ directory in the harness and its tools. Files that the
 // agent puts there upload with its Agent session, as artifacts/<name>.
 const ArtifactsEnv = "SOLIDTRACE_ARTIFACTS_DIR"
+
+// OrganizationURLEnv is the environment variable that holds the page of the
+// Run's Organization in Console, in the harness and its tools. It is not set
+// when the Dispatcher does not give the page.
+const OrganizationURLEnv = "SOLIDTRACE_ORGANIZATION_URL"
 
 // ReportPath is the path of a report on the socket.
 const ReportPath = "/report"
@@ -48,6 +59,16 @@ const TicketPath = "/ticket"
 
 // StatusPath is the path of a status call on the socket.
 const StatusPath = "/status"
+
+// The Artifact calls on the socket, as patterns of http.ServeMux. They are
+// the calls of the agent ingest API, at the same paths.
+const (
+	AddArtifactRoute    = "POST " + agentapi.Path + "/agent-sessions/{session}/artifacts"
+	ChangeArtifactRoute = "PATCH " + agentapi.Path + "/artifacts/{id}"
+	DeleteArtifactRoute = "DELETE " + agentapi.Path + "/artifacts/{id}"
+)
+
+const baseURL = "http://agent-socket"
 
 const prTimeout = 4 * time.Minute
 
@@ -126,6 +147,15 @@ func Status(ctx context.Context, path string) (dispatcherapi.Stages, error) {
 	return stages, err
 }
 
+// Artifacts returns a client of the agent ingest API that makes the Artifact
+// calls through the wrapper on the socket at path. The wrapper adds the token.
+// A call has no time limit of its own: its context ends it.
+func Artifacts(path string) *agentapi.Client {
+	client := Client(path)
+	client.Timeout = 0
+	return &agentapi.Client{IngestURL: baseURL, HTTP: client, Version: version.Version}
+}
+
 func call(ctx context.Context, client *http.Client, path, route string, body, into any) error {
 	if path == "" {
 		return ErrNotInARun
@@ -134,7 +164,7 @@ func call(ctx context.Context, client *http.Client, path, route string, body, in
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://agent-socket"+route, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+route, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}

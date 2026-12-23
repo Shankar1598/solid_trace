@@ -32,15 +32,8 @@ func (e *execution) check(w http.ResponseWriter, r *http.Request, environ []stri
 	ctx, stop := context.WithCancel(r.Context())
 	defer stop()
 	defer context.AfterFunc(e.marked, stop)()
-	if e.isMarked() {
-		writeProblem(w, http.StatusConflict, errMarked.Error()+": a check now does not count")
-		return
-	}
-	e.mu.Lock()
-	ending := e.ending
-	e.mu.Unlock()
-	if ending {
-		writeProblem(w, http.StatusConflict, "the Execution is ending: a check now does not count")
+	if why := e.stopReason(); why != "" {
+		writeProblem(w, http.StatusConflict, why+": a check now does not count")
 		return
 	}
 	todo := e.task.Checks

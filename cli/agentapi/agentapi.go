@@ -38,7 +38,9 @@ type Tokens interface {
 type Client struct {
 	IngestURL string
 	HTTP      *http.Client
-	Tokens    Tokens
+	// Tokens gives the token of each call. nil is a client of the agent's
+	// socket: the wrapper behind it has the token and the time limits.
+	Tokens Tokens
 	// Version is the CLI's version (version.Version).
 	Version string
 	// Warnings gets the version warning line.
@@ -171,7 +173,8 @@ type Uploaded struct {
 // UploadBase and UploadRate give an upload its time limit: UploadBase, and
 // one more second for each UploadRate bytes of the gzip body (a 32 MiB
 // body has about 9 minutes). The HTTP client's Timeout, which is for the
-// small calls, does not apply to an upload.
+// small calls, does not apply to an upload. A client with no Tokens gives an
+// upload no time limit.
 const (
 	UploadBase = 30 * time.Second
 	UploadRate = 64 << 10
@@ -220,9 +223,13 @@ func (c *Client) Upload(ctx context.Context, sessionID string, unit Unit) (Uploa
 }
 
 func (c *Client) uploadClient(ctx context.Context, size int) (context.Context, context.CancelFunc, *http.Client) {
-	ctx, cancel := context.WithTimeout(ctx, UploadBase+time.Duration(size/UploadRate)*time.Second)
 	hc := *c.HTTP
 	hc.Timeout = 0
+	if c.Tokens == nil {
+		ctx, cancel := context.WithCancel(ctx)
+		return ctx, cancel, &hc
+	}
+	ctx, cancel := context.WithTimeout(ctx, UploadBase+time.Duration(size/UploadRate)*time.Second)
 	return ctx, cancel, &hc
 }
 
@@ -322,15 +329,18 @@ func (c *Client) callWith(ctx context.Context, hc *http.Client, method, path str
 }
 
 func (c *Client) answer(ctx context.Context, hc *http.Client, method, path string, body *requestBody) (*http.Response, error) {
-	token, err := c.Tokens.Token(ctx)
-	if err != nil {
-		return nil, err
+	var token string
+	if c.Tokens != nil {
+		var err error
+		if token, err = c.Tokens.Token(ctx); err != nil {
+			return nil, err
+		}
 	}
 	resp, err := c.send(ctx, hc, method, path, body, token)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
+	if resp.StatusCode == http.StatusUnauthorized && c.Tokens != nil {
 		resp.Body.Close()
 		if token, err = c.Tokens.Refreshed(ctx, token); err != nil {
 			return nil, err
@@ -405,7 +415,9 @@ func (c *Client) send(ctx context.Context, hc *http.Client, method, path string,
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "solidtrace/"+c.Version)
 	if body != nil {
