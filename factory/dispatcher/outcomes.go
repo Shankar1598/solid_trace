@@ -17,6 +17,7 @@ import (
 
 const (
 	factsRetryEvery   = 5 * time.Minute
+	lateFactsFor      = time.Hour
 	revertSearchEvery = 6 * time.Hour
 	revertSearchFor   = 14 * 24 * time.Hour
 	failuresFor       = 24 * time.Hour
@@ -150,11 +151,11 @@ func (d *Dispatcher) readOutcome(ctx context.Context, f forge.Forge, o outcomeRo
 	ctx, cancel := context.WithTimeout(ctx, forgeCallBudget)
 	defer cancel()
 	if !o.Final {
-		err := noForge
+		incomplete, err := false, noForge
 		if err == nil {
-			err = o.readFacts(ctx, f)
+			incomplete, err = o.readFacts(ctx, f)
 		}
-		return o.afterFacts(now, err), err
+		return o.afterFacts(now, incomplete, err), err
 	}
 	var revert *forge.Commit
 	err := noForge
@@ -164,7 +165,7 @@ func (d *Dispatcher) readOutcome(ctx context.Context, f forge.Forge, o outcomeRo
 	return o.afterSearch(now, revert, err), err
 }
 
-func (o *outcomeRow) readFacts(ctx context.Context, f forge.Forge) error {
+func (o *outcomeRow) readFacts(ctx context.Context, f forge.Forge) (incomplete bool, err error) {
 	facts, err := f.PRFacts(ctx, o.repository, o.prID)
 	o.setTimes(cmp.Or(facts.Opened, o.OpenedAt), cmp.Or(facts.Decided, o.DecidedAt))
 	if facts.MergeCommit != "" {
@@ -174,13 +175,13 @@ func (o *outcomeRow) readFacts(ctx context.Context, f forge.Forge) error {
 		o.baseBranch = facts.Base
 	}
 	if errors.Is(err, forge.ErrUnanswered) || errors.Is(err, forge.ErrRateLimited) {
-		return err
+		return facts.Incomplete, err
 	}
 	commits, complete, commitsErr := f.PRCommits(ctx, o.repository, o.prID)
 	if commitsErr == nil {
 		o.PeopleCommits = peopleCommits(commits, complete)
 	}
-	return errors.Join(err, commitsErr)
+	return facts.Incomplete, errors.Join(err, commitsErr)
 }
 
 func peopleCommits(commits []forge.Commit, complete bool) dispatcherapi.KnownCount {
@@ -213,8 +214,12 @@ func (o *outcomeRow) tried(now time.Time, err error) (lastFailure bool) {
 	return !now.Before(o.failingSince.Add(failuresFor))
 }
 
-func (o outcomeRow) afterFacts(now time.Time, err error) outcomeRow {
-	if lastFailure := o.tried(now, err); err != nil && !lastFailure {
+// afterFacts waits lateFactsFor for a value that the forge can still give. A
+// value that is late is not a failure.
+func (o outcomeRow) afterFacts(now time.Time, incomplete bool, err error) outcomeRow {
+	lastFailure := o.tried(now, err)
+	late := err == nil && incomplete && now.Before(o.RecordedAt.Add(lateFactsFor))
+	if late || (err != nil && !lastFailure) {
 		return o.due(now.Add(factsRetryEvery))
 	}
 	o.Final = true

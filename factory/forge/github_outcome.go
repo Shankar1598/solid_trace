@@ -56,9 +56,10 @@ func (g *GitHub) PRFacts(ctx context.Context, repository string, id int) (PRFact
 	if pr.MergedAt == "" {
 		// The merge commit of a PR that is not merged is only GitHub's test merge.
 		facts.Decided = timeIn(pr.ClosedAt)
-		return facts, nil
+	} else {
+		facts.Decided, facts.MergeCommit = timeIn(pr.MergedAt), pr.MergeCommitSHA
 	}
-	facts.Decided, facts.MergeCommit = timeIn(pr.MergedAt), pr.MergeCommitSHA
+	facts.Incomplete = facts.Decided == nil
 	return facts, nil
 }
 

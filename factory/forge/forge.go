@@ -63,6 +63,9 @@ type PRFacts struct {
 	Opened, Decided *time.Time
 	MergeCommit     string
 	Base            string
+	// Incomplete is true when the forge does not give the time of the
+	// decision, or the merge commit from which it comes, but can still do so.
+	Incomplete bool
 }
 
 // Commit is a commit on a forge. At is the commit time, zero when the forge

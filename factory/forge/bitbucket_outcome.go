@@ -81,7 +81,7 @@ func (b *Bitbucket) PRFacts(ctx context.Context, repository string, id int) (PRF
 	switch PRState(pr.State) {
 	case PRMerged:
 		if facts.MergeCommit = pr.mergeCommit(); facts.MergeCommit == "" {
-			return facts, nil
+			break
 		}
 		var commit bitbucketCommit
 		if err := b.call(ctx, action, repository, http.MethodGet, "/commit/"+url.PathEscape(facts.MergeCommit), nil, &commit); err != nil {
@@ -90,12 +90,14 @@ func (b *Bitbucket) PRFacts(ctx context.Context, repository string, id int) (PRF
 		if commit.Hash != "" {
 			facts.MergeCommit = commit.Hash
 		}
-		if !pr.fastForward() {
-			facts.Decided = timeIn(commit.Date)
+		if pr.fastForward() {
+			return facts, nil
 		}
+		facts.Decided = timeIn(commit.Date)
 	case PRDeclined, PRSuperseded:
 		facts.Decided, err = b.declinedAt(ctx, action, repository, id)
 	}
+	facts.Incomplete = facts.Decided == nil
 	return facts, err
 }
 
