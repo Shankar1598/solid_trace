@@ -351,6 +351,10 @@ func (u *uploads) uploadSessions(ctx context.Context, final bool) {
 }
 
 func (u *uploads) claudeEnv(cfg config) []string {
-	return []string{"CLAUDE_CONFIG_DIR=" + cfg.claudeConfig, "CLAUDE_CODE_PROJECT_DIR_NAME=" + cfg.projectName,
+	env := []string{"CLAUDE_CONFIG_DIR=" + cfg.claudeConfig, "CLAUDE_CODE_PROJECT_DIR_NAME=" + cfg.projectName,
 		agentsocket.ArtifactsEnv + "=" + filepath.Join(u.projectDir, artifactsDir)}
+	if u.task.OrganizationURL != "" {
+		env = append(env, agentsocket.OrganizationURLEnv+"="+u.task.OrganizationURL)
+	}
+	return env
 }

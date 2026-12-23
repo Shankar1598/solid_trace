@@ -69,8 +69,20 @@ func (e *execution) relayArtifact(wildcard string, call artifactCall) http.Handl
 			e.refuseFailedArtifact(w, err)
 			return
 		}
+		artifact.URL = e.consoleLink(artifact.URL)
 		e.answerArtifact(w, http.StatusOK, artifact)
 	}
+}
+
+// consoleLink adds the host of Console to a link with no host, which
+// SolidTrace gives when it has no Console URL. Such a link starts with the
+// slug, the last segment of the Organization URL.
+func (e *execution) consoleLink(link string) string {
+	slug := strings.LastIndex(e.task.OrganizationURL, "/")
+	if slug < 0 || !strings.HasPrefix(link, "/") {
+		return link
+	}
+	return e.task.OrganizationURL[:slug] + link
 }
 
 // artifactStopReason says why the wrapper uploads no Artifact: "" while it

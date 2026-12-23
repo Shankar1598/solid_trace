@@ -535,16 +535,17 @@ const envNoAutoUpdater = "DISABLE_AUTOUPDATER=1"
 var credentialNames = []string{EnvAccountToken, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
 
 // harnessEnv is environ with no WRAPPER_ or NOMAD_ name, no agent's
-// socket and no Claude credential, and the agent's socket at socket (""
-// sets none). The names of the wrapper and of the Runner are not the
-// agent's: NOMAD_TOKEN is a credential when a workload identity has env =
-// true. runHarness adds the account's token for the harness only.
+// socket, no Organization URL and no Claude credential, and the agent's
+// socket at socket ("" sets none). The names of the wrapper and of the
+// Runner are not the agent's: NOMAD_TOKEN is a credential when a workload
+// identity has env = true. runHarness adds the account's token for the
+// harness only.
 func harnessEnv(environ []string, socket string) []string {
 	var env []string
 	for _, kv := range environ {
 		name, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(name, "WRAPPER_") || strings.HasPrefix(name, "NOMAD_") || name == agentsocket.Env ||
-			slices.Contains(credentialNames, name) {
+			name == agentsocket.OrganizationURLEnv || slices.Contains(credentialNames, name) {
 			continue
 		}
 		env = append(env, kv)

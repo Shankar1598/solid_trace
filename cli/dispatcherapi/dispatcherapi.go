@@ -520,6 +520,10 @@ type Task struct {
 	IngestURL string `json:"ingest_url"`
 	// Uploads is the Execution's child token. Only the wrapper keeps it.
 	Uploads SessionToken `json:"uploads"`
+	// OrganizationURL is the page of the Run's Organization in Console:
+	// <SolidTrace URL>/<slug> ("": the Dispatcher does not know the slug, or
+	// is older than the field). It is not a secret.
+	OrganizationURL string `json:"organization_url,omitempty"`
 	// MCP is the MCP token of an Issue or a Monitor Run (nil for another
 	// Run). The wrapper writes it to a file of the secrets directory, which
 	// the run user reads.

@@ -33,6 +33,11 @@ const Env = "SOLIDTRACE_AGENT_SOCKET"
 // agent puts there upload with its Agent session, as artifacts/<name>.
 const ArtifactsEnv = "SOLIDTRACE_ARTIFACTS_DIR"
 
+// OrganizationURLEnv is the environment variable that holds the page of the
+// Run's Organization in Console, in the harness and its tools. It is not set
+// when the Dispatcher does not give the page.
+const OrganizationURLEnv = "SOLIDTRACE_ORGANIZATION_URL"
+
 // ReportPath is the path of a report on the socket.
 const ReportPath = "/report"
 

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/solidtrace/cli/agentapi"
+	"github.com/solidtrace/cli/agentsocket"
 )
 
 var (
@@ -74,7 +75,7 @@ func addArtifacts(ctx context.Context, args []string, env Env) int {
 			added, err = client.AddArtifact(ctx, sessionID, text, data)
 		}
 		if err != nil {
-			fmt.Fprintf(env.Stderr, "solidtrace artifact add: %s: %s\n", file, artifactProblem(err, tooOldToAdd))
+			fmt.Fprintf(env.Stderr, "solidtrace artifact add: %s: %s\n", file, artifactProblem(client, err, tooOldToAdd))
 			code = 1
 			continue
 		}
@@ -124,7 +125,7 @@ func updateArtifact(ctx context.Context, args []string, env Env) int {
 	}
 	changed, err := client.ChangeArtifact(ctx, id, newCaption, data)
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "solidtrace artifact update: %s: %s\n", rest[0], artifactProblem(err, tooOldToChange))
+		fmt.Fprintf(env.Stderr, "solidtrace artifact update: %s: %s\n", rest[0], artifactProblem(client, err, tooOldToChange))
 		return 1
 	}
 	fmt.Fprintf(env.Stdout, "%s %s %s\n", links.of(changed.URL), changed.ContentType, byteSize(changed.ByteSize))
@@ -153,7 +154,7 @@ func deleteArtifacts(ctx context.Context, args []string, env Env) int {
 	for i, id := range ids {
 		deleted, err := client.DeleteArtifact(ctx, id)
 		if err != nil {
-			fmt.Fprintf(env.Stderr, "solidtrace artifact delete: %s: %s\n", args[i], artifactProblem(err, tooOldToChange))
+			fmt.Fprintf(env.Stderr, "solidtrace artifact delete: %s: %s\n", args[i], artifactProblem(client, err, tooOldToChange))
 			code = 1
 			continue
 		}
@@ -181,7 +182,13 @@ func (l consoleLinks) of(link string) string {
 	return link
 }
 
+// artifactClient gives the client of the Artifact calls, and the links of its
+// answers. In a Run, the wrapper behind the agent's socket has the token and
+// gives each link as the agent can use it.
 func artifactClient(verb string, env Env) (*agentapi.Client, consoleLinks, bool) {
+	if env.AgentSocket != "" {
+		return agentsocket.Artifacts(env.AgentSocket), consoleLinks{}, true
+	}
 	source := env.Source()
 	creds, err := source.Credentials()
 	if err != nil {
@@ -237,21 +244,27 @@ func readArtifactFile(file string) ([]byte, error) {
 const (
 	tooOldToAdd    = "this SolidTrace server is too old for Artifacts: ask the operator to upgrade it"
 	tooOldToChange = "this SolidTrace server is too old to change or delete Artifacts: ask the operator to upgrade it"
+	tooOldFactory  = "this factory is too old for Artifacts: ask its operator to bake the agent VM image of a newer release"
 )
 
-func artifactProblem(err error, tooOld string) string {
+func artifactProblem(client *agentapi.Client, err error, tooOld string) string {
 	var refused *agentapi.Error
 	if !errors.As(err, &refused) {
 		return err.Error()
 	}
 	switch refused.Status {
 	case http.StatusNotFound:
+		// Only the client of the agent's socket has no Tokens, and a wrapper
+		// that relays Artifacts gives its version on each answer.
+		if client.Tokens == nil && client.ServerVersion() == "" {
+			return tooOldFactory
+		}
 		return cmp.Or(refused.Message, tooOld)
 	case http.StatusUnsupportedMediaType:
 		return "SolidTrace keeps only PNG, JPEG, WebP and GIF images, MP4 and WebM videos, HTML pages in UTF-8 that start with <!doctype html> or <html>, and Markdown text files in UTF-8 as Artifacts"
 	case http.StatusRequestEntityTooLarge:
 		return cmp.Or(refused.Message, "the file is too large: an Artifact is at most "+artifactLimit)
-	case http.StatusBadRequest, http.StatusForbidden, http.StatusConflict, http.StatusGone:
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusConflict, http.StatusGone, http.StatusBadGateway:
 		if refused.Message != "" {
 			return refused.Message
 		}

@@ -68,9 +68,27 @@ func reviewFinal(args []string, env Env) int {
 	return 0
 }
 
-// recordLink gives the link of the record in the Organization of the
-// default sign-in: the capture uploads the record with that sign-in.
+// recordLink gives the link of the record ("": the Organization is not
+// known). In a Run, only the wrapper names the Organization, also when the CLI
+// has a sign-in.
 func recordLink(env Env, record review.Record, sessionID string) string {
+	organization := env.OrganizationURL
+	if env.AgentSocket == "" {
+		organization = signedInOrganizationURL(env)
+	}
+	if organization == "" {
+		return ""
+	}
+	key := sessionID
+	if record.PR != nil && *record.PR != "" {
+		key = *record.PR
+	}
+	return strings.TrimRight(organization, "/") + "/review_records/record?key=" + url.QueryEscape(key)
+}
+
+// signedInOrganizationURL gives the page of the Organization of the default
+// sign-in: the capture uploads the record with that sign-in.
+func signedInOrganizationURL(env Env) string {
 	env.Org = ""
 	c, err := env.store().Load()
 	if err != nil || c.InstanceURL == "" || c.Organization == nil {
@@ -78,11 +96,7 @@ func recordLink(env Env, record review.Record, sessionID string) string {
 			return ""
 		}
 	}
-	key := sessionID
-	if record.PR != nil && *record.PR != "" {
-		key = *record.PR
-	}
-	return strings.TrimRight(c.InstanceURL, "/") + "/" + url.PathEscape(c.Organization.Slug) + "/review_records/record?key=" + url.QueryEscape(key)
+	return strings.TrimRight(c.InstanceURL, "/") + "/" + url.PathEscape(c.Organization.Slug)
 }
 
 func newestTranscript(projects, id string) (string, error) {
