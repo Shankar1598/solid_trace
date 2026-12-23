@@ -29,6 +29,9 @@ type Runner interface {
 	// SIGTERM, and each of its processes is killed after the Runner's
 	// kill timeout. The end comes as an event.
 	Stop(ctx context.Context, workload string) error
+	// Machines gives the machines of the Runner's machine kinds, also the
+	// idle ones, each name once.
+	Machines(ctx context.Context) ([]RunnerMachine, error)
 	// JWKSURL is where the Runner gives the keys that sign its workload
 	// identity JWTs.
 	JWKSURL() string
@@ -45,6 +48,23 @@ type Workload struct {
 	Name     string
 	VM, Zone string
 }
+
+// RunnerMachine is a machine that the Runner knows. VM is the same name as
+// Workload.VM.
+type RunnerMachine struct {
+	VM, MachineKind string
+	Status          RunnerMachineStatus
+}
+
+type RunnerMachineStatus string
+
+const (
+	RunnerMachineStarting RunnerMachineStatus = "starting"
+	RunnerMachineReady    RunnerMachineStatus = "ready"
+	// RunnerMachineDown is a machine that does not answer the Runner, or that
+	// is deleted.
+	RunnerMachineDown RunnerMachineStatus = "down"
+)
 
 type RunnerExecution struct {
 	Run         string
