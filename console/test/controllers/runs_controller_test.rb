@@ -177,11 +177,11 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     waiting = rows["runwaitsperson01"]
     assert_equal({ "state" => "waiting_on_person", "reason" => "needs a person", "active" => true, "closed" => false, "run_kind" => "task",
                    "project" => "shop", "repository" => "bitbucket.org/example/shop", "folder" => "web", "base_branch" => "main",
-                   "trigger" => "person", "title" => "Fix the cart total", "actor" => { "kind" => "person", "id" => "7", "name" => "Ana" },
-                   "pr" => { "url" => "", "outcome" => "" }, "executions" => 2, "time_estimated" => false,
+                   "trigger" => "person", "title" => "Fix the cart total", "question" => "Which rule wins?",
+                   "actor" => { "kind" => "person", "id" => "7", "name" => "Ana" }, "pr" => { "url" => "", "outcome" => "" }, "executions" => 2, "time_estimated" => false,
                    "stage" => "build", "tickets" => 6, "tickets_done" => 2 },
       waiting.slice("state", "reason", "active", "closed", "run_kind", "project", "repository", "folder", "base_branch", "trigger", "title",
-        "actor", "pr", "executions", "time_estimated", "stage", "tickets", "tickets_done"))
+        "question", "actor", "pr", "executions", "time_estimated", "stage", "tickets", "tickets_done"))
     assert_equal Time.iso8601("2026-12-22T10:00:00.123456Z"), Time.iso8601(waiting["time"])
     assert_equal [ "environment", "dev-us-east1", "env-runtakenover0001" ], rows["runtakenover0001"].values_at("run_kind", "machine_kind", "vm")
     merged = rows["runmerged0000001"]

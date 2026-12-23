@@ -1962,6 +1962,67 @@ type RunRows struct {
 	More bool `json:"more"`
 }
 
+// Machines is the answer of GET /machines: the VMs that run now, for the dev
+// environments and for the factory, the idle ones too.
+type Machines struct {
+	Machines []Machine `json:"machines"`
+	// RunnerError says why the Runner did not give its machines. Then the
+	// idle VMs are missing, and a lost VM can look like one in use.
+	RunnerError string `json:"runner_error"`
+}
+
+// Machine is one VM.
+type Machine struct {
+	VM          string         `json:"vm"`
+	MachineKind string         `json:"machine_kind"`
+	Purpose     MachinePurpose `json:"purpose"`
+	State       MachineState   `json:"state"`
+	// Zone is "" when no Execution told it.
+	Zone string `json:"zone,omitempty"`
+	// Error is the create or delete error of a MachineStateFailed.
+	Error string `json:"error,omitempty"`
+	// CreatedAt is nil for a VM that the Dispatcher did not make.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	// Run is nil for an idle VM, and for a VM of another Organization's Run.
+	Run *MachineRun `json:"run,omitempty"`
+}
+
+type MachineRun struct {
+	ID    string  `json:"id"`
+	Title string  `json:"title"`
+	Kind  RunKind `json:"kind"`
+	State string  `json:"state"`
+	// StartedBy has the Kind person for a person.
+	StartedBy  Person    `json:"started_by"`
+	Project    string    `json:"project"`
+	BaseBranch string    `json:"base_branch"`
+	StartedAt  time.Time `json:"started_at"`
+}
+
+type MachinePurpose string
+
+const (
+	// MachinePurposeAgent is a factory VM: the Runs of the agents use it one after
+	// the other.
+	MachinePurposeAgent MachinePurpose = "agent"
+	// MachinePurposeEnvironment is the VM of a dev environment.
+	MachinePurposeEnvironment MachinePurpose = "environment"
+)
+
+type MachineState string
+
+const (
+	MachineStateStarting MachineState = "starting"
+	MachineStateInUse    MachineState = "in_use"
+	MachineStateIdle     MachineState = "idle"
+	// MachineStateLost is a VM that does not answer.
+	MachineStateLost     MachineState = "lost"
+	MachineStateDeleting MachineState = "deleting"
+	// MachineStateFailed is the VM of a dev environment whose create or delete
+	// failed. The Dispatcher tries it again.
+	MachineStateFailed MachineState = "failed"
+)
+
 // RunDetail is the part of a Run that only the Run page and get_run read.
 type RunDetail struct {
 	Row RunRow `json:"row"`

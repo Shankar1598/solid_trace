@@ -1,5 +1,5 @@
 
-export type NavSection = 'overview' | 'issues' | 'logs' | 'performance' | 'dashboards' | 'monitors' | 'fleet' | 'agent_sessions' | 'review_records' | 'artifacts' | 'factory_memory' | 'runs' | 'projects' | 'settings'
+export type NavSection = 'overview' | 'issues' | 'logs' | 'performance' | 'dashboards' | 'monitors' | 'agent_sessions' | 'review_records' | 'artifacts' | 'factory_memory' | 'runs' | 'machines' | 'projects' | 'settings'
 
 export type SidebarGroupId = 'kitchen'
 
@@ -22,8 +22,7 @@ export function sidebarItems(slug: string, factoryOn: boolean): SidebarEntry[] {
       group: 'kitchen',
       label: 'Kitchen',
       children: [
-        ...(factoryOn ? [link('runs', 'Runs')] : []),
-        link('fleet', 'Fleet'),
+        ...(factoryOn ? [link('runs', 'Runs'), link('machines', 'Machines')] : []),
         link('agent_sessions', 'Agent sessions'),
         link('review_records', 'Review records'),
         link('artifacts', 'Artifacts'),
@@ -48,12 +47,12 @@ export function navSection(url: string): NavSection | null {
     case 'performance':
     case 'dashboards':
     case 'monitors':
-    case 'fleet':
     case 'agent_sessions':
     case 'review_records':
     case 'artifacts':
     case 'factory_memory':
     case 'runs':
+    case 'machines':
     case 'settings':
       return first
     case 'projects':

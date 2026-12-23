@@ -130,11 +130,13 @@ export function costText(usd: number | null): string {
   return dollars.format(usd)
 }
 
+export const QUIET_AFTER_MS = 10 * 60_000
+
 export function agoText(time: string, now: Date = new Date()): string {
   return `${ageText(time, now)} ago`
 }
 
-export function ageText(time: string, now: Date): string {
+function ageText(time: string, now: Date): string {
   const seconds = Math.max(0, (now.getTime() - Date.parse(time)) / 1000)
   if (seconds < 60) return 'a few seconds'
   return formatDistanceStrict(new Date(time), now, { roundingMethod: 'floor' })

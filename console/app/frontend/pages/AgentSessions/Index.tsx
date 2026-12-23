@@ -20,6 +20,7 @@ import {
   nextOrder,
   orderOf,
   orderText,
+  QUIET_AFTER_MS,
   searchAcrossHref,
   titleOf,
   tokensText,
@@ -33,7 +34,6 @@ import {
   type AgentSessionTotals,
   type RunFilter,
 } from '@/lib/agentSessions'
-import { QUIET_AFTER_MS } from '@/lib/fleet'
 import { rangeOfAnswer, type AnsweredRange } from '@/lib/performance'
 import { sessionRecordPath, type SessionReviewRecord } from '@/lib/reviewRecords'
 import type { TimeRange } from '@/lib/timeRange'

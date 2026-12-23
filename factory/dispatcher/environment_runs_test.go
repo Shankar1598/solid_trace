@@ -394,8 +394,9 @@ func (r *kindRunner) Events(ctx context.Context, _ int) ([]dispatcher.RunnerEven
 	return nil, ctx.Err()
 }
 
-func (r *kindRunner) Stop(context.Context, string) error { return nil }
-func (r *kindRunner) JWKSURL() string                    { return "http://127.0.0.1:1/jwks" }
+func (r *kindRunner) Stop(context.Context, string) error                           { return nil }
+func (r *kindRunner) Machines(context.Context) ([]dispatcher.RunnerMachine, error) { return nil, nil }
+func (r *kindRunner) JWKSURL() string                                              { return "http://127.0.0.1:1/jwks" }
 
 func waitFor(t *testing.T, what string, done func() bool) {
 	t.Helper()

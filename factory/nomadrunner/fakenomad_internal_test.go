@@ -414,3 +414,39 @@ func TestTheJobGivesTheWrapperTheImagesPrograms(t *testing.T) {
 		t.Errorf("WRAPPER_VECTOR is %q, want the image's Vector, /usr/local/bin/vector", got)
 	}
 }
+
+func TestTheMachinesAreTheNodesOfTheMachineKindsEachNameOnce(t *testing.T) {
+	f, r := newFakeNomad(t)
+	f.update("/v1/nodes", func() {
+		f.nodes = []*api.NodeListStub{
+			{ID: "n-1", Name: "agent-1", NodePool: "default", Status: api.NodeStatusDown},
+			{ID: "n-2", Name: "agent-1", NodePool: "default", Status: api.NodeStatusReady},
+			{ID: "n-3", Name: "agent-1", NodePool: "default", Status: api.NodeStatusDown},
+			{ID: "n-4", Name: "agent-2", NodePool: "default", Status: api.NodeStatusInit},
+			{ID: "n-5", Name: "agent-3", NodePool: "default", Status: api.NodeStatusDisconnected},
+			{ID: "n-6", Name: "server-1", NodePool: "other", Status: api.NodeStatusReady},
+		}
+	})
+	got, err := r.Machines(t.Context())
+	want := []dispatcher.RunnerMachine{
+		{VM: "agent-1", MachineKind: "default", Status: dispatcher.RunnerMachineReady},
+		{VM: "agent-2", MachineKind: "default", Status: dispatcher.RunnerMachineStarting},
+		{VM: "agent-3", MachineKind: "default", Status: dispatcher.RunnerMachineDown},
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("the machines are %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestTheMachinesHaveAnErrorWhenNomadDoesNotAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	r, err := New(Config{Address: srv.URL, Kinds: []dispatcher.MachineKind{{Name: "default"}}, Command: "/bin/true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	if got, err := r.Machines(t.Context()); err == nil {
+		t.Errorf("a Nomad that does not answer gives %+v and no error", got)
+	}
+}

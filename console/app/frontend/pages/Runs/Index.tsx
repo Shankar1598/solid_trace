@@ -30,7 +30,7 @@ type RunsProps =
     }
 
 const DESCRIPTION: Record<RunsViewName, string> = {
-  board: 'The Active Runs of the factory in this Organization, by stage.',
+  board: 'The Active Runs of the factory in this Organization, by stage. The Runs that wait on a person come first.',
   list: 'Each Run of the factory in this Organization. Active Runs come first.',
 }
 
@@ -104,7 +104,7 @@ function Runs({ runs }: { runs: Extract<RunsProps, { on: true }> }) {
         ) : (
           <>
             <div className="flex w-fit flex-wrap items-center border">{projectFilter}</div>
-            <RunsBoard rows={runs.rows} more={runs.more} dispatcher={runs.dispatcher} project={runs.filters.project} path={path} />
+            <RunsBoard rows={runs.rows} more={runs.more} dispatcher={runs.dispatcher} project={runs.filters.project} path={path} machinesPath={`/${current_org?.slug ?? ''}/machines`} />
           </>
         )}
       </div>

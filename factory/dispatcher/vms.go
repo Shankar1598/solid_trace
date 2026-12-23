@@ -240,15 +240,19 @@ func (s *store) vmWorkLeft(disks bool) (bool, error) {
 	return left, err
 }
 
+// vmRunEndedSQL says whether the Run r of a VM ended: then the VM's delete starts.
+var vmRunEndedSQL = `(r.state IN ` + inList(len(endedStates)) + ` AND NOT EXISTS (SELECT 1 FROM executions e
+	WHERE e.run_id = r.id AND e.state != ?))`
+
+func vmRunEndedArgs() []any { return append(anys(endedStates), dispatcherapi.ExecutionEnded) }
+
 func (s *store) runVMs() ([]runVM, error) {
-	rows, err := s.db.Query(`SELECT r.id, v.name, v.machine_kind,
-		r.state IN `+inList(len(endedStates))+` AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
-			AND e.state != ?),
+	rows, err := s.db.Query(`SELECT r.id, v.name, v.machine_kind, `+vmRunEndedSQL+`,
 		v.name != r.vm, v.created_at IS NOT NULL, v.create_error, v.delete_error,
 		v.data_disk != '' AND EXISTS (SELECT 1 FROM vms o WHERE o.data_disk = v.data_disk AND o.name != v.name
 			AND o.deleted_at IS NULL)
 		FROM vms v JOIN runs r ON r.id = v.run_id WHERE v.deleted_at IS NULL ORDER BY r.created_at, r.id, v.rowid`,
-		append(anys(endedStates), dispatcherapi.ExecutionEnded)...)
+		vmRunEndedArgs()...)
 	if err != nil {
 		return nil, err
 	}

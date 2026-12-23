@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
-import { shortSession } from '../support/agentTranscripts'
 import { ADMIN } from '../support/data'
 import { FakeDispatcher } from '../support/fakeDispatcher'
 import { INGEST_URL, rails } from '../support/rails'
@@ -11,12 +10,10 @@ const WAITS = 'runwaitsperson01'
 const TRACE = randomBytes(16).toString('hex')
 const ISSUE = 'The cart total is wrong'
 const LOG = 'The cart total was read'
-const SESSION_TITLE = 'Fix the tax rates'
 const UNREACHABLE = 'Kitchen is unreachable'
 const UPGRADE = 'The Dispatcher needs an upgrade'
 
 const fake = new FakeDispatcher()
-const session = shortSession('/work/shop', SESSION_TITLE, { input: 10, output: 20, cacheRead: 0, cacheWrite: 0 })
 let token = ''
 
 const json = JSON.stringify
@@ -51,14 +48,11 @@ test.beforeAll(async () => {
     shop.issues.create!(title: ${json(ISSUE)}, kind: :error, first_seen_at: 1.hour.ago, last_seen_at: 1.minute.ago, times_seen: 1)
     result = AgentSessionsSettings.turn_on(organization: org, user: admin, entries: ["flows.example/${SLUG}/*"], confirmed: true)
     raise result.errors.inspect unless result.done?
-    print key.public_key, " ", ApiToken.issue!(user: admin, name: ${json(SLUG)}, scopes: ["sessions:write", "mcp:read"], organization_id: org.id).last
+    print key.public_key, " ", ApiToken.issue!(user: admin, name: ${json(SLUG)}, scopes: ["mcp:read"], organization_id: org.id).last
   `).split('\n').pop()!.split(' ')
   token = secret
   await send('/api/logs', { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, json([{ message: LOG, time: new Date().toISOString() }]))
   await send('/api/1/envelope', { 'X-Sentry-Auth': `Sentry sentry_version=7, sentry_key=${key}`, 'Content-Type': 'application/x-sentry-envelope' }, transaction(key))
-  const [file, lines] = Object.entries(session.files)[0]
-  const query = new URLSearchParams({ path: file, version: '1', offset: '0', harness: 'claude-code', repository: `flows.example/${SLUG}/shop` })
-  await send(`/api/agent/v1/agent-sessions/${session.id}/files?${query}`, { Authorization: `Bearer ${token}` }, lines)
 })
 
 test.afterAll(async () => {
@@ -70,18 +64,12 @@ test.afterAll(async () => {
   await fake.stop()
 })
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async () => {
   fake.older = false
   fake.version = 'v0.36.0'
   await fake.start()
-  // EventStore stores the uploaded lines before it reads them, so the Agent session comes a moment later.
-  await expect(async () => {
-    await open(page, '/fleet')
-    await expect(sessionRow(page)).toBeVisible({ timeout: 1_000 })
-  }).toPass({ timeout: 30_000 })
 })
 
-const sessionRow = (page: Page) => page.locator(`tr[data-session="${session.id}"]`)
 const runs = (page: Page) => page.locator('[data-run], [data-run-card]')
 
 async function open(page: Page, path: string) {
@@ -99,17 +87,14 @@ async function expectNotice(page: Page, title: string, texts: string[]) {
   for (const text of texts) await expect(notice).toContainText(text)
 }
 
-// Each page of Run state gives the notice and no Run, and the Fleet still has its Agent session.
+// Each page of Run state gives the notice and no Run.
 async function expectNoticeOnEachPage(page: Page, name: string, title: string, texts: string[]) {
-  for (const [path, file] of [['/runs', 'board'], ['/runs?view=list', 'list'], [`/runs/${WAITS}`, 'run'], ['/fleet', 'fleet']]) {
+  for (const [path, file] of [['/runs', 'board'], ['/runs?view=list', 'list'], [`/runs/${WAITS}`, 'run']]) {
     await open(page, path)
     await expectNotice(page, title, texts)
     await expect(runs(page), `${path} shows no Run`).toHaveCount(0)
     await shot(page, `${name}-${file}`)
   }
-  await expect(sessionRow(page)).toContainText(SESSION_TITLE)
-  await expect(sessionRow(page)).toContainText('Done.')
-  await expect(page.getByText('No agent waits on a person.')).toHaveCount(0)
 
   await open(page, '/runs?view=list')
   await expect(page.getByRole('combobox', { name: 'State' }), 'the filters stay').toBeVisible()
@@ -139,34 +124,10 @@ async function expectToolErrors(origin: string, title: string, texts: string[]) 
   }
 }
 
-test('the Fleet has the Runs and the questions of the Dispatcher beside the Agent sessions', async ({ page }) => {
-  const errors = watchErrors(page)
-  await open(page, '/fleet')
-  const waits = page.locator(`tbody[data-group="needs_you"] tr[data-run="${WAITS}"]`)
-  await expect(waits.locator('[data-text="question"]')).toHaveText('Which rule wins?')
-  await expect(waits).toContainText('Fix the cart total')
-  await expect(page.locator('tr[data-run]')).toHaveCount(5)
-  await expect(page.locator('tr[data-run="runmerged0000001"]')).toHaveCount(0)
-  await expect(page.locator('[data-summary]')).toContainText('1 needs you')
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  await shot(page, 'fleet')
-  expect(errors).toEqual([])
-})
-
 test('while the Dispatcher is down, each page of Run state says so, and the other pages load', async ({ page, baseURL }) => {
   test.setTimeout(120_000)
   const errors = watchErrors(page)
-  await open(page, '/fleet')
-  await expect(page.locator(`tr[data-run="${WAITS}"]`)).toBeVisible()
-  await page.evaluate(() => { document.body.dataset.sameDocument = 'yes' })
-
   await fake.stop()
-  // The Fleet reads again each 15 seconds.
-  await expect(page.getByRole('alert').filter({ hasText: UNREACHABLE })).toContainText(fake.url, { timeout: 25_000 })
-  await expect(page.locator('tr[data-run]')).toHaveCount(0)
-  await expect(sessionRow(page)).toBeVisible()
-  expect(await page.evaluate(() => document.body.dataset.sameDocument), 'the page did not load again').toBe('yes')
-
   await expectNoticeOnEachPage(page, 'down', UNREACHABLE, [fake.url])
   await expectToolErrors(new URL(baseURL!).origin, UNREACHABLE, [fake.url])
 
@@ -180,8 +141,8 @@ test('while the Dispatcher is down, each page of Run state says so, and the othe
   }).toPass({ timeout: 30_000 })
 
   await fake.start()
-  await open(page, '/fleet')
-  await expect(page.locator(`tr[data-run="${WAITS}"]`)).toBeVisible()
+  await open(page, '/runs')
+  await expect(page.locator(`[data-run-card="${WAITS}"]`)).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(errors).toEqual([])
 })

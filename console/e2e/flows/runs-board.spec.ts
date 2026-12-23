@@ -115,24 +115,25 @@ test('the Runs page opens on a board that has each active Run in exactly one col
     c.getAttribute('data-run-column'), [...c.querySelectorAll('[data-run-card]')].map(e => e.getAttribute('data-run-card')),
   ]))
   expect(board).toEqual([
-    ['queued', [MOVES]], ['criteria', [CRITERIA]], ['design', [LIMIT]], ['build', [WAITS]],
+    ['needs_you', [WAITS]], ['queued', [MOVES]], ['criteria', [CRITERIA]], ['design', [LIMIT]], ['build', []],
     ['final_review', [TAKEN]], ['pr_open', [PR]], ['no_stages', [NONE]],
   ])
   await expect(page.locator('[data-run-card]'), 'no card is outside the columns').toHaveCount(7)
-  for (const [key, label] of [['queued', 'Queued'], ['criteria', 'Criteria'], ['design', 'Design'], ['build', 'Build'],
+  for (const [key, label] of [['needs_you', 'Needs you'], ['queued', 'Queued'], ['criteria', 'Criteria'], ['design', 'Design'], ['build', 'Build'],
     ['final_review', 'Final review'], ['pr_open', 'PR open'], ['no_stages', 'No stages']]) {
     await expect(column(page, key).getByRole('heading', { name: label })).toBeVisible()
   }
-  await expect(page.getByText('2 dev environments are in the List view.')).toBeVisible()
+  await expect(page.getByText('2 dev environments are in Machines.').getByRole('link', { name: 'Machines' })).toHaveAttribute('href', `/${SLUG}/machines`)
 
   await expect(card(page, WAITS)).toContainText('Fix the cart total')
   await expect(card(page, WAITS)).toContainText('Started by Ana')
   await expect(card(page, WAITS)).toContainText('2 of 6 tickets done')
-  await expect(card(page, WAITS)).toContainText('Needs you')
+  await expect(card(page, WAITS)).toContainText('Which rule wins?')
+  await expect(card(page, WAITS)).toContainText('Build')
   await expect(card(page, TAKEN)).toContainText('Taken over')
   await expect(card(page, LIMIT)).toContainText('Waits on an account limit')
   await expect(card(page, MOVES)).toContainText('Tracker: Ben')
-  await expect(card(page, MOVES)).not.toContainText(/tickets done|Needs you|Taken over|Waits on/)
+  await expect(card(page, MOVES)).not.toContainText(/tickets done|Taken over|Waits on/)
 
   await expect(viewButton(page, 'Board')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('combobox', { name: 'Project' })).toBeVisible()
@@ -163,6 +164,32 @@ test('a Run appears on an empty board, moves from Queued to Build and leaves, ea
   await expect(card(page, MOVES)).toHaveCount(0, nextRead)
 
   expect(await page.evaluate(() => document.body.dataset.sameDocument), 'the board moved with no page load').toBe('yes')
+  expect(errors).toEqual([])
+})
+
+test('a Run that waits on a person is in Needs you with its question, and goes back to its stage after the answer', async ({ page }) => {
+  const errors = watchErrors(page)
+  const nextRead = { timeout: 7_000 }
+  const needsYou = column(page, 'needs_you')
+  const question = card(page, PR).locator('[data-text="question"]')
+  const long = `Must the price use <b>the buyer's</b> currency?\n${'Two price rules fit this cart. '.repeat(20)}`.trim()
+  await page.goto(path())
+  await expect(needsYou.locator('[data-run-card]')).toHaveCount(1)
+  await expect(column(page, 'pr_open').locator(`[data-run-card="${PR}"]`)).toBeVisible()
+
+  fake.change(PR, { state: 'waiting_on_person', reason: 'needs a person', question: long })
+  await expect(needsYou.locator(`[data-run-card="${PR}"]`)).toBeVisible(nextRead)
+  await expect(card(page, PR)).toHaveCount(1)
+  await expect(question).toContainText("Must the price use <b>the buyer's</b> currency?")
+  await expect(question.locator('b'), 'the question is plain text').toHaveCount(0)
+  await expect(question).toHaveAttribute('title', long)
+  expect(await question.evaluate(e => e.scrollHeight > e.clientHeight), 'a long question is cut to a few lines').toBe(true)
+  await expect(card(page, PR).locator('[data-run-stage]')).toHaveText('PR open')
+  await shot(page, 'needs-you')
+
+  fake.change(PR, { state: 'running', reason: '', question: undefined })
+  await expect(column(page, 'pr_open').locator(`[data-run-card="${PR}"]`)).toBeVisible(nextRead)
+  await expect(question).toHaveCount(0)
   expect(errors).toEqual([])
 })
 

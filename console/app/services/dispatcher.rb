@@ -35,7 +35,7 @@ class Dispatcher
   READ_TIMEOUT = 10
   SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze
   STATUS_PATH = "/api/v1/status"
-  RUNS_PATH = %r{\A/api/v1/runs(?:[/?]|\z)}
+  POLLED_PATH = %r{\A/api/v1/(?:runs|machines)(?:[/?]|\z)}
   # The first release whose Dispatcher gives the Run state that Console reads.
   NEEDED_VERSION = "v0.36.0"
 
@@ -78,6 +78,15 @@ class Dispatcher
     request(:get, "/api/v1/runs?#{query.to_query}")
   end
 
+  # A Dispatcher from before the Machines page has no such path.
+  def machines
+    request(:get, "/api/v1/machines")
+  rescue Refused => e
+    raise unless e.status == 404
+
+    {}
+  end
+
   def status
     code, parsed = call(:get, STATUS_PATH, nil, token: false)
     return parsed if [ 200, 503 ].include?(code) && parsed.is_a?(Hash) && parsed.key?("solidtrace")
@@ -117,10 +126,10 @@ class Dispatcher
                        "runs and that Console can reach it at this URL."
   end
 
-  # The Runs board and the Fleet read the Runs again and again. The Dispatcher keeps the check of each token for
-  # 60 s, so the reads of the Runs in one minute send the same token. Each other call sends a new token.
+  # The Runs board and the Machines page read again and again. The Dispatcher keeps the check of each token for
+  # 60 s, so their reads in one minute send the same token. Each other call sends a new token.
   def console_token(method, path)
-    now = method == :get && path.match?(RUNS_PATH) ? Time.current.beginning_of_minute : Time.current
+    now = method == :get && path.match?(POLLED_PATH) ? Time.current.beginning_of_minute : Time.current
     Oauth::ConsoleToken.issue(user: @user, organization: @organization, now: now)
   end
 

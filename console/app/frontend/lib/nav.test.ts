@@ -28,11 +28,6 @@ describe('the sidebar entry of a page', () => {
     expect(navSection('/acme/projects/shop/logs?q=/monitors')).toBe('logs')
   })
 
-  it('is Fleet for the Fleet page', () => {
-    expect(navSection('/acme/fleet')).toBe('fleet')
-    expect(orgSwitchUrl('/acme/fleet', 'meta')).toBe('/meta/fleet')
-  })
-
   it('is Agent sessions for the list, and not for the settings page of Agent sessions', () => {
     expect(navSection('/acme/agent_sessions')).toBe('agent_sessions')
     expect(navSection('/acme/agent_sessions?range=30d&run=none')).toBe('agent_sessions')
@@ -62,6 +57,11 @@ describe('the sidebar entry of a page', () => {
     expect(navSection('/acme/runs')).toBe('runs')
     expect(navSection('/acme/runs?state=waiting_on_person&project=shop')).toBe('runs')
     expect(orgSwitchUrl('/acme/runs?project=shop', 'meta')).toBe('/meta/runs')
+  })
+
+  it('is Machines for the Machines page', () => {
+    expect(navSection('/acme/machines')).toBe('machines')
+    expect(orgSwitchUrl('/acme/machines', 'meta')).toBe('/meta/machines')
   })
 
   it('is Factory memory for the list, its filter and each file', () => {
@@ -153,17 +153,17 @@ describe('the sidebar entries', () => {
 
   it('have Runs as the first child of Kitchen when the Factory is on', () => {
     expect(kitchen(true).children[0]).toEqual({ section: 'runs', label: 'Runs', href: '/acme/runs' })
-    expect(childLabels(true)).toEqual(['Runs', 'Fleet', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
+    expect(childLabels(true)).toEqual(['Runs', 'Machines', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
   })
 
-  it('have no Runs entry anywhere when the Factory is off', () => {
+  it('have no Runs or Machines entry anywhere when the Factory is off', () => {
     expect(childLabels(false)).not.toContain('Runs')
+    expect(childLabels(false)).not.toContain('Machines')
     expect(labels(false)).not.toContain('Runs')
   })
 
-  it('group Fleet, Agent sessions, Review records and Artifacts under Kitchen, and nowhere else', () => {
+  it('group Agent sessions, Review records and Artifacts under Kitchen, and nowhere else', () => {
     expect(kitchen(false).children).toEqual([
-      { section: 'fleet', label: 'Fleet', href: '/acme/fleet' },
       { section: 'agent_sessions', label: 'Agent sessions', href: '/acme/agent_sessions' },
       { section: 'review_records', label: 'Review records', href: '/acme/review_records' },
       { section: 'artifacts', label: 'Artifacts', href: '/acme/artifacts' },
@@ -185,7 +185,7 @@ describe('the sidebar entries', () => {
     expect(lit('/acme/runs')).toEqual(['Runs'])
     expect(lit('/acme/runs?state=running')).toEqual(['Runs'])
     expect(lit('/acme/runs/abc')).toEqual(['Runs'])
-    expect(lit('/acme/fleet')).toEqual(['Fleet'])
+    expect(lit('/acme/machines')).toEqual(['Machines'])
     expect(lit('/acme/agent_sessions?range=30d')).toEqual(['Agent sessions'])
     expect(lit('/acme/agent_sessions/abc')).toEqual(['Agent sessions'])
     expect(lit('/acme/review_records')).toEqual(['Review records'])

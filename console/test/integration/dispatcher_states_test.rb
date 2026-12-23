@@ -4,8 +4,8 @@ require "test_helper"
 require "webmock/minitest"
 
 # What each reader of Run state says when its Dispatcher gives no answer that it can use. The tests of a
-# reader have its other states: runs_controller_test, run_page_dispatcher_test, run_tools_test, get_run_test
-# and fleet_dispatcher_test.
+# reader have its other states: runs_controller_test, run_page_dispatcher_test, run_tools_test and
+# get_run_test.
 class DispatcherStatesTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include McpTestHelper

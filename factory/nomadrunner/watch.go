@@ -3,6 +3,7 @@ package nomadrunner
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -190,4 +191,36 @@ func exitCode(a *api.AllocationListStub) int {
 		}
 	}
 	return -1
+}
+
+var machineStatuses = map[string]dispatcher.RunnerMachineStatus{
+	api.NodeStatusInit:         dispatcher.RunnerMachineStarting,
+	api.NodeStatusReady:        dispatcher.RunnerMachineReady,
+	api.NodeStatusDown:         dispatcher.RunnerMachineDown,
+	api.NodeStatusDisconnected: dispatcher.RunnerMachineDown,
+}
+
+func (r *Runner) Machines(ctx context.Context) ([]dispatcher.RunnerMachine, error) {
+	nodes, _, err := r.client.Nodes().List((&api.QueryOptions{}).WithContext(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("read the Nomad nodes: %w", err)
+	}
+	var machines []dispatcher.RunnerMachine
+	at := map[string]int{}
+	for _, n := range nodes {
+		if !slices.ContainsFunc(r.cfg.Kinds, func(k dispatcher.MachineKind) bool { return k.Name == n.NodePool }) {
+			continue
+		}
+		m := dispatcher.RunnerMachine{VM: n.Name, MachineKind: n.NodePool, Status: machineStatuses[n.Status]}
+		i, known := at[m.VM]
+		switch {
+		case !known:
+			at[m.VM] = len(machines)
+			machines = append(machines, m)
+		// A VM that is made again with its name gets a new node, and Nomad keeps the old one for a time.
+		case machines[i].Status == dispatcher.RunnerMachineDown:
+			machines[i] = m
+		}
+	}
+	return machines, nil
 }

@@ -52,7 +52,7 @@ Keep the files of the build in `run=$(git rev-parse --git-common-dir)/solidtrace
 
 - `step.sh "$run" add <ticket> <repository> <kind> <value>` adds one fact. The kinds are `start` (the ticket's start SHA; with the ticket `branch`, the feature start), `path` (a path prefix that the ticket may change), `test` (a command that runs contract tests, relative to the repository's root, such as `go -C cli test ./review`; it names no worktree) `contract` (a contract SHA; it counts for each ticket) and `trunk` (`rare-cases.md` › Merging the trunk).
 - `step.sh "$run" red <ticket>` runs each test command of the ticket, and prints `red` or `NOT RED` and the end of the output of each.
-- `step.sh "$run" guard <ticket>` runs the guard in each repository with a `start` of the ticket. `step.sh "$run" guard branch` runs it from the feature start, with each test of the build and no path limit. It prints one line for each check, with the commit and the file of each `FAIL`. Make no merge commit, except as `rare-cases.md` › Merging the trunk says. A repository with no contract, such as one that only gets a schema dump, gets the checks of its commits and its tree only.
+- `step.sh "$run" guard <ticket>` runs the guard in each repository with a `start` of the ticket. `step.sh "$run" guard branch` runs it from the feature start, with each test of the build and no path limit. In a factory Run, `guard branch` runs the tests through `solidtrace check`, so the PR shows their results. It prints one line for each check, with the commit and the file of each `FAIL`. Make no merge commit, except as `rare-cases.md` › Merging the trunk says. A repository with no contract, such as one that only gets a schema dump, gets the checks of its commits and its tree only.
 
 ## The stages
 
@@ -162,5 +162,7 @@ With no stages printed, continue from `$run/tickets.tsv` and git.
    - Fix each finding of the final reviews (deep review, HA, security) and each `not_proved` criterion with the fix round of step 6, not by hand.
    - Tell its acceptance checker that the build has a final live run: it proves the criteria with the tests and the code, and runs no live check.
    - **The final live run.** After the security review and its fixes, and before `open-pr` records the review, spawn one fresh verifier with every live check of the build and `git diff <feature start> HEAD` of each repository. Skip it when no commit changed code after the last verifier. Its output is the live proof of the PR body. When it fails, fix it with the fix round of step 6, and run it again. A `not_checked` criterion becomes `proved` only with a check that it ran. Record that yourself.
+
+   - **The last guard.** The PR shows only the checks of its last commit. When a commit came after the last `guard branch`, run it again before `open-pr` pushes. When it fails, follow the fail rule.
 
    Done when the PR is open, or in local mode when `open-pr` wrote `solidtrace-pr/<branch>.md` in the repository's Git folder. The final reply is the final reply of `open-pr` (its step 8), with the code reviews of the tickets in its **Proof** counts, and the path of `$run/tickets.tsv`. Do not write a second summary after it.

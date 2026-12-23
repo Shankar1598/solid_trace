@@ -2,13 +2,15 @@
 # Check that the commits of a build kept its contracts.
 # Run it in a ticket's worktree after the ticket's last commit, or on the feature branch for the whole branch.
 #
-#   guard.sh -b <base> [-t <trunk ref>] [-c <contract commit>...] [-a <allowed path prefix>...] [-r <test command>...]
+#   guard.sh -b <base> [-t <trunk ref>] [-c <contract commit>...] [-a <allowed path prefix>...] [-r <test command>...] [-k]
 #
 # -b  the commit that the checked range starts after: the ticket's start, or the feature branch's start
 # -c  a contract commit that the lead accepted. Each file that it adds or changes is a contract file
 #     from that commit on. Give every contract commit of the build, also those before the base.
 # -a  a path prefix that the other commits may change; with no -a, any path
 # -r  a command that runs the contract tests; it must exit 0. A -r needs at least one -c.
+# -k  in a factory Run, run each -r with 'solidtrace check', so that the PR shows its result. The wrapper
+#     stamps a check with the commit of the main checkout, so a linked worktree runs its -r directly.
 #
 # -t  the trunk, such as origin/main. A merge of a commit of the trunk is then allowed: the trunk's own
 #     commits are not checked, and the merge is checked for what it changes beyond git's own merge.
@@ -21,19 +23,20 @@
 set -uo pipefail
 
 base="" trunk=""
-contracts=() allowed=() runs=()
-while getopts "b:t:c:a:r:" opt; do
+contracts=() allowed=() runs=() record_checks=0
+while getopts "b:t:c:a:r:k" opt; do
   case $opt in
     b) base=$OPTARG ;;
     t) trunk=$OPTARG ;;
     c) contracts+=("$OPTARG") ;;
     a) allowed+=("$OPTARG") ;;
     r) runs+=("$OPTARG") ;;
+    k) record_checks=1 ;;
     *) exit 2 ;;
   esac
 done
 if [[ -z $base ]] || ((${#runs[@]} > 0 && ${#contracts[@]} == 0)); then
-  echo "usage: guard.sh -b <base> [-t <trunk ref>] [-c <contract commit>...] [-a <allowed prefix>...] [-r <test command>...]; a -r needs a -c" >&2
+  echo "usage: guard.sh -b <base> [-t <trunk ref>] [-c <contract commit>...] [-a <allowed prefix>...] [-r <test command>...] [-k]; a -r needs a -c" >&2
   exit 2
 fi
 
@@ -127,8 +130,26 @@ check "no other commit changes, deletes or renames a contract file" "$touched"
 ((${#allowed[@]})) && check "each changed file is in the scope" "$outside"
 check "no added line skips or focuses a test" "$skips"
 
+if [[ -z ${SOLIDTRACE_AGENT_SOCKET:-} ]] || ! command -v solidtrace >/dev/null 2>&1 ||
+  [[ $(cd "$(git rev-parse --git-dir)" && pwd -P) != "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" ]]; then
+  record_checks=0
+fi
+quoted() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+# The wrapper runs a check with sh in the Run's folder, so the check names this folder and bash.
+# With no verdict, such as after the most checks of an Execution, the command runs directly.
+run_test() {
+  local out rc=0
+  if ((record_checks)); then
+    out=$(solidtrace check "cd $(quoted "$PWD") && bash -c $(quoted "$1")" 2>/dev/null </dev/null) || rc=$?
+    if [[ $out == "pass "* || $out == "FAIL "* ]]; then
+      printf '%s\n' "$out"
+      return "$rc"
+    fi
+  fi
+  bash -c "$1" 2>&1
+}
 for cmd in ${runs[@]+"${runs[@]}"}; do
-  if out=$(bash -c "$cmd" 2>&1); then ok "passes: $cmd"
+  if out=$(run_test "$cmd"); then ok "passes: $cmd"
   else fail "passes: $cmd" "$(tail -15 <<<"$out")"; fi
 done
 

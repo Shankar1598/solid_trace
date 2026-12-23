@@ -9,12 +9,13 @@ import { runsBoardView, type RunsBoardCard } from '@/lib/runsBoard'
 import { useBoardRefresh } from '@/lib/useBoardRefresh'
 import { BoardColumns } from './BoardColumns'
 
-export function RunsBoard({ rows, more, dispatcher, project, path }: {
+export function RunsBoard({ rows, more, dispatcher, project, path, machinesPath }: {
   rows: RunRow[]
   more: boolean
   dispatcher: DispatcherNotice
   project: string | null
   path: string
+  machinesPath: string
 }) {
   const ok = dispatcher.state === 'ok'
   // A failed read has no rows: the board then keeps the cards of the last answer.
@@ -43,7 +44,8 @@ export function RunsBoard({ rows, more, dispatcher, project, path }: {
           />
           {view.environments > 0 && (
             <p className="text-xs text-muted-foreground">
-              {view.environments === 1 ? '1 dev environment is' : `${view.environments} dev environments are`} in the List view.
+              {view.environments === 1 ? '1 dev environment is' : `${view.environments} dev environments are`} in{' '}
+              <Link href={machinesPath} className="text-foreground underline underline-offset-2">Machines</Link>.
             </p>
           )}
           {last.current?.more && (
@@ -64,8 +66,12 @@ function Card({ card, href }: { card: RunsBoardCard; href: string }) {
       <div className="line-clamp-3 font-medium break-words" title={card.title || undefined}>
         {card.title || <span className="font-normal text-muted-foreground">No title</span>}
       </div>
+      {card.question && (
+        <div data-text="question" title={card.question} className="line-clamp-4 break-words whitespace-pre-wrap">{card.question}</div>
+      )}
       <div className="break-words text-muted-foreground">{card.started}</div>
       {card.tickets && <div className="text-muted-foreground tabular-nums">{card.tickets}</div>}
+      {card.stage && <Badge data-run-stage className="h-auto max-w-full shrink whitespace-normal">{card.stage}</Badge>}
       {card.badges.map(badge => (
         <Badge key={badge} variant={card.tone === 'warn' ? 'warn' : 'info'} className="h-auto max-w-full shrink whitespace-normal">{badge}</Badge>
       ))}

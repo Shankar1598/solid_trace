@@ -703,6 +703,20 @@ func (r *Runner) Stop(ctx context.Context, workload string) error {
 	return r.Fake.Stop(ctx, execution)
 }
 
+// Machines gives a machine for each Execution whose wrapper runs.
+func (r *Runner) Machines(context.Context) ([]dispatcher.RunnerMachine, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var machines []dispatcher.RunnerMachine
+	for _, id := range r.executions {
+		if state, ok := r.Fake.State(id); ok && !state.Ended() {
+			machines = append(machines, dispatcher.RunnerMachine{VM: cmp.Or(r.nodes[id], VM(id)), MachineKind: r.kinds[id],
+				Status: dispatcher.RunnerMachineReady})
+		}
+	}
+	return machines, nil
+}
+
 func (r *Runner) JWKSURL() string { return r.jwks.URL }
 
 func (r *Runner) Dispatched() []string {
