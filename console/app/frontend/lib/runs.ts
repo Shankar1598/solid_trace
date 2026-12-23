@@ -214,10 +214,9 @@ export function eventKindText(kind: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-// Console gives the version. The default is for a caller with no page props.
-export function eventsMissingText(missing: number, version = 'v0.36.0'): string {
+export function eventsMissingText(missing: number): string {
   const what = missing === 1 ? 'The first event is not recorded: it is' : `The first ${missing} events are not recorded: they are`
-  return `${what} from before the Dispatcher ${version}.`
+  return `${what} from before the Dispatcher kept events.`
 }
 
 export function startStepText(name: string): string {

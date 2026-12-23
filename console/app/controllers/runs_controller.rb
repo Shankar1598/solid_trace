@@ -78,7 +78,6 @@ class RunsController < ApplicationController
       kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_artifacts_path(org_slug: slug, id: params[:id], path: value)
     end
     props[:dispatcher] = read.notice
-    props[:needed_version] = Dispatcher::NEEDED_VERSION
     props[:list_path] = runs_path(org_slug: slug)
     props[:stop] = { can: read.ok? && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]) }
     props

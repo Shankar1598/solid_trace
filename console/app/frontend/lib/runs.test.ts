@@ -68,8 +68,8 @@ describe('eventDetailText', () => {
 
 describe('eventsMissingText', () => {
   it('counts the events that are not recorded', () => {
-    expect(eventsMissingText(1, 'v9.1.0')).toBe('The first event is not recorded: it is from before the Dispatcher v9.1.0.')
-    expect(eventsMissingText(12, 'v9.1.0')).toBe('The first 12 events are not recorded: they are from before the Dispatcher v9.1.0.')
+    expect(eventsMissingText(1)).toBe('The first event is not recorded: it is from before the Dispatcher kept events.')
+    expect(eventsMissingText(12)).toBe('The first 12 events are not recorded: they are from before the Dispatcher kept events.')
   })
 })
 
