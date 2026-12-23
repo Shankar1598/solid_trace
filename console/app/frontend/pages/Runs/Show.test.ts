@@ -36,7 +36,7 @@ const view = {
     attach: null, duration_seconds: 600, live: false,
   }],
   events_missing: 12, events: [], interventions: [], report, agent_sessions: [], take_over: null, environment: null, logs: null,
-  commands: { message: 'solidtrace message runfrombefore001 "<your message>"' }, list_path: '/acme/runs', stop: { can: false, path: '/stop', sent_state: null },
+  commands: { message: 'solidtrace message runfrombefore001 "<your message>"' }, list_path: '/acme/runs', stop: { can: false, path: '/stop' },
 }
 
 // The text of each section of the page, by its name.
@@ -48,7 +48,7 @@ function sections(fields: object) {
   return { page: text(markup), ...Object.fromEntries(parts.map(part => [part.slice(0, part.indexOf('"')), text(part.slice(part.indexOf('>') + 1))])) } as Record<string, string>
 }
 
-const MISSING = 'The first 12 events are not recorded: they are from before the Dispatcher v0.36.0.'
+const MISSING = 'The first 12 events are not recorded: they are from before the Dispatcher kept events.'
 
 describe('the Run page', () => {
   it('says that the events and the interventions of an old Run are not recorded, and not that there are none', () => {
