@@ -157,7 +157,8 @@ func TestARunEventKeepsTheDetailsOfItsExecutionAndReport(t *testing.T) {
 	started["execution"] = map[string]any{"id": "run_details-x1", "account": "team-2", "vm": "agent-vm-7"}
 	started["agent"] = map[string]any{"session_id": runSession}
 	done := run
-	done.state = "done"
+	done.state, done.reason = "done", "checks passed"
+	done.prURL, done.prOutcome = "https://bitbucket.org/acme/shop/pull-requests/7", "merged"
 	report := runEvent(done, 2, at.Add(10*time.Minute), "report")
 	report["report"] = map[string]any{"outcome": "done", "summary": "Fixed the total.", "checks": []any{
 		map[string]any{"name": "unit", "command": "bun test", "exit_status": 0, "time": at.Format(time.RFC3339), "output_tail": "12 pass"},
@@ -178,6 +179,14 @@ func TestARunEventKeepsTheDetailsOfItsExecutionAndReport(t *testing.T) {
 	}
 	if last["run.state"] != "done" || last["report.summary"] != "Fixed the total." {
 		t.Errorf("Expected the Run's state and the report's summary, got %+v", last)
+	}
+	for name, want := range map[string]any{
+		"run.pr.url": done.prURL, "run.pr.outcome": "merged", "run.started_by.kind": "person", "run.started_by.name": "Ana",
+		"run.reason": "checks passed", "run.trigger": "cli", "folder": "web", "run.executions": float64(1),
+	} {
+		if last[name] != want {
+			t.Errorf("Expected %s %#v, got %#v", name, want, last[name])
+		}
 	}
 	if !reflect.DeepEqual(last["report.artifacts"], []any{"artifacts/cart.png", "artifacts/report.md"}) {
 		t.Errorf("Expected the report's artifact paths as a list, got %#v", last["report.artifacts"])
@@ -200,7 +209,7 @@ func TestRunEventsGivesEachEventOneTimeInTheOrderOfItsSeq(t *testing.T) {
 	run := runSnapshot{id: "a1b2c3d4e5f6g7h8", state: "running", executions: 1}
 	other := runSnapshot{id: "b1b2c3d4e5f6g7h8", state: "running", executions: 1}
 	batch := []map[string]any{runEvent(run, 3, at.Add(2*time.Minute), "report"), runEvent(run, 1, at, "queued"),
-		runEvent(other, 1, at, "queued"), runEvent(run, 2, at.Add(time.Minute), "execution_started")}
+		runEvent(other, 1, at, "queued"), runEvent(run, 2, at.Add(3*time.Minute), "execution_started")}
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
 	env.ProcessLogs(t)

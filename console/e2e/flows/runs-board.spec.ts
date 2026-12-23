@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { ADMIN } from '../support/data'
 import { FakeDispatcher, rowLike } from '../support/fakeDispatcher'
-import { INGEST_URL, rails } from '../support/rails'
+import { rails } from '../support/rails'
 import { watchErrors } from '../support/screens'
 
 const SLUG = `runs-board-${Date.now().toString(36)}`
@@ -15,7 +15,6 @@ const TAKEN = 'runtakentask0001'
 const NONE = 'runnostages00001'
 
 const fake = new FakeDispatcher()
-let eventsToken = ''
 
 const mixedRows = () => [
   ...new FakeDispatcher().rows,
@@ -27,14 +26,13 @@ const mixedRows = () => [
 
 test.beforeAll(async () => {
   await fake.start()
-  eventsToken = rails(`
+  rails(`
     admin = User.find_by!(email: ${JSON.stringify(ADMIN.email)})
     org = Organization.create!(name: ${JSON.stringify(SLUG)}, slug: ${JSON.stringify(SLUG)}, dispatcher_url: ${JSON.stringify(fake.url)})
     org.add_admin(admin)
     org.projects.create!(name: "Shop", slug: "shop")
     result = AgentSessionsSettings.turn_on(organization: org, user: admin, entries: ["flows.example/${SLUG}/*"], confirmed: true)
     raise result.errors.inspect unless result.done?
-    print ApiToken.issue!(user: admin, name: ${JSON.stringify(SLUG)}, scopes: Oauth::Scopes::DISPATCHER, organization_id: org.id).last
   `)
 })
 
@@ -222,23 +220,6 @@ test('when Console does not answer, the board keeps its cards, says so, and wait
 })
 
 test('a click on a card opens the Run page', async ({ page }) => {
-  // The Run page needs the Run's event in EventStore.
-  const row = rowLike(WAITS)
-  const sent = await fetch(`${INGEST_URL}/api/agent/v1/run-events`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${eventsToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify([{
-      time: new Date().toISOString(), level: 'info', message: `Run ${row.id}: queued`, 'run.id': row.id, 'run.seq': 1,
-      'event.id': `${row.id}-1`, 'event.kind': 'queued', 'run.state': row.state, 'run.reason': row.reason, 'run.trigger': row.trigger,
-      'run.title': row.title, 'run.kind': row.kind, 'run.executions': 0, 'run.pr.url': '', 'run.pr.outcome': '',
-      'factory.project': row.project, repository: row.repository, folder: row.folder, 'run.base_branch': row.base_branch,
-      'run.started_by.kind': 'person', 'run.started_by.id': '7', 'run.started_by.name': 'Ana',
-      'actor.kind': 'person', 'actor.id': '7', 'actor.name': 'Ana',
-    }]),
-  })
-  expect(sent.status, await sent.text()).toBe(200)
-  await expect.poll(async () => (await page.request.get(path(`/${row.id}`))).status(), { timeout: 30_000 }).toBe(200)
-
   await page.goto(path())
   await expect(card(page, WAITS)).toBeVisible()
   await card(page, WAITS).click()
