@@ -19,7 +19,6 @@ export interface RunsBoardView {
   environments: number
 }
 
-// The Run stage `pr` is the column "PR open", which also has each Run with an open PR.
 const COLUMNS: { column: RunColumn; label: string }[] = [
   { column: 'queued', label: 'Queued' },
   ...RUN_STAGES.map(({ stage, label }) =>

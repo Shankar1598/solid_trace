@@ -15,8 +15,8 @@ class RunsView
     { project: params[:project].to_s.strip.presence, state: STATES.include?(state) ? state : nil }
   end
 
-  # The board is the default. A URL with a filter of the List view and no view
-  # is a link from before the board, so it opens the List view.
+  # A URL with a filter of the List view and no view is a link from before the
+  # board, so it opens the List view.
   def self.view(params)
     view = params[:view].to_s
     return view if VIEWS.include?(view)

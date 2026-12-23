@@ -3,7 +3,6 @@ import { router } from '@inertiajs/react'
 import { useEvery } from '@/components/AutoRefreshPicker'
 import { BOARD_IDLE, boardRefreshed, canReadBoard, nextBoardWait, type BoardRefresh, type BoardRefreshEvent } from './runBoard'
 
-// Reads the props `only` of the page again while `active`, by the refresh rules of lib/runBoard.ts.
 export function useBoardRefresh({ only, active, result }: {
   only: string[]
   active: boolean
