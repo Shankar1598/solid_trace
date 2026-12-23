@@ -579,7 +579,7 @@ In a task Run, `solidtrace artifact add`, `update` and `delete` need no sign-in,
 - **The link.** When SolidTrace has no Console URL (no instance setting and no `CONSOLE_URL`), the wrapper puts the SolidTrace URL of the Dispatcher's settings in front of the path. With an older Dispatcher, the command then prints only the path.
 - **Older releases.** An agent VM image of an older release cannot send these calls, so they fail in its Runs. A CLI that is newer than the wrapper says `this factory is too old for Artifacts: ask its operator to bake the agent VM image of a newer release`. With an older Dispatcher, the upload works, and `solidtrace review final` prints no `link:` line.
 
-A shell of a dev environment has no agent's socket. A second terminal that a person opens in a take-over also has none. There, the commands use a sign-in, as on your computer.
+A shell of a dev environment has no agent's socket. A second terminal that a person opens in a take-over also has none. The setup command and the checks of the Factory file have none either. There, the commands use a sign-in, as on your computer.
 
 ### Open a file
 
