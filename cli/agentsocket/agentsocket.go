@@ -1,11 +1,15 @@
 // Package agentsocket is the agent's socket: the Unix socket on which the
 // wrapper of an Execution serves 'solidtrace check', 'solidtrace report',
-// 'solidtrace pr', 'solidtrace stage', 'solidtrace ticket' and
-// 'solidtrace status'. The agent holds no credential for the Dispatcher:
-// the wrapper adds its own Run and Execution, and sends the call with its
-// own identity.
+// 'solidtrace pr', 'solidtrace stage', 'solidtrace ticket',
+// 'solidtrace status' and 'solidtrace artifact'. The agent holds no
+// credential for the Dispatcher: the wrapper adds its own Run and Execution,
+// and sends the call with its own identity. The wrapper sends the Artifact
+// calls to SolidTrace with the token of the Execution, which the agent does
+// not get.
 //
-// The protocol is HTTP over the socket, with JSON bodies.
+// The protocol is HTTP over the socket, with JSON bodies. The Artifact calls
+// are those of the agent ingest API: the body of an upload is the bytes of
+// the file.
 package agentsocket
 
 import (

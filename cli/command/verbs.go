@@ -718,12 +718,16 @@ solidtrace review final FILE [--session ID]
     end with this command. The capture uploads the file with the Agent
     session, and SolidTrace keeps the record from it. A round written
     again replaces its file. It prints the round, the counts of
-    findings and fixed findings, and the path on one line. Exit 1 when
-    the file is more than ` + recordLimit + `, is not a record of version
-    2, has a field that the record does not have, has no sessions or no
-    findings, or has a round below 1 or above 4294967295; when there is
-    no Agent session, or it has no transcript; or when a folder of the
-    path is a symbolic link, or the write fails.
+    findings and fixed findings, and the path on one line. A second
+    line gives link: and the record's page in Console when the CLI is
+    signed in. In a task Run, no sign-in is necessary: the page comes
+    from the Dispatcher, and there is no link: line when the Dispatcher
+    or the agent VM image is too old. Exit 1 when the file is more than
+    ` + recordLimit + `, is not a record of version 2, has a field that the
+    record does not have, has no sessions or no findings, or has a round
+    below 1 or above 4294967295; when there is no Agent session, or it
+    has no transcript; or when a folder of the path is a symbolic link,
+    or the write fails.
 solidtrace review models
     Print the model and the effort of each role of the review skills,
     one line each: <role> <model> <effort>, and deep-review[<n>]
@@ -800,6 +804,11 @@ solidtrace artifact delete ID|LINK...
     says when it was deleted and by whom. It prints the link of each and
     "deleted". A delete of a deleted Artifact changes nothing. Exit 1
     when a delete failed.
+
+In a task Run, these commands need no sign-in: the wrapper sends each
+call with the token of its Execution. It masks the Run secrets in a
+text file and in a caption. The uploader of an Artifact is then the
+Admin who made the Dispatcher's token.
 `,
 		},
 		{

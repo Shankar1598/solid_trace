@@ -128,7 +128,7 @@ Install Caddy. Put [`caddy/Caddyfile`](../factory/reference/caddy/Caddyfile) in 
 
 ### 5. Make the Dispatcher's token in SolidTrace
 
-An Admin of the Organization opens **Settings → API tokens & MCP**, and makes **The Dispatcher's token**. The token acts as that Admin. Keep it safe: it is the Dispatcher's only access to SolidTrace. When the Admin leaves the Organization, the token stops, and the factory stops until an Admin makes a new one.
+An Admin of the Organization opens **Settings → API tokens & MCP**, and makes **The Dispatcher's token**. The token acts as that Admin. So each Artifact that a task Run uploads shows that Admin as its uploader ([Artifacts from a task Run](agent-sessions.md#artifacts-from-a-task-run)). Keep it safe: it is the Dispatcher's only access to SolidTrace. When the Admin leaves the Organization, the token stops, and the factory stops until an Admin makes a new one.
 
 ### 6. Start the Dispatcher
 
@@ -272,6 +272,7 @@ Each task Run of the Project gets the servers, whatever started it. A person, a 
 **The mask.** Before the wrapper sends text out of the agent VM, it changes each character of each value to `*`. The length stays the same. The mask applies to:
 
 - The uploaded Agent session: the transcript and the Run artifacts.
+- The captions and the text files of [`solidtrace artifact`](agent-sessions.md#artifacts-from-a-task-run). An image or a video does not change.
 - The report, with the output of its checks.
 - The PR's title and description.
 - The Run's message events.
@@ -930,6 +931,7 @@ To check the second factory, start a Run of the Project (`solidtrace start --pro
   For the release with `solidtrace env shell` and `solidtrace env herdr`, rename `DISPATCHER_TAKE_OVER_ATTACH` to `DISPATCHER_VM_SSH`, and remove the command at its end (` -t sudo -u {run_user} hc attach {terminal}`): the Dispatcher adds the command to run on the VM. A Dispatcher that has `DISPATCHER_TAKE_OVER_ATTACH` does not start, and its message gives the value of `DISPATCHER_VM_SSH`. Then bake the agent VM image again: its sudo rule now also lets the access group open a login shell of the run user, for `solidtrace env shell`. An older image refuses that shell, and the attach and `solidtrace env herdr` work on it. For `solidtrace env shell --root`, you can also give `roles/compute.osAdminLogin` on each dev environment's VM, only to the person who started it. This is optional: see [The VM-ssh setting](#the-vm-ssh-setting).
   For the release with [the repository's plugins in Runs](#the-repositorys-plugins-in-runs), upgrade the Dispatcher first, then bake the agent VM image again: the new wrapper loads the plugins of each repository's `.claude/settings.json` in task Runs. An older Dispatcher does not record the `plugins` event (the wrapper writes a warning in its log, and the Run continues). Add the hosts of the plugins' MCP servers to the allowlist (see that section).
   For the release with [Run Logs](#run-logs), bake the agent VM image again after you upgrade the Dispatcher: the image installs Vector, and the Run Logs of an older wrapper are not sent (a `logs_not_sent` event says why). Add `[logs]` to a Factory file only after the Dispatcher runs that release: an older Dispatcher refuses the unknown key `logs`, and then each Run of that repository fails at its start.
+  For the release with [Artifacts from a task Run](agent-sessions.md#artifacts-from-a-task-run), upgrade the Dispatcher, then bake the agent VM image again. The new wrapper sends the `solidtrace artifact` calls of a Run, and `solidtrace review final` prints the `link:` line of the Review record there. Until you bake the image, those calls fail in a Run and there is no `link:` line, but the Run continues and opens its PR.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
 - **Turn the factory off:** clear the Organization's Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.
