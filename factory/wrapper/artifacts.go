@@ -169,7 +169,8 @@ func (e *execution) withFile(
 			masked := string(e.maskArtifact([]byte(query.Get("caption"))))
 			caption = &masked
 		}
-		if err := ctx.Err(); err != nil {
+		// The end of the work cancels ctx a moment later than e.working.
+		if err := errors.Join(ctx.Err(), e.working.Err()); err != nil {
 			return agentapi.Artifact{}, err
 		}
 		return send(ctx, id, caption, file)
