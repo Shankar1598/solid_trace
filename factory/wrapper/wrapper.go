@@ -275,7 +275,6 @@ type execution struct {
 	checks          []dispatcherapi.CheckResult
 	running         map[checkKey]int
 
-	// working ends when the Execution is marked, or starts to end.
 	working       context.Context
 	artifactSlots chan struct{}
 

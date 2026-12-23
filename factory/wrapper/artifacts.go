@@ -22,29 +22,27 @@ const artifactSlots = 2
 
 var errArtifactsStopped = errors.New("the wrapper uploads no Artifact now")
 
-// artifactCall makes one Artifact call of SolidTrace for the agent's call r.
-// id is the Agent session of an add, else the Artifact.
 type artifactCall func(ctx context.Context, w http.ResponseWriter, r *http.Request, id string) (agentapi.Artifact, error)
 
 // relayArtifacts serves the three Artifact calls of the agent ingest API, and
 // no other call of it. The wrapper sends each one with the Execution's token.
 func (e *execution) relayArtifacts(mux *http.ServeMux) {
-	solidTrace := func() *agentapi.Client { return e.uploads.capturer.API }
+	solidTrace := e.uploads.capturer.API
 	mux.HandleFunc(agentsocket.AddArtifactRoute, e.relayArtifact("session", e.withFile(
 		func(ctx context.Context, session string, caption *string, file []byte) (agentapi.Artifact, error) {
 			text := ""
 			if caption != nil {
 				text = *caption
 			}
-			return solidTrace().AddArtifact(ctx, session, text, file)
+			return solidTrace.AddArtifact(ctx, session, text, file)
 		})))
 	mux.HandleFunc(agentsocket.ChangeArtifactRoute, e.relayArtifact("id", e.withFile(
 		func(ctx context.Context, id string, caption *string, file []byte) (agentapi.Artifact, error) {
-			return solidTrace().ChangeArtifact(ctx, id, caption, file)
+			return solidTrace.ChangeArtifact(ctx, id, caption, file)
 		})))
 	mux.HandleFunc(agentsocket.DeleteArtifactRoute, e.relayArtifact("id",
 		func(ctx context.Context, _ http.ResponseWriter, _ *http.Request, id string) (agentapi.Artifact, error) {
-			return solidTrace().DeleteArtifact(ctx, id)
+			return solidTrace.DeleteArtifact(ctx, id)
 		}))
 }
 
@@ -91,8 +89,6 @@ func (e *execution) relayArtifact(wildcard string, call artifactCall) http.Handl
 	}
 }
 
-// artifactsStopped says why the wrapper takes no Artifact call now ("": it
-// takes them).
 func (e *execution) artifactsStopped() string {
 	if e.isMarked() {
 		return errMarked.Error()
@@ -106,9 +102,6 @@ func (e *execution) artifactsStopped() string {
 	return ""
 }
 
-// withFile gives send the caption and the file of the agent's call, with the
-// Run secrets masked. The caption is nil when the call has none, and the file
-// is nil when the call has no body.
 func (e *execution) withFile(
 	send func(ctx context.Context, id string, caption *string, file []byte) (agentapi.Artifact, error)) artifactCall {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, id string) (agentapi.Artifact, error) {

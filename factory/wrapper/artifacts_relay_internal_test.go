@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// startWithNoBody starts a call that names a body of size bytes, and sends
-// none of it.
 func (r *artifactRun) startWithNoBody(t *testing.T, method, path string, size int) chan socketAnswer {
 	t.Helper()
 	conn, err := net.Dial("unix", r.e.cfg.socket())
