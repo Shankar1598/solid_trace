@@ -218,3 +218,48 @@ func TestTheTranscriptGoesOnOverHTTP2WhileAnArtifactUploadIsHeld(t *testing.T) {
 	release()
 	nextAnswer(t, "the held add", answers, answersWithin)
 }
+
+// A wrapper that reads a small file before the wait holds it in its memory, so
+// it must do that for a limited number of calls.
+func TestAnArtifactUploadThatWaitsIsOneOfAtMost64WhoseSmallFileTheWrapperReads(t *testing.T) {
+	const calls, limit = 100, 64
+	r := serveArtifacts(t, nil)
+	for range artifactSlots {
+		r.e.artifactSlots <- struct{}{}
+	}
+	// The largest file that the wrapper reads before the wait, and more than
+	// the socket and the server's buffer hold. So the write of a client ends
+	// only when the wrapper reads the file.
+	file := make([]byte, readBeforeWait)
+	var written atomic.Int32
+	var answers []chan socketAnswer
+	for i := range calls {
+		c := artifactCalls[i%2]
+		conn, answer := r.startOnConnection(t, c.method, c.path, len(file))
+		answers = append(answers, answer)
+		go func() {
+			if _, err := conn.Write(file); err == nil {
+				written.Add(1)
+			}
+		}()
+	}
+	// A wrapper with no limit reads each file at once. One with a limit stops,
+	// and this wait fails nothing.
+	for deadline := time.Now().Add(time.Second); written.Load() <= limit && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	// The other writes of such a wrapper end too before the count.
+	time.Sleep(200 * time.Millisecond)
+	if n := written.Load(); n > limit {
+		t.Errorf("the wrapper read the files of %d of %d calls that wait for a slot, want at most %d", n, calls, limit)
+	}
+
+	for range artifactSlots {
+		<-r.e.artifactSlots
+	}
+
+	for _, answer := range answers {
+		wantArtifact(t, "a call that waited", nextAnswer(t, "a call that waited", answer, answersWithin),
+			storedArtifact(len(file)))
+	}
+}
