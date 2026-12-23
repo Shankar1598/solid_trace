@@ -169,9 +169,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	defer e.memory.close()
 	e.environ = environ
 	e.kept = kept
-	work, cancelWork := context.WithCancel(e.marked)
-	defer cancelWork()
-	e.cancelWork = cancelWork
+	defer e.cancelWork()
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(signals)
@@ -187,7 +185,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	go e.sendEvents(watching)
 
 	ran := make(chan dispatcherapi.ExecutionEnd, 1)
-	go func() { ran <- e.run(work, environ) }()
+	go func() { ran <- e.run(e.working, environ) }()
 	select {
 	case end := <-ran:
 		if e.owner.Load() == ownerEnd {
@@ -224,9 +222,10 @@ func newExecution(ctx context.Context, cfg config, c *client, task dispatcherapi
 		uploads: newUploads(cfg, c, task, log, memory), inbox: newInbox(),
 		clock: realClock{}, vectorWait: vectorStopWait,
 		results: make(chan struct{}, 1), followed: make(chan struct{}), finished: make(chan struct{}),
-		preempted: make(chan struct{})}
+		preempted: make(chan struct{}), artifactSlots: make(chan struct{}, artifactSlots)}
 	e.saver = newWIPSaver(e)
 	e.marked, e.mark = context.WithCancel(ctx)
+	e.working, e.cancelWork = context.WithCancel(e.marked)
 	e.preemptEnd = errNotSent
 	return e
 }
@@ -275,6 +274,10 @@ type execution struct {
 	checksMu        sync.Mutex
 	checks          []dispatcherapi.CheckResult
 	running         map[checkKey]int
+
+	// working ends when the Execution is marked, or starts to end.
+	working       context.Context
+	artifactSlots chan struct{}
 
 	needsPerson       chan struct{}
 	interrupts        chan struct{}
@@ -484,6 +487,9 @@ func (e *execution) work(ctx context.Context, environ []string) dispatcherapi.Ex
 	checkpointing, stopCheckpoints := context.WithCancel(e.marked)
 	go e.checkpoints(checkpointing, e.cfg.clock())
 	end := harness(environ)
+	// A harness that exits by itself starts the end with no beginEnd. The
+	// last transcript upload and the server's stop wait for no Artifact.
+	e.cancelWork()
 	stopCheckpoints()
 	e.uploads.finish(e.marked)
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -570,6 +576,7 @@ func (e *execution) serveSocket(environ []string) (*http.Server, error) {
 	mux.HandleFunc("POST "+agentsocket.TicketPath, e.relayStageCall("ticket", "ticket",
 		"the body must be a JSON object with ticket and event", func() any { return new(dispatcherapi.TicketEvent) }))
 	mux.HandleFunc("POST "+agentsocket.StatusPath, e.relayStageCall("stages", "status", "", nil))
+	e.relayArtifacts(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "the agent's socket has no "+r.Method+" "+r.URL.Path)
 	})
