@@ -759,7 +759,6 @@ func (s *store) runWithExecutions(organizationID, id string, at time.Time) (disp
 	return s.readRun(organizationID, id, at, false, false)
 }
 
-// detail needs board.
 func (s *store) readRun(organizationID, id string, at time.Time, board, detail bool) (dispatcherapi.Run, error) {
 	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
@@ -787,13 +786,17 @@ func (s *store) readRun(organizationID, id string, at time.Time, board, detail b
 	if r.StartSteps, err = startStepsIn(ctx, conn, r); err != nil {
 		return r, err
 	}
-	if r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, at, s.keep()); err != nil || !board {
+	if r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, at, s.keep()); err != nil {
 		return r, err
 	}
-	if err := boardIn(ctx, connReader{conn}, &r); err != nil || !detail {
-		return r, err
+	if board {
+		if err := boardIn(ctx, connReader{conn}, &r); err != nil {
+			return r, err
+		}
 	}
-	r.Detail, err = detailIn(ctx, conn, organizationID, r.ID)
+	if detail {
+		r.Detail, err = detailIn(ctx, conn, organizationID, r.ID)
+	}
 	return r, err
 }
 

@@ -52,10 +52,8 @@ class RunsController < ApplicationController
   def stop
     raise ActiveRecord::RecordNotFound unless Dispatcher.on?(@current_org)
 
-    answer = Dispatcher.new(user: current_user, organization: @current_org)
+    Dispatcher.new(user: current_user, organization: @current_org)
       .request(:post, "/api/v1/runs/#{ERB::Util.url_encode(params[:id])}/stop")
-    state = answer.is_a?(Hash) ? answer["state"].to_s : ""
-    flash[:run_state] = state if state.present?
     redirect_to run_path(org_slug: @current_org.slug, id: params[:id]), notice: "The Dispatcher stopped the Run."
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e
     redirect_to run_path(org_slug: @current_org.slug, id: params[:id]), alert: "The Dispatcher did not stop the Run: #{e.message}"
@@ -80,9 +78,9 @@ class RunsController < ApplicationController
       kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_artifacts_path(org_slug: slug, id: params[:id], path: value)
     end
     props[:dispatcher] = read.notice
+    props[:needed_version] = Dispatcher::NEEDED_VERSION
     props[:list_path] = runs_path(org_slug: slug)
-    props[:stop] = { can: read.ok? && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
-                     sent_state: flash[:run_state].presence }
+    props[:stop] = { can: read.ok? && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]) }
     props
   end
 

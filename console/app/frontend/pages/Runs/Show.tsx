@@ -59,6 +59,7 @@ interface RunProps {
   executions: RunExecution[]
   events: RunEvent[]
   events_missing: number
+  needed_version?: string
   interventions: RunEvent[]
   report: RunReport | null
   agent_sessions: { id: string; path: string }[]
@@ -166,8 +167,8 @@ export default function RunShow({ run: view, run_memory, run_data_disk, run_boar
           <div className="min-w-0 space-y-4 max-xl:order-3 xl:col-start-1">
             <Executions executions={view.executions} />
             {!isEnvironment(run) && run_memory && <Memory memory={run_memory} />}
-            <Events title="Interventions" events={view.interventions} missing={view.events_missing} empty="No person steered this Run." />
-            <Events title="Events" events={view.events} missing={view.events_missing} empty="No events." start={view.events_missing ? undefined : view.events[0]?.time} />
+            <Events title="Interventions" events={view.interventions} missing={view.events_missing} version={view.needed_version} empty="No person steered this Run." />
+            <Events title="Events" events={view.events} missing={view.events_missing} version={view.needed_version} empty="No events." start={view.events_missing ? undefined : view.events[0]?.time} />
           </div>
         </div>
       </div>
@@ -539,10 +540,10 @@ function Report({ report, message }: { report: RunReport; message?: string }) {
   )
 }
 
-function Events({ title, events, missing, empty, start }: { title: string; events: RunEvent[]; missing: number; empty: string; start?: string }) {
+function Events({ title, events, missing, version, empty, start }: { title: string; events: RunEvent[]; missing: number; version?: string; empty: string; start?: string }) {
   return (
     <Section title={title}>
-      {missing > 0 && <p className={cn('text-muted-foreground', events.length > 0 && 'mb-3')} data-events="missing">{eventsMissingText(missing)}</p>}
+      {missing > 0 && <p className={cn('text-muted-foreground', events.length > 0 && 'mb-3')} data-events="missing">{eventsMissingText(missing, version)}</p>}
       {events.length === 0 ? missing === 0 && <None text={empty} /> : (
         <ol>
           {events.map(e => (

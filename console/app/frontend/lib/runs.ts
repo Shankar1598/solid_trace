@@ -214,10 +214,10 @@ export function eventKindText(kind: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-// A Dispatcher before v0.36.0 did not keep the run events.
-export function eventsMissingText(missing: number): string {
+// Console gives the version. The default is for a caller with no page props.
+export function eventsMissingText(missing: number, version = 'v0.36.0'): string {
   const what = missing === 1 ? 'The first event is not recorded: it is' : `The first ${missing} events are not recorded: they are`
-  return `${what} from before the Dispatcher v0.36.0.`
+  return `${what} from before the Dispatcher ${version}.`
 }
 
 export function startStepText(name: string): string {
