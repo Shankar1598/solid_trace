@@ -177,17 +177,21 @@ func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, ca
 		"scopes": body.Scopes, "expires_at": body.ExpiresAt}, "secret": child.Secret})
 }
 
+func (r *Recorder) activeChild(token string) *ChildToken {
+	for _, c := range r.children {
+		if _, active := r.answers[c.Secret]; c.Secret == token && !c.Revoked && active {
+			return c
+		}
+	}
+	return nil
+}
+
 func (r *Recorder) serveAgentSessions(w http.ResponseWriter, req *http.Request, call Call) {
 	session, rest, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, AgentSessionsPath), "/")
 	token, _ := strings.CutPrefix(call.Authorization, "Bearer ")
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var child *ChildToken
-	for _, c := range r.children {
-		if _, active := r.answers[c.Secret]; c.Secret == token && !c.Revoked && active {
-			child = c
-		}
-	}
+	child := r.activeChild(token)
 	switch {
 	case child == nil:
 		answerJSON(w, http.StatusUnauthorized, map[string]string{"error": "the token is unknown or revoked"})
@@ -197,6 +201,9 @@ func (r *Recorder) serveAgentSessions(w http.ResponseWriter, req *http.Request, 
 		return
 	case rest == "download" && req.Method == http.MethodGet:
 		r.serveDownload(w, child, session)
+		return
+	case rest == "artifacts" && req.Method == http.MethodPost:
+		r.addArtifact(w, req, child, session, call.Body)
 		return
 	case rest != "files":
 		answerJSON(w, http.StatusNotFound, map[string]string{"error": "no such path"})
@@ -373,12 +380,7 @@ func (r *Recorder) serveSessionTotals(w http.ResponseWriter, req *http.Request, 
 	token, _ := strings.CutPrefix(call.Authorization, "Bearer ")
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var child *ChildToken
-	for _, c := range r.children {
-		if _, active := r.answers[c.Secret]; c.Secret == token && !c.Revoked && active {
-			child = c
-		}
-	}
+	child := r.activeChild(token)
 	switch {
 	case child == nil:
 		answerJSON(w, http.StatusUnauthorized, map[string]string{"error": "the token is unknown or revoked"})
