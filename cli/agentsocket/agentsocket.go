@@ -19,7 +19,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/solidtrace/cli/agentapi"
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/version"
 )
 
 // Env is the environment variable that holds the socket's path in the
@@ -48,6 +50,16 @@ const TicketPath = "/ticket"
 
 // StatusPath is the path of a status call on the socket.
 const StatusPath = "/status"
+
+// The Artifact calls on the socket, as patterns of http.ServeMux. They are
+// the calls of the agent ingest API, at the same paths.
+const (
+	AddArtifactRoute    = "POST " + agentapi.Path + "/agent-sessions/{session}/artifacts"
+	ChangeArtifactRoute = "PATCH " + agentapi.Path + "/artifacts/{id}"
+	DeleteArtifactRoute = "DELETE " + agentapi.Path + "/artifacts/{id}"
+)
+
+const baseURL = "http://agent-socket"
 
 const prTimeout = 4 * time.Minute
 
@@ -126,6 +138,15 @@ func Status(ctx context.Context, path string) (dispatcherapi.Stages, error) {
 	return stages, err
 }
 
+// Artifacts returns a client of the agent ingest API that makes the Artifact
+// calls through the wrapper on the socket at path. The wrapper adds the token.
+// A call has no time limit of its own: its context ends it.
+func Artifacts(path string) *agentapi.Client {
+	client := Client(path)
+	client.Timeout = 0
+	return &agentapi.Client{IngestURL: baseURL, HTTP: client, Version: version.Version}
+}
+
 func call(ctx context.Context, client *http.Client, path, route string, body, into any) error {
 	if path == "" {
 		return ErrNotInARun
@@ -134,7 +155,7 @@ func call(ctx context.Context, client *http.Client, path, route string, body, in
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://agent-socket"+route, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+route, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
