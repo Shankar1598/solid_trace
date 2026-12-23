@@ -26,7 +26,7 @@ class RunsView
 
   attr_reader :user, :organization, :range, :filters, :view
 
-  def initialize(user:, organization:, range:, filters: {}, view: "list")
+  def initialize(user:, organization:, range:, view:, filters: {})
     @user = user
     @organization = organization
     @range = range
@@ -51,13 +51,14 @@ class RunsView
 
   def read
     @read ||= DispatcherRead.of(user: user, organization: organization, needs: "more", limits: Dispatcher::SHORT) do |dispatcher|
-      view == "board" ? active_rows(dispatcher) : dispatcher.run_rows(from: range.from, to: range.to, limit: Dispatcher::MOST_RUN_ROWS, **filters)
+      dispatcher.run_rows(**query, limit: Dispatcher::MOST_RUN_ROWS)
     end
   end
 
   # The board shows the Runs that are Active now, so it gives no range and no state.
-  def active_rows(dispatcher)
-    query = { active: 1, project: filters[:project], limit: Dispatcher::MOST_RUN_ROWS }.compact
-    dispatcher.request(:get, "/api/v1/runs?#{query.to_query}")
+  def query
+    return { active: true, project: filters[:project] } if view == "board"
+
+    { from: range.from, to: range.to, **filters }
   end
 end

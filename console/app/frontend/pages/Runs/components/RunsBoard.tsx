@@ -9,7 +9,13 @@ import { useBoardRefresh } from '@/lib/useBoardRefresh'
 import { BoardColumns } from './BoardColumns'
 import { DispatcherAlert } from './DispatcherAlert'
 
-export function RunsBoard({ rows, more, dispatcher, path }: { rows: RunRow[]; more: boolean; dispatcher: DispatcherNotice; path: string }) {
+export function RunsBoard({ rows, more, dispatcher, project, path }: {
+  rows: RunRow[]
+  more: boolean
+  dispatcher: DispatcherNotice
+  project: string | null
+  path: string
+}) {
   const ok = dispatcher.state === 'ok'
   // A failed read has no rows: the board then keeps the cards of the last answer.
   const last = useRef<{ rows: RunRow[]; more: boolean } | null>(null)
@@ -42,7 +48,8 @@ export function RunsBoard({ rows, more, dispatcher, path }: { rows: RunRow[]; mo
           )}
           {last.current?.more && (
             <p className="text-xs text-muted-foreground">
-              The board shows the first {last.current.rows.length.toLocaleString()} Active Runs. Select a Project to see the others.
+              The board reads only the first {last.current.rows.length.toLocaleString()} Active Runs, dev environments included.{' '}
+              {project ? 'To see the others, use the filters of the List view.' : 'Select a Project to see the others.'}
             </p>
           )}
         </>
