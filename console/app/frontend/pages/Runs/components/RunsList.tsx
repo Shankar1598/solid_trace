@@ -24,7 +24,7 @@ import {
 } from '@/lib/runs'
 import type { TimeRange } from '@/lib/timeRange'
 import { cn } from '@/lib/utils'
-import { DispatcherAlert } from './DispatcherAlert'
+import { DispatcherAlert } from '@/components/DispatcherAlert'
 import { FilterSelect } from './FilterSelect'
 
 export function RunsList({ projectFilter, range, filters, states, dispatcher, rows, more, projects, path, visit }: {

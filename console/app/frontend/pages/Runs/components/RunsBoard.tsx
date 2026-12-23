@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { Link } from '@inertiajs/react'
+import { DispatcherAlert } from '@/components/DispatcherAlert'
 import { Badge } from '@/components/ui/badge'
 import { WarningNotice } from '@/components/WarningNotice'
 import { BOARD_FAILED } from '@/lib/runBoard'
@@ -7,7 +8,6 @@ import type { DispatcherNotice, RunRow } from '@/lib/runs'
 import { runsBoardView, type RunsBoardCard } from '@/lib/runsBoard'
 import { useBoardRefresh } from '@/lib/useBoardRefresh'
 import { BoardColumns } from './BoardColumns'
-import { DispatcherAlert } from './DispatcherAlert'
 
 export function RunsBoard({ rows, more, dispatcher, project, path }: {
   rows: RunRow[]

@@ -17,9 +17,9 @@ export const QUIET_SHOWN = 8
 
 interface Props { slug: string; factoryOn: boolean; now: Date }
 
-export function FleetTable({ rows, ...props }: Props & { rows: FleetRow[] }) {
+export function FleetTable({ rows, runsRead = true, ...props }: Props & { rows: FleetRow[]; runsRead?: boolean }) {
   const groups = groupRows(rows, props.now)
-  const shown = FLEET_GROUPS.filter(group => groups[group].length > 0 || (group === 'needs_you' && props.factoryOn))
+  const shown = FLEET_GROUPS.filter(group => groups[group].length > 0 || (group === 'needs_you' && props.factoryOn && runsRead))
   const [allQuiet, setAllQuiet] = useState(false)
   return (
     <div className="overflow-x-auto border">

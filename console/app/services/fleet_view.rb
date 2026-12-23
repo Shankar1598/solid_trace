@@ -7,9 +7,10 @@ class FleetView
   SPAN = "24h"
   MOST = 500
 
-  attr_reader :organization
+  attr_reader :user, :organization
 
-  def initialize(organization:)
+  def initialize(user:, organization:)
+    @user = user
     @organization = organization
   end
 
@@ -20,7 +21,7 @@ class FleetView
   def to_h
     return { on: false } unless project
 
-    { on: true, event_store: event_store, rows: rows, more: more, questions_missing: questions_missing }
+    { on: true, event_store: event_store, dispatcher: read.notice, rows: rows, more: more }
   end
 
   def rows
@@ -28,11 +29,7 @@ class FleetView
   end
 
   def more
-    all_rows.size > MOST || answer&.dig(:more) || false
-  end
-
-  def questions_missing
-    answer&.dig(:questions_missing) || false
+    all_rows.size > MOST || read.answer&.dig("more") || answer&.dig("more") || false
   end
 
   private
@@ -43,9 +40,9 @@ class FleetView
   end
 
   def run_rows
-    sessions = Array(answer&.dig(:sessions)).group_by { |session| session["run_id"] }
+    by_run = agent_sessions.group_by { |session| session["run_id"] }
     active_runs.map do |run|
-      session = sessions[run["id"]]&.max_by { |s| Time.iso8601(s["last"]) }
+      session = by_run[run["id"]]&.max_by { |s| Time.iso8601(s["last"]) }
       {
         kind: "run", id: run["id"], title: run["title"].to_s, person: nil, run: { id: run["id"], project: run["project"].presence },
         repository: run["repository"], folder: run["folder"], current_step: session&.dig("current_step"), task_list: session&.dig("task_list"),
@@ -57,36 +54,32 @@ class FleetView
 
   def session_rows
     active = active_runs.to_set { |run| run["id"] }
-    own = Array(answer&.dig(:sessions)).reject { |session| active.include?(session["run_id"]) }
+    own = agent_sessions.reject { |session| active.include?(session["run_id"]) }
     AgentSessionsView.named_rows(own).map do |session|
       { kind: "agent_session", **session.slice("id", "title", "person", "run", "repository", "folder", "current_step", "task_list", "last").symbolize_keys }
     end
   end
 
   def active_runs
-    Array(answer&.dig(:runs))
+    @active_runs ||= Array(read.answer&.dig("runs")).map { |row| RunRow.of(row) }
   end
 
-  def answer
-    event_store_answer("fleet") do
-      runs = Dispatcher.on?(organization) ? read_runs : { "runs" => [] }
-      active = runs["runs"].select { |run| run["active"] }
-      sessions = read_sessions(active)
-      {
-        runs: active, sessions: sessions["agent_sessions"], questions_missing: runs["reports_missing"],
-        more: sessions["more"] || (runs["more"] && active.size == runs["runs"].size),
-      }
+  def agent_sessions
+    Array(answer&.dig("agent_sessions"))
+  end
+
+  def read
+    @read ||= DispatcherRead.of(user: user, organization: organization, needs: "more", limits: Dispatcher::SHORT) do |dispatcher|
+      dispatcher.run_rows(active: true, limit: MOST)
     end
   end
 
-  def read_runs
-    range = RunsView.range
-    EventStore.runs!(project_id: project.id, from: range.from, to: range.to, waiting_reports: true, read_timeout: TIMEOUT_SECONDS)
-  end
-
-  def read_sessions(active)
-    started = active.select { |run| run["executions"].to_i.positive? }.map { |run| run["id"] }
-    range = AgentSessionsView.range(range: SPAN)
-    EventStore.agent_sessions!(project_id: project.id, from: range.from, to: range.to, also_runs: started, read_timeout: TIMEOUT_SECONDS)
+  # The Agent sessions of EventStore: it also reads those of the Active Runs that started, however old.
+  def answer
+    event_store_answer("fleet") do
+      started = active_runs.select { |run| run["executions"].to_i.positive? }.map { |run| run["id"] }
+      range = AgentSessionsView.range(range: SPAN)
+      EventStore.agent_sessions!(project_id: project.id, from: range.from, to: range.to, also_runs: started, read_timeout: TIMEOUT_SECONDS)
+    end
   end
 end

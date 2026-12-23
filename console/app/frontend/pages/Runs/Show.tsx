@@ -6,6 +6,7 @@ import { copyText } from '@/components/copyText'
 import { Markdown } from '@/components/Markdown'
 import { StateLabel, railClass } from '@/components/StateSignal'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
+import { DispatcherAlert } from '@/components/DispatcherAlert'
 import { PageHeader } from '@/components/PageHeader'
 import { Panel } from '@/components/Panel'
 import { Badge } from '@/components/ui/badge'
@@ -49,7 +50,6 @@ import {
   type RunBoardAnswer,
 } from '@/lib/runBoard'
 import { useBoardRefresh } from '@/lib/useBoardRefresh'
-import { DispatcherAlert } from './components/DispatcherAlert'
 import { RunBoard } from './components/RunBoard'
 
 interface RunProps {
