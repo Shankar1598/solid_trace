@@ -26,6 +26,7 @@ const (
 	eventPROpened         = "pr_opened"
 	eventPROutcome        = "pr_outcome"
 	eventClosed           = "closed"
+	eventOutcomeRow       = "outcome_row"
 	eventLogsStarted      = "logs_started"
 	eventLogsNotSent      = "logs_not_sent"
 	eventLogsStopped      = "logs_stopped"
@@ -53,17 +54,28 @@ const maxTitle = 100
 
 func title(prompt string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n")
-	line = strings.TrimSpace(line)
-	if utf8.RuneCountInString(line) > maxTitle {
-		line = string([]rune(line)[:maxTitle-1]) + "…"
+	return shorten(strings.TrimSpace(line), maxTitle)
+}
+
+func shorten(text string, most int) string {
+	if utf8.RuneCountInString(text) <= most {
+		return text
 	}
-	return line
+	return string([]rune(text)[:most-1]) + "…"
 }
 
 func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[string]any) error {
 	var seq int64
 	if err := tx.QueryRow(`UPDATE runs SET seq = seq + 1 WHERE id = ? RETURNING seq`, runID).Scan(&seq); err != nil {
 		return fmt.Errorf("count the run event: %w", err)
+	}
+	// The outcome row changes for some days after the decision of the PR. That
+	// must not move the Run to the top of the Runs list.
+	if kind != eventOutcomeRow {
+		if _, err := tx.Exec(`UPDATE runs SET last_event_at = ?, last_event_estimated = 0 WHERE id = ?`,
+			at.UnixMicro(), runID); err != nil {
+			return fmt.Errorf("keep the time of the run event: %w", err)
+		}
 	}
 	var state, reason, project, repository, folder, baseBranch, trigger, prompt, actorKind, actorID, actorName,
 		sessionID, runTitle, link, attributes, scheduleID, scheduledByID, scheduledByName, prURL, flags, prOutcome,
@@ -162,16 +174,24 @@ func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[strin
 	if err := queueIssueComment(tx, at, runID, kind, details); err != nil {
 		return err
 	}
-	return addToOutbox(tx, event)
-}
-
-func addToOutbox(tx *sql.Tx, log map[string]any) error {
-	body, err := json.Marshal(log)
+	body, err := addToOutbox(tx, event)
 	if err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`INSERT INTO run_events (run_id, seq, body) VALUES (?, ?, ?)`, runID, seq, body); err != nil {
+		return fmt.Errorf("keep the run event: %w", err)
+	}
+	return nil
+}
+
+// addToOutbox gives the line as the outbox keeps it.
+func addToOutbox(tx *sql.Tx, log map[string]any) ([]byte, error) {
+	body, err := json.Marshal(log)
+	if err != nil {
+		return nil, err
+	}
 	_, err = tx.Exec(`INSERT INTO outbox (body) VALUES (?)`, body)
-	return err
+	return body, err
 }
 
 func (s *store) commit(tx *sql.Tx) error {
@@ -208,7 +228,8 @@ func addOwnLog(tx *sql.Tx, at time.Time, level, message string, attrs map[string
 	for k, v := range attrs {
 		log[k] = v
 	}
-	return addToOutbox(tx, log)
+	_, err := addToOutbox(tx, log)
+	return err
 }
 
 func (d *Dispatcher) warn(message string, args ...string) {

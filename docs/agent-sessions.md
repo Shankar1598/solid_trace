@@ -213,9 +213,9 @@ When your Admin pushes the plugin with managed settings, the Admin controls the 
 
 ## See what each agent works on: the Fleet page
 
-Each member opens **Kitchen** → **Fleet** in the Organization's navigation. The page has a row for each Active Run, and a row for each Agent session of no Active Run with activity in the last 24 hours. The rows are in three groups, by what you do with them, with the latest activity first in each. The rows change each 15 seconds while the tab is visible, with no page reload.
+Each member opens **Kitchen** → **Fleet** in the Organization's navigation. The page has a row for each Active Run, and a row for each Agent session of no Active Run with activity in the last 24 hours. The rows are in three groups, by what you do with them, with the latest activity first in each. The rows change each 15 seconds while the tab is visible, with no page reload. The Runs and their questions come from the Organization's Dispatcher, and the Agent sessions come from SolidTrace.
 
-- **Needs you** has each Run that waits on a person, with the question of its last report first, cut to 1,000 characters. When SolidTrace could not read the questions, the page says so above the rows. The group is there only while the Factory is on.
+- **Needs you** has each Run that waits on a person, with the question of its last report first, cut to 1,000 characters. The group is there only while the Factory is on.
 - **Working** has each Run that runs, and each Agent session with activity in the last 10 minutes whose last line did not end the turn. One line says what the agent does now: its last text when that is its last line, else the description of its last tool call. The last person message shows below when the title does not say it. A Run with no activity in the last 10 minutes has its time in amber.
 - **Quiet** has the others: a Run in another state, with its state, and an Agent session that is not at work, with why (such as `Turn ended`) and its last text, or else its last activity. The Agent session of a Run that is not Active is here. An engineer's turn that ended is here, and not in **Needs you**. A quiet Agent session whose agent gave no reply and no tool call, as after `/clear`, has no row.
 - An agent that waits for the answer to a permission prompt looks like one with a long tool call, so it can be in **Working** or **Quiet**.
@@ -224,7 +224,11 @@ Each member opens **Kitchen** → **Fleet** in the Organization's navigation. Th
 - A row of an agent that keeps [Agent tasks](#keep-a-list-of-the-work-agent-tasks) has a line for them, such as "Agent's list: 3 of 7 done", after the current step, or after the repository in **Needs you**. The dropped ones are not in the counts. With an Agent task in progress, its title and how long it ran come next: until now in **Working**, and until the last activity in the other groups. With several, the one that started last shows, with "+1 more". When the list last changed more than 10 minutes before the last activity, the line also says "list from 25 minutes ago": the list can be old. A Run shows the list of the Agent session that gives its current step. The list is the agent's claim.
 - The texts are the agent's own and the person's own, and the page shows them as plain text. An agent's text is its claim: SolidTrace does not check it.
 - The page shows at most 500 rows, and says when some are left out. A Run with no activity in the last 24 hours has the current step of its latest Agent session that SolidTrace keeps, unless the limit leaves it out.
-- While the Factory is off, the page has no Run. The Agent sessions of Runs then have rows of their own.
+- While the Factory is off, the page has no Run. The Agent sessions of Runs then have rows of their own, in **Working** or **Quiet** by their own activity.
+
+When the Dispatcher does not answer, the page shows "Kitchen is unreachable" with the Dispatcher's address. It then has no Run row, no **Needs you** group and no count of the agents that need you. It still shows the Agent sessions. Each one has its own row, also one of a Run, and is in **Working** or **Quiet** by its own activity. When the Dispatcher is older than v0.36.0 or refuses the read, the page says so and shows the same rows.
+
+When SolidTrace cannot give the Agent sessions, the page says why and still shows the Runs and their questions. A Run row then has no current step, and its time does not turn amber.
 
 ## Keep a list of the work: Agent tasks
 
@@ -936,24 +940,49 @@ The wrapper's Stop hook checks each stop of a headless Run's agent:
 
 ## Read the Runs
 
-Each member opens **Kitchen** → **Runs**. The page shows each Run of the factory with an event in the time range (30 days if you set no range), as its last run event shows it: the state and its reason, the title and the Run id, the Project, the repository, the trigger, who started it and the time of the last event. Active Runs come first, then the latest event first.
+Each member opens **Kitchen** → **Runs**. The page reads the Runs from the Organization's Dispatcher. It has two views, **Board** and **List**, and the URL keeps the view (`view=board` or `view=list`), so a link opens the same view.
+
+**The Runs board** is the default view. It shows the Active Runs of now, each in exactly one column:
+
+| Column | Runs |
+|---|---|
+| Queued | a queued Run, also one with an open PR |
+| Criteria, Design, Build, Final review | a Run at that Run stage |
+| PR open | a Run with an open PR, or at the Run stage PR |
+| No stages | each other Run |
+
+A card shows the title, who started the Run, "N of M tickets done" when the Run has Build tickets (M also counts the dropped ones), and **Needs you**, **Taken over** or **Waits on an account limit** when that is true. Click a card to open the Run page. Filter by **Project**. Dev environments are not on the board: a line under it says how many are in the List view. The board shows at most 500 Runs.
+
+While the board is open and its tab is visible, it reads the Dispatcher again each 5 seconds, with no page load. After a failed read, it keeps the last cards, says why, and waits longer, at most 60 seconds.
+
+**The List view** shows each Run that was made at or before the end of the time range (30 days if you set no range) and whose last event is at or after the start of the range. Each Run shows as it is now: the state and its reason, the title, the Project, the repository, the trigger, who started it and the time of the last event. Active Runs come first, then the latest event first. A URL with `state`, `range`, `from` or `to` and no `view` also opens the List view.
 
 - Filter by **Project** and by **State**. **Waiting on a person** shows the Runs that wait for an answer, in one click; click it again to see all states. The filters are in the page's URL, so you can share a filtered view.
 - Each Run that is not closed has an event in the last 30 days, because a Run closes after 30 days with no activity. To see older Runs, set a longer range.
 - Click a Run's title to open its page.
-- A [dev environment](#work-in-a-dev-environment) has **Dev environment** and its machine kind below its id.
+- A time with "about" is an estimate: the Run had no event since the Dispatcher's upgrade to v0.36.0, and the Dispatcher did not record the time of an event before that. The next event of the Run gives the exact time.
+- When the Dispatcher does not answer, both views show "Kitchen is unreachable" with the Dispatcher's address. When the Dispatcher is older than v0.36.0, they say that the Dispatcher needs an upgrade, with its version.
+- A [dev environment](#work-in-a-dev-environment) has **Dev environment** and its machine kind below its title.
 
 ## Read a Run
 
-The Run page shows one Run from its run events:
+The Run page shows one Run as the Organization's Dispatcher has it now. Its Agent sessions, the files of its Run artifacts and its Run Logs come from SolidTrace. When SolidTrace cannot give them, the page still shows the Run. When the Dispatcher does not answer or is older than v0.36.0, the page shows the reason in place of the Run.
+
+A Run from before the Dispatcher's upgrade to v0.36.0 does not have each fact:
+
+- Its events from before the upgrade are not recorded. The interventions and the events say how many are missing.
+- The time of a report from before the upgrade shows **Time not recorded**.
+- The Dispatcher knows the Agent session of such a report only when the Run had one Agent session. Else the page shows the names of the report's files with no link, and says why. `artifacts/report.md` does not show.
+
+The page shows:
 
 - The state and its reason, the trigger and who started the Run, the Project, the repository, the folder, the base branch, for a task Run the model and the effort that the person selected (or "From the factory file"), and the PR with its outcome.
-- For a task Run with Build tickets, while the Factory is on, a **Build tickets** board at the top of the page. A strip shows the Run stage (Criteria, Design, Build, Final review or PR), with the current stage lit. Under it, a column for each ticket stage (Contract, Build, Verify, Clean up, Review, Fixing, Done, Dropped) holds a card for each Build ticket. A card shows the id, the title, the fail count, the last check of one of the ticket's test commands at the head commit (Pass or Fail, with "not clean" when the work tree had a change, or "No check at" the commit), and the changes that the Dispatcher did not apply to the ticket. The changes of the Run stage, and of a ticket that does not exist, show under the columns, with a line for each would-refuse row: what a gate on the PR would refuse at that head commit. The gate refuses nothing. While the Run is active and the tab is visible, the board reads the Dispatcher again every 5 seconds, and the cards move with no page reload. A Run with no Build tickets shows no board.
+- For a task Run with Build tickets, a **Build tickets** board at the top of the page. A strip shows the Run stage (Criteria, Design, Build, Final review or PR), with the current stage lit. Under it, a column for each ticket stage (Contract, Build, Verify, Clean up, Review, Fixing, Done, Dropped) holds a card for each Build ticket. A card shows the id, the title, the fail count, the last check of one of the ticket's test commands at the head commit (Pass or Fail, with "not clean" when the work tree had a change, or "No check at" the commit), and the changes that the Dispatcher did not apply to the ticket. The changes of the Run stage, and of a ticket that does not exist, show under the columns, with a line for each would-refuse row: what a gate on the PR would refuse at that head commit. The gate refuses nothing. While the Run is active and the tab is visible, the board reads the Dispatcher again every 5 seconds, and the cards move with no page reload. A Run with no Build tickets shows no board.
 - The **Executions**: for each, its start, its end, its duration, why it ended, the subscription account, the VM, and its form (headless, or take-over). An Execution that has not ended shows "Live".
 - While the Run is taken over: who took it over, the VM, and the command that attaches to its terminal there.
 - For a [dev environment](#work-in-a-dev-environment), in place of the take-over: the machine kind, the VM, the command that attaches to its shell, its data disk, and its start steps. It has no PR, report, Artifacts, Agent sessions or memory part.
 - The **interventions**: each message, interrupt, stop, take-over, account switch and continue, with the person who did it. Below them, all the events of the Run in order.
-- The **last report**: each check with pass or fail and the last lines of its output, the files of its Run artifacts (an image shows on the page; click another file to download it), and `artifacts/report.md` in full. A done report with no check that passed shows **no artifacts**. The report of an Issue or a Monitor Run shows its cause report.
+- The **last report**: its time, each check with pass or fail and the last lines of its output, the files of its Run artifacts (an image shows on the page; click another file to download it), and `artifacts/report.md` in full. A done report with no check that passed shows **no artifacts**. The report of an Issue or a Monitor Run shows its cause report.
 - When an Execution had `[logs]` in its [Factory file](factory.md#run-logs), a **Logs** link. It opens the Logs explorer of the Project of the newest such Execution, with the Query `where run_id == "<run id>"`. Its range starts at the first Execution that had `[logs]` and ends at the end of the newest one, with one minute before and after. The link shows also when nothing was sent: then the events say `logs_not_sent`. An exception: an Execution of a wrapper from before Run Logs sends nothing, and its Run has no link. The events `logs_started`, `logs_not_sent` (with its reason) and `logs_stopped` (with the time that Vector took to stop, and a reason when Logs were lost) show what happened to the Run Logs.
 - When the repository's `.claude/settings.json` enables Claude Code plugins, a `plugins` event for each Execution: the plugins that its agent loaded, and each plugin that failed, with the reason (see [the repository's plugins in Runs](factory.md#the-repositorys-plugins-in-runs)).
 - Links to the Run's Agent sessions, and the CLI commands to message the Run, take it over or stop it. Over MCP, `message_run`, `interrupt_run` and `stop_run` message, interrupt and stop a Run.
@@ -972,6 +1001,34 @@ The `closed` run event of a Run carries its totals, so that you can measure the 
 
 Each event also has the PR outcome (`run.pr.outcome`), the trigger (`run.trigger`) and the Project (`factory.project`).
 
+### The outcome row of a PR
+
+When a Run's PR is merged or declined, the Dispatcher makes one [outcome row](../GLOSSARY.md) for it. It then reads the values from Bitbucket or GitHub, apart from the close: a forge that is slow or down does not delay the close of a Run. `get_run` gives the row as `outcome`. No page shows it.
+
+The Dispatcher also sends the row as a run event with the kind `outcome_row`, for Queries and Charts on the Agent Project. The first event comes when the values are final. For a merged PR, a second one comes when the search for a revert ends. A Run can thus have two of them: take the one with the highest `run.seq`. An `outcome_row` event does not change the time of the Run's last event. Its Attributes:
+
+- `outcome.pr_id`, and `outcome.result`: `merged` or `declined`.
+- `outcome.open_seconds`: from the opening of the PR to its merge or decline.
+- `outcome.people_commits`: the commits that people pushed to the PR after the agent's last commit. Commits of bots do not count.
+- `outcome.final`: true when the Dispatcher reads these values no more.
+- `outcome.revert_state`: `not_merged` (the PR was declined), `watching`, `found`, `none` or `unknown`. `outcome.revert_commit` and `outcome.revert_at` have the commit of the revert and its time, and are empty when there is none.
+
+A value that the forge does not give is the text `unknown`, never 0. In a Query, read a number with `.:Float64`, which gives NULL for that text. These values are unknown:
+
+- `people_commits`, when no commit of the PR is from the agent, or when the PR has more than 250 commits on GitHub.
+- `open_seconds`, for a fast-forward merge on Bitbucket: Bitbucket gives no time of that merge.
+- `open_seconds`, when the forge gives a merge or decline that is before the opening of the PR.
+- `open_seconds`, when the forge gives no error, but does not give the time of the merge or decline, or on Bitbucket the merge commit. These can come late, so the Dispatcher reads them again every 5 minutes for 1 hour after it made the row. Until then, `outcome.final` is false.
+- Each value that the Dispatcher could not read for 24 hours, from the first failed try since the last good one. It tries again every 5 minutes, and its log says why a read failed.
+
+**The search for a revert** reads the commits of the base branch after the merge, every 6 hours for 14 days, and one last time at the end. The 14 days start at the merge, or when the Dispatcher made the row if the time of the merge is unknown. A commit is the revert when its message has `This reverts commit <hash>` with 12 or more characters of the merge commit's hash, or on GitHub `Reverts <owner>/<repo>#<number>`. A revert with another text is not found. The state is `none` when the last search found no revert. It is `unknown` when, at the end of the 14 days or later, the searches failed for 24 hours from the first failed one since the last good one, or when no search was possible, because the forge gave no base branch or no merge commit. A search that needs more than 20 pages of 100 commits fails.
+
+When Bitbucket or GitHub limits the rate of requests (a 429, or on GitHub a 403 that says so), the Dispatcher sends that host no request for the outcome rows for 15 minutes. The close of a Run and the PRs of the agents do not wait.
+
+A Run that closed for no activity can have a PR that is still open. The Dispatcher asks for the state of that PR at its start and then every 24 hours, until 180 days after the close. So the row comes up to a day after the merge or decline, and there is no row when the PR is decided more than 180 days after the close. The Run does not change: it stays closed for no activity, and `run.pr.outcome` stays empty.
+
+A Run that recorded the decision of its PR before the Dispatcher's upgrade to v0.36.0 has no outcome row.
+
 ### The starter Factory Dashboard
 
 Console makes one Dashboard, **Factory**, for each Organization, so that you see if the factory pays for itself. It is on the Agent Project, has a Dashboard filter, **Project**, and shows 30 days. Its four Charts read the `closed` run events:
@@ -983,7 +1040,7 @@ Console makes one Dashboard, **Factory**, for each Organization, so that you see
 
 The Dispatcher sends each run event at least once, so a `closed` event can come two times. Each Query has a `distinct` stage on the time, `run.id`, `run.seq` and its value, so that a Run counts one time. The Queries are in `console/config/factory_dashboard_queries.yml`, and EventStore's tests run them on closed run events.
 
-Console makes the Dashboard one time, when it first sees Factory settings of the Organization: when an Admin saves them in a Project's Factory section; at the next read of a Factory section that has settings (a save with the CLI or the API does not pass Console); or at the first read of the Runs page that finds a Run. It needs the Agent Project, so an Organization with none gets it at a later read. After that, Console never makes it again, also when a member deletes it. Any member can change or delete the Dashboard.
+Console makes the Dashboard one time, when it first sees Factory settings of the Organization: when an Admin saves them in a Project's Factory section; at the next read of a Factory section that has settings (a save with the CLI or the API does not pass Console); or at the first load of the Runs page that finds a Run. The board shows only the Active Runs, so when it has none, Console also looks for a Run of the last 30 days. It needs the Agent Project, so an Organization with none gets it at a later read. After that, Console never makes it again, also when a member deletes it. Any member can change or delete the Dashboard.
 
 **Take over** a running Run with `solidtrace take-over <run id>`. The Run's agent stops, and its Agent session continues in a terminal on the same VM, in a new Execution. The command prints the VM and waits until the terminal is ready. While it waits, it shows each start step with its time, as `solidtrace env start` does (see "Work in a dev environment" below). The Run's answer gives the take-over Execution's `ready_at` when its terminal runs. Then the command attaches you: it runs the attach command with `sh -c`, in your terminal and with your environment. The Dispatcher makes the attach command from the operator's VM-ssh setting, `DISPATCHER_VM_SSH`. An example is `ssh <vm> -t sudo -u <run user> hc attach take-over`. Ctrl-C during the wait stops the wait, not the take-over. Ctrl-C in the terminal goes to the Agent session. When you leave the terminal with Ctrl-\, the take-over goes on. Then `solidtrace attach <run id>` attaches you again, and `solidtrace hand-back` gives the Run back to the agent. When you exit the Agent session, the take-over Execution ends some seconds later, after the wrapper saves your work. So the CLI reads the Run for about 3 seconds and says how the take-over ended. When the Execution still runs after that, the CLI cannot tell if you left the terminal or exited the Agent session. Then it says both, and `solidtrace runs get <run id>` shows if the take-over ended. When the attach command fails, the CLI gives its exit code and the command. Then you can run the command again, or get access to the VM. With `--no-attach`, or when stdin or stdout is not a terminal, the command does not wait and does not attach you. This is the case in an agent's shell or a script. The command prints the VM and the attach command at once, or says that the Run is queued. An Execution on a VM of an older agent image has no attach command, and neither has an Execution that started before the Dispatcher's upgrade. Then the CLI says so. The CLI runs an attach command only when it comes from a Dispatcher of the CLI's release (the Execution's `terminal` field). With an older Dispatcher, the CLI prints the attach command, does not run it, and does not wait. The CLI also runs it only when the Dispatcher URL is `https`, a loopback address or `localhost`, or a tailnet address (in `100.64.0.0/10`, or a name that ends in `.ts.net`) that the CLI reaches with no proxy. Over plain `http` to another address or through a proxy (`HTTP_PROXY`, unless `NO_PROXY` names the host), a person who can change the traffic can change the command, so the CLI prints the command with the reason, and does not run it. During the take-over, the Stop hook does not ask for a report. A message to the Run is kept, and starts a new Execution when the take-over ends. When you exit the Agent session with no report, the Run waits on a person with the reason "take-over ended with no report". A report of done gives done. At the end of the take-over, the wrapper saves the work that you did not commit. The Run's next Execution restores it (see the work-in-progress save below).
 
@@ -1140,7 +1197,7 @@ When one of these writes fails, the dev environment starts. The shell starts wit
 
 **List** your dev environments that are not ended with `solidtrace env list`. It gives the id, the machine kind, the branch, the state, `ready` (`yes` when the shell is ready) and `data_disk` (the name of its data disk, empty before the create of its VM).
 
-**Follow** it in Console. The Runs page shows **Dev environment** and the machine kind on its row. Its Run page shows the machine kind, the VM, the attach command, the data disk, and each start step with its time and the seconds from the step before: queued, VM ready, cloned, setup returned and shell ready. So you see which step is slow. The page has no PR, report, Artifacts or memory part. A dev environment takes no message, take-over or hand-back: the Dispatcher refuses them.
+**Follow** it in Console. The List view of the Runs page shows **Dev environment** and the machine kind on its row. Its Run page shows the machine kind, the VM, the attach command, the data disk, and each start step with its time and the seconds from the step before: queued, VM ready, cloned, setup returned and shell ready. So you see which step is slow. The page has no PR, report, Artifacts or memory part. A dev environment takes no message, take-over or hand-back: the Dispatcher refuses them.
 
 **Stop** it with `solidtrace stop <run id>`, the Stop button on its Run page, or the MCP tool `stop_run`. It also ends by itself:
 
@@ -1203,6 +1260,6 @@ The six Runs:
 
 Each Run has its Agent session, which opens from the Run page.
 
-The demo changes these settings: it turns on Agent sessions when they are off (with a captured repository, `factory-demo.example/demo/*`), sets Settings → Instance's Console URL and the Organization's Dispatcher URL, and makes two API tokens (the Dispatcher's and an Admin's). Press Ctrl-C, or run `bin/factory-demo down` in another terminal, to stop the Dispatcher and the wrappers and to put back the URLs and delete the tokens. A Run that still works is stopped first. The Runs and their Agent sessions stay in SolidTrace, so you can look at them after the demo. A second `bin/factory-demo up` adds six new Runs. If a demo died with no clean-up, the next `up` or `down` puts its settings back.
+The demo changes these settings: it turns on Agent sessions when they are off (with a captured repository, `factory-demo.example/demo/*`), sets Settings → Instance's Console URL and the Organization's Dispatcher URL, and makes two API tokens (the Dispatcher's and an Admin's). Press Ctrl-C, or run `bin/factory-demo down` in another terminal, to stop the Dispatcher and the wrappers and to put back the URLs and delete the tokens. A Run that still works is stopped first. The Runs are in the demo's Dispatcher, so they go when the demo stops: look at them while it runs. Their Agent sessions and run events stay in SolidTrace. A second `bin/factory-demo up` starts six new Runs. If a demo died with no clean-up, the next `up` or `down` puts its settings back.
 
 Options (after `up` or `down`): `--console-url` (default `http://localhost:4001`), `--ingest-url` (`http://localhost:4000`), `--org`, `--project` and `--admin`. The demo starts no Console and no EventStore.

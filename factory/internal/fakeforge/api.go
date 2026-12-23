@@ -34,7 +34,16 @@ func fieldError(field, message string) *apiError {
 
 type rawFile []byte
 
+type linkedPage struct {
+	values any
+	link   string
+}
+
 func writeAnswer(w http.ResponseWriter, status int, body any) {
+	if p, ok := body.(linkedPage); ok {
+		w.Header().Set("Link", p.link)
+		body = p.values
+	}
 	if raw, ok := body.(rawFile); ok {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(status)
@@ -116,6 +125,9 @@ func (f *Forge) serve(d dialect, h handler) http.HandlerFunc {
 			close(held.reached)
 			<-held.release
 		}
+		if !f.waitPath(r) {
+			return
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.apiCalls++
@@ -125,6 +137,10 @@ func (f *Forge) serve(d dialect, h handler) http.HandlerFunc {
 			return
 		}
 		if e := f.failAll; e != nil {
+			fail(e)
+			return
+		}
+		if e := f.failedPathLocked(r.URL); e != nil {
 			fail(e)
 			return
 		}
@@ -204,12 +220,16 @@ func endpoint(repo, branch string) map[string]any {
 
 func (f *Forge) prJSON(repo string, p *PR) map[string]any {
 	self := fmt.Sprintf("%s/repositories/%s/pullrequests/%d", f.APIURL(), repo, p.ID)
+	merge := any(nil)
+	if p.MergeCommit != "" {
+		merge = map[string]any{"type": "commit", "hash": p.MergeCommit[:12]}
+	}
 	return map[string]any{
 		"type": "pullrequest", "id": p.ID, "title": p.Title, "description": p.Description,
 		"summary": map[string]any{"raw": p.Description, "markup": "markdown"},
 		"state":   p.State, "author": author(p.Author, false),
 		"source": endpoint(repo, p.Source), "destination": endpoint(repo, p.Destination),
-		"close_source_branch": false, "comment_count": len(f.comments[repo][p.ID]),
+		"merge_commit": merge, "close_source_branch": false, "comment_count": len(f.comments[repo][p.ID]),
 		"created_on": p.Created.Format(time.RFC3339Nano), "updated_on": p.Updated.Format(time.RFC3339Nano),
 		"links": map[string]any{"self": map[string]any{"href": self}, "html": map[string]any{"href": p.Link}},
 	}
@@ -278,7 +298,7 @@ func (f *Forge) openPR(r *http.Request, repo string) (int, any, *apiError) {
 				message: fmt.Sprintf("There is already an open pull request from %s to %s (#%d).", source, destination, p.ID)}
 		}
 	}
-	now := time.Now().UTC()
+	now := f.now()
 	p := &PR{ID: len(f.prs[repo]) + 1, Title: in.Title, Description: in.Description, Source: source,
 		Destination: destination, State: "OPEN", Author: f.caller(r), Created: now, Updated: now}
 	p.Link = fmt.Sprintf("%s/%s/pull-requests/%d", f.url, repo, p.ID)
@@ -367,7 +387,7 @@ func (f *Forge) updatePR(r *http.Request, repo string) (int, any, *apiError) {
 	if in.Description != nil {
 		p.Description = *in.Description
 	}
-	p.Updated = time.Now().UTC()
+	p.Updated = f.now()
 	return http.StatusOK, f.prJSON(repo, p), nil
 }
 
@@ -481,7 +501,7 @@ func (f *Forge) findComment(repo string, pr, id int) *Comment {
 
 func (f *Forge) addComment(repo string, pr int, c Comment) *Comment {
 	f.nextID++
-	c.ID, c.Created = f.nextID, time.Now().UTC()
+	c.ID, c.Created = f.nextID, f.now()
 	c.Updated = c.Created
 	if parent := f.findComment(repo, pr, c.Parent); parent != nil && c.File == "" {
 		c.File, c.Line = parent.File, parent.Line

@@ -50,7 +50,7 @@ module McpTools
     end
 
     def runs(organization, range:, project: nil, state: nil)
-      search = range.link_params.merge(project: project.presence, state: state.presence).compact
+      search = range.link_params.merge(project: project.presence, state: state.presence, view: "list").compact
       url("/#{organization.slug}/runs?#{search.to_query}")
     end
 

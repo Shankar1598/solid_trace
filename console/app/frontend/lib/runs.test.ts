@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actorText, checkText, dataDiskStateText, dataDiskView, durationText, eventDetailText, eventKindText, executionDurationText, runsSearch, startedText, startStepText, stateText, stateTone, waitingOnPersonFilters, type RunDataDisk } from './runs'
+import { actorText, checkText, dataDiskStateText, dataDiskView, durationText, eventDetailText, eventKindText, eventsMissingText, executionDurationText, runsSearch, startedText, startStepText, stateText, stateTone, waitingOnPersonFilters, type RunDataDisk } from './runs'
 
 describe('dataDiskStateText', () => {
   const time = (at: string) => `<${at}>`
@@ -63,6 +63,13 @@ describe('eventDetailText', () => {
     expect(eventDetailText('report', 'needs_a_person')).toBe('Needs a person')
     expect(eventDetailText('report', 'done')).toBe('Done')
     expect(eventDetailText('message_accepted', 'fix_this_now')).toBe('fix_this_now')
+  })
+})
+
+describe('eventsMissingText', () => {
+  it('counts the events that are not recorded', () => {
+    expect(eventsMissingText(1)).toBe('The first event is not recorded: it is from before the Dispatcher kept events.')
+    expect(eventsMissingText(12)).toBe('The first 12 events are not recorded: they are from before the Dispatcher kept events.')
   })
 })
 

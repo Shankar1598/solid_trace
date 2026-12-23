@@ -1,110 +1,78 @@
 # frozen_string_literal: true
 
+# The Run of a RunView as get_run gives it.
 class RunDetail
-  EXECUTION_STARTED = "execution_started"
-  EXECUTION_ENDED = "execution_ended"
-  REPORT = "report"
+  # The Attributes of a run event that are fields of the Run or of the event, and so not in its details.
   SNAPSHOT = %w[
-    run.id run.seq event.id event.kind run.state run.reason run.trigger run.title run.executions run.model run.effort
-    run.pr.url run.pr.outcome run.base_branch run.kind run.machine_kind run.vm execution.id factory.project repository folder
-    run.started_by.kind run.started_by.id run.started_by.name actor.kind actor.id actor.name file
+    time level message run.id run.seq event.id event.kind run.state run.reason run.trigger run.title run.executions run.model
+    run.effort run.pr.url run.pr.outcome run.base_branch run.kind run.machine_kind run.vm execution.id factory.project
+    repository folder run.started_by.kind run.started_by.id run.started_by.name actor.kind actor.id actor.name
   ].freeze
+  NOT_OF_GET_RUN = %w[time time_estimated summary question stage tickets tickets_done].freeze
 
-  def initialize(answer)
-    @summary = answer.fetch("run")
-    @events = Array(answer["events"])
+  def initialize(view)
+    @view = view
   end
 
   def to_h
-    { run: run, executions: executions, report: report, events: events }
+    { run: run, executions: executions, report: report, outcome: outcome, events_missing: @view.events_missing, events: events }
   end
 
   def run
-    fields = @summary.except("seq", "time", "kind")
-    fields.merge("base_branch" => latest("run.base_branch"), **RunView.choice(@events),
-      "last_event_at" => time(@summary["time"]))
+    @view.run.except(*NOT_OF_GET_RUN).merge("last_event_at" => time(@view.run["time"]),
+      "last_event_estimated" => @view.run["time_estimated"] == true)
   end
 
   def executions
-    by_id = {}
-    @events.each do |event|
-      a = attributes(event)
-      next unless [ EXECUTION_STARTED, EXECUTION_ENDED ].include?(a["event.kind"]) && a["execution.id"].present?
-
-      execution = by_id[a["execution.id"]] ||= { "id" => a["execution.id"], "started_at" => nil, "ended_at" => nil,
-                                                 "form" => "headless", "attach" => nil }
-      if a["event.kind"] == EXECUTION_STARTED
-        execution["started_at"] = time(event["time"])
-        execution["actor"] = actor(a)
-      else
-        execution["ended_at"] = time(event["time"])
-        execution["reason"] = a["execution.reason"]
-        execution["exit_code"] = a["execution.exit_code"]&.to_i
-      end
-      execution["account"] = a["execution.account"] if a["execution.account"]
-      execution["vm"] = a["execution.vm"] if a["execution.vm"]
-      execution.merge!(RunView.execution_form(a).stringify_keys)
+    @view.executions.map do |e|
+      e.except(:start, :end, :live, :ready, :logs_project).stringify_keys
+        .merge("started_at" => time(e[:start]), "ended_at" => time(e[:end]))
     end
-    by_id.values.map { |execution| execution.merge("duration_seconds" => duration(execution)) }
   end
 
   def report
-    event = @events.reverse.find { |e| attributes(e)["event.kind"] == REPORT }
-    return unless event
+    report = @view.last_report
+    return unless report
 
-    a = attributes(event)
     {
-      "time" => time(event["time"]), "execution_id" => a["execution.id"], "outcome" => a["report.outcome"],
-      "summary" => a["report.summary"], "question" => a["report.question"],
-      "checks" => list(a["report.checks"]).select { |check| check.is_a?(Hash) }.map { |check| check_h(check) },
-      "artifacts" => list(a["report.artifacts"]).map(&:to_s),
+      "time" => time(report["at"]), "execution_id" => report["execution_id"], "outcome" => report["outcome"],
+      "summary" => report["summary"], "question" => report["question"],
+      "checks" => Array(report["checks"]).map { |check| check_h(check) },
+      "artifacts" => Array(report["artifacts"]), "artifacts_note" => @view.artifacts_note(report),
     }
   end
 
+  def outcome
+    outcome = @view.outcome
+    return unless outcome
+
+    revert = outcome["revert"]
+    outcome.merge("revert" => revert.merge("at" => time(revert["at"])),
+      **%w[recorded_at opened_at decided_at].index_with { |field| time(outcome[field]) })
+  end
+
   def events
-    @events.map do |event|
-      a = attributes(event)
+    @view.stored_events.map do |event|
       {
-        "seq" => a["run.seq"]&.to_i, "time" => time(event["time"]), "kind" => a["event.kind"], "state" => a["run.state"],
-        "reason" => a["run.reason"], "execution_id" => a["execution.id"], "actor" => actor(a), "message" => event["message"],
-        "details" => a.except(*SNAPSHOT),
+        "seq" => event["run.seq"], "time" => time(event["time"]), "kind" => event["event.kind"], "state" => event["run.state"],
+        "reason" => event["run.reason"], "execution_id" => event["execution.id"], "actor" => actor(event),
+        "message" => event["message"], "details" => event.except(*SNAPSHOT),
       }
     end
   end
 
   private
 
-  def attributes(event)
-    event["attributes"].is_a?(Hash) ? event["attributes"] : {}
-  end
-
-  def latest(name)
-    RunView.latest(@events, name)
-  end
-
-  def actor(a)
-    { "kind" => a["actor.kind"], "id" => a["actor.id"], "name" => a["actor.name"] }
+  def actor(event)
+    { "kind" => event["actor.kind"], "id" => event["actor.id"], "name" => event["actor.name"] }
   end
 
   def check_h(check)
-    status = check["exit_status"]
-    { "command" => check["command"], "result" => status.to_s == "0" ? "pass" : "fail", "exit_status" => status,
-      "time" => check["time"], "output_tail" => check["output_tail"] }
-  end
-
-  def list(value)
-    value.is_a?(Array) ? value : []
-  end
-
-  def duration(execution)
-    return unless execution["started_at"] && execution["ended_at"]
-
-    (Time.iso8601(execution["ended_at"]) - Time.iso8601(execution["started_at"])).round
+    { "command" => check["command"], "result" => RunView.passed?(check) ? "pass" : "fail", "exit_status" => check["exit_status"],
+      "time" => time(check["started_at"]), "output_tail" => check["output"] }
   end
 
   def time(value)
-    value.present? ? Time.iso8601(value.to_s).utc.iso8601(3) : nil
-  rescue ArgumentError
-    value
+    value && Time.iso8601(value).utc.iso8601(3)
   end
 end

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,9 @@ type Options struct {
 	BackstopEvery   time.Duration
 	CloseEvery      time.Duration
 	CloseChecked    func(at time.Time)
+	// OutcomesChecked is called after each pass of the outcome loop, with
+	// the time of the pass.
+	OutcomesChecked func(at time.Time)
 	VMRetryEvery    time.Duration
 }
 
@@ -55,6 +59,15 @@ type Dispatcher struct {
 	scheduleChecked func(time.Time)
 	closeEvery      time.Duration
 	closeChecked    func(time.Time)
+	outcomesChecked func(time.Time)
+	// outcomesWait has, for each forge host that limited the rate of
+	// requests, the end of the wait of the outcome loop. Only that loop uses it.
+	outcomesWait map[string]time.Time
+	// closedPRs has the closed Runs whose open PR the present daily check did
+	// not ask for yet, and closedPRsNext is the time of the next check. Only
+	// the outcome loop uses them.
+	closedPRs     []closingRun
+	closedPRsNext time.Time
 
 	runner      Runner
 	identity    *identityCheck
@@ -115,6 +128,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	s.waitAtLimit = config.AtAccountLimit == AtAccountLimitWait
 	s.diskKeep = config.EnvironmentDiskKeep
 	s.vmSSH = config.vmSSH()
+	s.log = options.Log
 	d := &Dispatcher{
 		config:  config,
 		version: options.Version,
@@ -139,6 +153,8 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		scheduleChecked: options.ScheduleChecked,
 		closeEvery:      cmp.Or(options.CloseEvery, closeEvery),
 		closeChecked:    options.CloseChecked,
+		outcomesChecked: options.OutcomesChecked,
+		outcomesWait:    map[string]time.Time{},
 		closing:         make(chan struct{}),
 		backstopEvery:   cmp.Or(options.BackstopEvery, backstopEvery),
 		dispatchEvery:   options.DispatchEvery,
@@ -225,11 +241,12 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	d.refreshAllowlist()
 	ctx, stop := context.WithCancel(context.Background())
 	d.stop = stop
-	d.loops.Add(6)
+	d.loops.Add(7)
 	go func() { defer d.loops.Done(); d.sendLoop(ctx) }()
 	go func() { defer d.loops.Done(); d.writeBackLoop(ctx) }()
 	go func() { defer d.loops.Done(); d.scheduleLoop(ctx) }()
 	go func() { defer d.loops.Done(); d.closeLoop(ctx) }()
+	go func() { defer d.loops.Done(); d.outcomeLoop(ctx) }()
 	go func() { defer d.loops.Done(); d.reconcileLoop(ctx) }()
 	go func() {
 		defer d.loops.Done()
@@ -457,7 +474,8 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 }
 
 func (d *Dispatcher) getRun(w http.ResponseWriter, r *http.Request, p person) {
-	run, err := d.store.runWithBoard(p.organization.id, r.PathValue("id"), d.now())
+	run, err := d.store.readRun(p.organization.id, r.PathValue("id"), d.now(), true,
+		r.URL.Query().Get("detail") == "1")
 	if errors.Is(err, errNotFound) {
 		writeProblem(w, http.StatusNotFound, "no Run "+r.PathValue("id")+" in this Organization")
 		return
@@ -473,6 +491,10 @@ func (d *Dispatcher) getRun(w http.ResponseWriter, r *http.Request, p person) {
 }
 
 func (d *Dispatcher) listRuns(w http.ResponseWriter, r *http.Request, p person) {
+	if query := r.URL.Query(); slices.ContainsFunc(runFilterNames, query.Has) {
+		d.listRunRows(w, query, p)
+		return
+	}
 	runs, err := d.store.runs(p.organization.id, listLimit)
 	if err != nil {
 		d.serverError(w, "list Runs", err)
@@ -498,8 +520,15 @@ func (d *Dispatcher) listActiveRuns(w http.ResponseWriter, r *http.Request, p pe
 
 func (d *Dispatcher) withURL(run dispatcherapi.Run, p person) dispatcherapi.Run {
 	run.Organization = p.organization.slug
-	run.URL = d.config.SolidTraceURL + "/" + run.Organization + "/runs/" + run.ID
+	run.URL = d.runURL(p, run.ID)
+	if run.Detail != nil {
+		run.Detail.Row.URL = run.URL
+	}
 	return run
+}
+
+func (d *Dispatcher) runURL(p person, id string) string {
+	return d.config.SolidTraceURL + "/" + p.organization.slug + "/runs/" + id
 }
 
 func (d *Dispatcher) serverError(w http.ResponseWriter, what string, err error) {

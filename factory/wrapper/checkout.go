@@ -25,13 +25,11 @@ const (
 	pushRetryWait = 2 * time.Second
 )
 
-var factoryCommitter = dispatcherapi.Committer{Name: "SolidTrace Factory", Email: "factory@solidtrace.invalid"}
-
 func (e *execution) committer() dispatcherapi.Committer {
 	if e.task.Committer != nil {
 		return *e.task.Committer
 	}
-	return factoryCommitter
+	return dispatcherapi.FactoryCommitter
 }
 
 func (e *execution) setup(ctx context.Context, environ []string) error {

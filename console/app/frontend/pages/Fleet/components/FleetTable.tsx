@@ -15,11 +15,11 @@ const GROUP_TITLE: Record<FleetGroup, string> = { needs_you: 'Needs you', workin
 
 export const QUIET_SHOWN = 8
 
-interface Props { slug: string; factoryOn: boolean; now: Date }
+interface Props { slug: string; factoryOn: boolean; now: Date; stepsRead?: boolean }
 
-export function FleetTable({ rows, ...props }: Props & { rows: FleetRow[] }) {
-  const groups = groupRows(rows, props.now)
-  const shown = FLEET_GROUPS.filter(group => groups[group].length > 0 || (group === 'needs_you' && props.factoryOn))
+export function FleetTable({ rows, runsRead = true, ...props }: Props & { rows: FleetRow[]; runsRead?: boolean }) {
+  const groups = groupRows(rows, props.now, runsRead)
+  const shown = FLEET_GROUPS.filter(group => groups[group].length > 0 || (group === 'needs_you' && props.factoryOn && runsRead))
   const [allQuiet, setAllQuiet] = useState(false)
   return (
     <div className="overflow-x-auto border">
@@ -80,8 +80,10 @@ function toneOf(row: FleetRow, group: FleetGroup): Tone {
   return row.kind === 'run' ? stateTone(row.state) : 'neutral'
 }
 
-function Row({ row, group, slug, factoryOn, now }: Props & { row: FleetRow; group: FleetGroup }) {
+function Row({ row, group, slug, factoryOn, now, stepsRead = true }: Props & { row: FleetRow; group: FleetGroup }) {
   const needsYou = group === 'needs_you'
+  // A step that was not read says nothing about how long the agent is silent.
+  const silent = stepsRead && group === 'working' && now.getTime() - Date.parse(row.last) >= QUIET_AFTER_MS
   const tone = toneOf(row, group)
   const handle = row.kind === 'run' ? { 'data-run': row.id } : { 'data-session': row.id }
   if (needsYou) {
@@ -97,7 +99,7 @@ function Row({ row, group, slug, factoryOn, now }: Props & { row: FleetRow; grou
         </TableCell>
         <TableCell className="py-4 pr-4 align-top max-sm:block max-sm:pt-1 max-sm:pl-5" data-cell="last">
           <div className="flex flex-col items-end gap-2 max-sm:flex-row max-sm:items-center max-sm:justify-between">
-            <Age last={row.last} now={now} group={group} />
+            <Age last={row.last} now={now} silent={silent} />
             <Link
               href={row.kind === 'run' ? `/${slug}/runs/${row.id}` : agentSessionPath(slug, row.id)}
               className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -122,17 +124,16 @@ function Row({ row, group, slug, factoryOn, now }: Props & { row: FleetRow; grou
         </div>
       </TableCell>
       <TableCell data-cell="step" className={cn('align-top whitespace-normal break-words max-sm:block max-sm:py-0.5 max-sm:pl-[2.125rem]', quiet && 'text-muted-foreground')}>
-        {group === 'working' ? <Activity row={row} /> : <AtRest row={row} />}
+        {group === 'working' ? <Activity row={row} stepsRead={stepsRead} /> : <AtRest row={row} />}
         <Tasks row={row} group={group} now={now} />
-        <div className="mt-1 text-xs sm:hidden"><Age last={row.last} now={now} group={group} /></div>
+        <div className="mt-1 text-xs sm:hidden"><Age last={row.last} now={now} silent={silent} /></div>
       </TableCell>
-      <TableCell className="pr-4 text-right align-top text-xs whitespace-nowrap max-sm:hidden" data-cell="last"><Age last={row.last} now={now} group={group} /></TableCell>
+      <TableCell className="pr-4 text-right align-top text-xs whitespace-nowrap max-sm:hidden" data-cell="last"><Age last={row.last} now={now} silent={silent} /></TableCell>
     </TableRow>
   )
 }
 
-function Age({ last, now, group }: { last: string; now: Date; group: FleetGroup }) {
-  const silent = group === 'working' && now.getTime() - Date.parse(last) >= QUIET_AFTER_MS
+function Age({ last, now, silent }: { last: string; now: Date; silent: boolean }) {
   return (
     <time dateTime={last} title={format(new Date(last), 'MMM d, HH:mm:ss')} className={cn('text-xs tabular-nums text-muted-foreground', silent && 'text-warning')}>
       {agoText(last, now)}
@@ -167,7 +168,7 @@ function Who({ row, slug, factoryOn, group }: { row: FleetRow; slug: string; fac
   )
 }
 
-function Activity({ row }: { row: FleetRow }) {
+function Activity({ row, stepsRead }: { row: FleetRow; stepsRead: boolean }) {
   const activity = activityOf(row.current_step)
   const message = row.current_step?.person_message
   return (
@@ -181,7 +182,7 @@ function Activity({ row }: { row: FleetRow }) {
             <Text name={activity.name} className="line-clamp-2 min-w-0">{activity.text}</Text>
           </div>
         )
-        : <span className="text-muted-foreground">No step yet</span>}
+        : stepsRead && <span className="text-muted-foreground">No step yet</span>}
       {message && message.trim() !== row.title?.trim() && (
         <Text name="person-message" className="mt-1 line-clamp-1 pl-5.5 text-xs text-muted-foreground">Last message: {message}</Text>
       )}

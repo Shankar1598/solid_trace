@@ -2,6 +2,7 @@ import { Panel } from '@/components/Panel'
 import { WarningNotice } from '@/components/WarningNotice'
 import { cn } from '@/lib/utils'
 import { type RunBoardView } from '@/lib/runBoard'
+import { BoardColumns } from './BoardColumns'
 
 export function RunBoard({ view, notice }: { view: RunBoardView; notice: string | null }) {
   return (
@@ -19,25 +20,25 @@ export function RunBoard({ view, notice }: { view: RunBoardView; notice: string 
             </li>
           ))}
         </ol>
-        <div className="grid gap-2 overflow-x-auto" style={{ gridTemplateColumns: `repeat(${view.columns.length}, minmax(9rem, 1fr))` }}>
-          {view.columns.map(column => (
-            <div key={column.stage} data-stage-column={column.stage} className="min-w-0 space-y-2">
-              <h3 className="text-xs font-semibold text-muted-foreground">{column.label} <span className="font-mono">{column.cards.length}</span></h3>
-              {column.cards.map(card => (
-                <div key={card.id} data-ticket={card.id} className="space-y-1 border bg-background p-2 text-xs">
-                  <div className="font-medium break-words"><span className="font-mono">{card.id}</span> {card.title}</div>
-                  {card.fails && <div className="text-warning">{card.fails}</div>}
-                  <div className="text-muted-foreground">{card.check}</div>
-                  {card.notApplied.length > 0 && (
-                    <ul className="list-disc pl-4 text-muted-foreground">
-                      {card.notApplied.map((reason, i) => <li key={i}>{reason}</li>)}
-                    </ul>
-                  )}
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
+        <BoardColumns
+          attribute="data-stage-column"
+          columns={view.columns.map(column => ({
+            key: column.stage,
+            label: column.label,
+            cards: column.cards.map(card => (
+              <div key={card.id} data-ticket={card.id} className="space-y-1 border bg-background p-2 text-xs">
+                <div className="font-medium break-words"><span className="font-mono">{card.id}</span> {card.title}</div>
+                {card.fails && <div className="text-warning">{card.fails}</div>}
+                <div className="text-muted-foreground">{card.check}</div>
+                {card.notApplied.length > 0 && (
+                  <ul className="list-disc pl-4 text-muted-foreground">
+                    {card.notApplied.map((reason, i) => <li key={i}>{reason}</li>)}
+                  </ul>
+                )}
+              </div>
+            )),
+          }))}
+        />
         {view.notApplied.length > 0 && (
           <div data-run-board="not-applied">
             <h3 className="mb-1 text-xs font-semibold text-muted-foreground">Changes that the Dispatcher did not apply</h3>

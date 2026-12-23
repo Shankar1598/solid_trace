@@ -136,19 +136,24 @@ func (f *Forge) githubContents(r *http.Request, repo string) (int, any, *apiErro
 }
 
 func (f *Forge) githubPRJSON(repo string, p *PR) map[string]any {
-	state, merged := "open", any(nil)
-	switch p.State {
-	case "MERGED":
-		state, merged = "closed", p.Updated.Format(time.RFC3339)
-	case "DECLINED", "SUPERSEDED":
-		state = "closed"
+	state, merged, closed, commit := "open", any(nil), any(nil), any(nil)
+	if p.State != "OPEN" {
+		state, closed = "closed", p.Decided.Format(time.RFC3339)
+	}
+	if p.State == "MERGED" {
+		merged = closed
+	}
+	if p.MergeCommit != "" {
+		commit = p.MergeCommit
 	}
 	body := any(nil)
 	if p.Description != "" {
 		body = p.Description
 	}
 	return map[string]any{"number": p.ID, "title": p.Title, "body": body, "state": state, "merged_at": merged,
-		"head": map[string]any{"ref": p.Source}, "base": map[string]any{"ref": p.Destination},
+		"created_at": p.Created.Format(time.RFC3339), "closed_at": closed, "merge_commit_sha": commit,
+		"commits": len(f.prCommits(repo, p, false)),
+		"head":    map[string]any{"ref": p.Source}, "base": map[string]any{"ref": p.Destination},
 		"user": map[string]any{"login": p.Author}, "html_url": p.Link}
 }
 
@@ -174,7 +179,7 @@ func (f *Forge) githubOpenPR(r *http.Request, repo string) (int, any, *apiError)
 				Message: "A pull request already exists for " + owner + ":" + in.Head + "."})
 		}
 	}
-	now := time.Now().UTC()
+	now := f.now()
 	p := &PR{ID: len(f.prs[repo]) + 1, Title: in.Title, Description: in.Body, Source: in.Head,
 		Destination: in.Base, State: "OPEN", Author: FactoryAuthor, Created: now, Updated: now}
 	p.Link = fmt.Sprintf("%s/%s/pull/%d", f.url, repo, p.ID)
@@ -213,6 +218,6 @@ func (f *Forge) githubUpdatePR(r *http.Request, repo string) (int, any, *apiErro
 	if in.Body != nil {
 		p.Description = *in.Body
 	}
-	p.Updated = time.Now().UTC()
+	p.Updated = f.now()
 	return http.StatusOK, f.githubPRJSON(repo, p), nil
 }

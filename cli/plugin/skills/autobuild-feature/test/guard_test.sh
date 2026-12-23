@@ -116,6 +116,37 @@ git switch -q main && git merge -q --no-ff -m "Merge the side" side
 guard
 check "a merge commit fails" '((code == 1)) && has "FAIL  the range has no merge commit"'
 
+# A merge of the trunk: another PR landed there, with its own contract, skip and files.
+trunk_guard() { code=0; out=$("$G" -b "$base" -c "$contract" -t trunk -r 'bash test/cart_test.sh' 2>&1) || code=$?; }
+git switch -q -C trunk "$base"
+mkdir -p docs && echo 't.Skip("theirs")' >docs/other.md && echo 'other() { :; }' >app/other.sh
+git add . && git commit -q -m "Another PR's test" -m "Contract: T1"
+git switch -q main
+
+reset; build
+git merge -q --no-ff -m "Merge the trunk" trunk
+trunk_guard
+check "a merge of the trunk passes, with the other PR's contract commits and skips" '((code == 0)) && ! has FAIL'
+echo '# more' >>test/cart_test.sh && git commit -qam "Loosen the test after the merge"
+trunk_guard
+check "a commit after the merge still may not change a contract file" '((code == 1)) && has "Loosen the test after the merge: test/cart_test.sh"'
+
+reset; build
+git merge -q --no-ff --no-commit trunk && echo 'true' >test/cart_test.sh && git commit -qam "Merge and loosen the test"
+trunk_guard
+check "a merge of the trunk that itself changes a contract file fails" '((code == 1)) && has "Merge and loosen the test: test/cart_test.sh"'
+
+reset; build
+git merge -q --no-ff --no-commit trunk && echo 't.Skip("ours")' >>app/cart.sh && git commit -qam "Merge and skip"
+trunk_guard
+check "a merge of the trunk that itself adds a skip fails" '((code == 1)) && has "FAIL  no added line skips" && has "Merge and skip"'
+
+reset
+git switch -q -C side "$contract" && build
+git switch -q main && git merge -q --no-ff -m "Merge the side" side
+trunk_guard
+check "a merge of another branch fails, also with a trunk" '((code == 1)) && has "FAIL  the range has no merge commit" && has "Merge the side"'
+
 reset; build
 code=0; out=$("$G" -b "$contract" -a app/ 2>&1) || code=$?
 check "with no contract, the guard checks the commits and the tree only" '((code == 0)) && has "ok    each changed file is in the scope" && ! has "passes:"'

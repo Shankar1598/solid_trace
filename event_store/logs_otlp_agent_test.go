@@ -255,14 +255,9 @@ func TestTheAgentProjectsKeyAddsNoRunNoDispatcherLogAndNoAgentSessionStep(t *tes
 		t.Errorf("Expected the forged records in the file otel with the file sent as original.file, %v, got %v", want, originals)
 	}
 
-	runs := listRuns(t, env, o.project, map[string]any{"from": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "to": env.Clock.Now().Add(time.Hour)})
-	if got := runIDs(runs); !slices.Equal(got, []string{run.id}) {
-		t.Errorf("Expected only the Dispatcher's Run in the Runs list, got %+v", runs.Runs)
-	}
-	for _, id := range []string{"x1", "x2"} {
-		if status, answer := getRun(t, env, o.project, id); status != 404 {
-			t.Errorf("Expected no Run %s, got %d: %+v", id, status, answer)
-		}
+	runs := runQueryPages(t, env, project, queryRequest{Query: `where file startswith "runs/"`, From: allTime.from, To: allTime.to, Limit: 100})
+	if len(runs) != 1 || runs[0].Attributes["file"] != "runs/"+run.id || runs[0].Attributes["run.id"] != run.id {
+		t.Errorf("Expected only the event of the Dispatcher's Run in the files of Runs, got %+v", runs)
 	}
 	warnings := runQueryPages(t, env, project, queryRequest{Query: `where file == "dispatcher"`, From: allTime.from, To: allTime.to, Limit: 100})
 	if got := messages(warnings); !slices.Equal(got, []string{"No VM is free"}) {

@@ -12,6 +12,22 @@ module McpTools
                          "An Admin turns them on in Settings → Agent sessions.")
     end
 
+    # Runs need Agent sessions, also for a tool that reads only the Dispatcher.
+    def require_agent_project!
+      agent_project
+    end
+
+    def read_dispatcher(needs:, not_found: nil, &block)
+      read = DispatcherRead.of(user: user, organization: organization, needs: needs, reader: "This tool", &block)
+      answered(read, not_found: not_found).answer
+    end
+
+    def answered(read, not_found: nil)
+      return read if read.ok?
+
+      raise ToolError, read.state == "not_found" && not_found ? not_found : "#{read.title}: #{read.message}"
+    end
+
     def run_id
       id = arguments[:run].to_s
       raise ToolError, "#{id} is not a Run id. list_runs lists them." unless RUN_ID.match?(id)

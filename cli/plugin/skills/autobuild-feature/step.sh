@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the guard or the red check of a build in each of its repositories, from the facts of the build.
-# Run it from the folder that the repository paths start from: the superproject's root, or the repository.
+# Run it from the folder that the repository paths start from, the superproject's root or the repository,
+# in the checkout to test: the ticket's worktree during a ticket, and the feature branch's after it.
 #
 #   step.sh <run dir> add <ticket> <repository> <kind> <value>
 #   step.sh <run dir> guard <ticket>
@@ -10,12 +11,14 @@
 # add    appends one fact to <run dir>/steps.tsv. The kinds:
 #          start     the ticket's start SHA in that repository; with the ticket "branch", the feature start
 #          path      a path prefix that the ticket may change
-#          test      a command that runs contract tests; it must run from any folder
+#          test      a command that runs contract tests, relative to the repository's root: the same command
+#                    runs in the ticket's worktree and on the feature branch. It may not name a worktree.
 #          contract  a contract commit; it counts for every ticket of the build
+#          trunk     with the ticket "branch", the ref that the feature branch merged, such as origin/main
 #        The repository is its path from the current folder, "." for the current one.
 # guard  runs guard.sh in each repository with a start of the ticket: that start, each contract commit of
 #        the repository, and the ticket's paths and tests. "branch" runs it from the feature start, with
-#        each contract commit and each test of the repository and no path limit.
+#        each contract commit and each test of the repository, no path limit, and merges of the trunk allowed.
 # red    runs each test command of the ticket. A test command that passes is not red.
 #
 # It records the stages with the solidtrace CLI: "add branch <repository> start" records the Run stage criteria,
@@ -29,7 +32,7 @@ set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 usage() {
-  sed -n '4,7p' "$0" | sed 's/^# *//' >&2
+  sed -n '6,9p' "$0" | sed 's/^# *//' >&2
   exit 2
 }
 record() {
@@ -50,8 +53,12 @@ facts=$run/steps.tsv
 
 if [[ $verb == add ]]; then
   (($# == 6)) || usage
-  case $5 in start | path | test | contract) ;; *) usage ;; esac
+  case $5 in start | path | test | contract | trunk) ;; *) usage ;; esac
   [[ $6 == *$'\n'* || $3$4 == *$'\t'* ]] && usage
+  if [[ $5 == test && $6 == *.claude/worktrees/* ]]; then
+    echo "step.sh: a test command must be relative to the repository, not name a worktree: on the feature branch it would test the old code of the ticket" >&2
+    exit 2
+  fi
   printf '%s\t%s\t%s\t%s\n' "$3" "$4" "$5" "$6" >>"$facts"
   [[ $3 == branch && $5 == start ]] && record stage criteria
   exit 0
@@ -105,6 +112,8 @@ while IFS= read -r repo; do
   while IFS= read -r v; do [[ -n $v ]] && args+=(-c "$v"); done < <(values '*' "$repo" contract)
   if [[ $ticket == branch ]]; then
     tests=$(values '*' "$repo" test)
+    trunk=$(values branch "$repo" trunk | tail -1)
+    [[ -n $trunk ]] && args+=(-t "$trunk")
   else
     tests=$(values "$ticket" "$repo" test)
     while IFS= read -r v; do [[ -n $v ]] && args+=(-a "$v"); done < <(values "$ticket" "$repo" path)

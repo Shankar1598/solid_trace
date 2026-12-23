@@ -6,6 +6,7 @@ package dispatcherapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +18,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -236,6 +238,9 @@ type Run struct {
 	DataDisk *DataDisk `json:"data_disk,omitempty"`
 	// URL is the Run's page in Console.
 	URL string `json:"url"`
+	// Detail is only in the answer to GetDetail. An answer to GetDetail
+	// without it is from a Dispatcher from before the detail.
+	Detail *RunDetail `json:"detail,omitempty"`
 }
 
 // DataDisk is the persistent disk of a person's dev environments of one
@@ -366,6 +371,13 @@ type Execution struct {
 	// environment's Execution was ready for a person to attach
 	// (StepReady). nil: not yet, or a headless Execution.
 	ReadyAt *time.Time `json:"ready_at,omitempty"`
+	// ClonedAt and SetupAt are when the wrapper of a dev environment's
+	// Execution reported StepCloned and StepSetup.
+	ClonedAt *time.Time `json:"cloned_at,omitempty"`
+	SetupAt  *time.Time `json:"setup_at,omitempty"`
+	// MachineLost is why the Dispatcher took the Execution's machine as
+	// lost ("": it did not).
+	MachineLost string `json:"machine_lost,omitempty"`
 	// LogsProject is the slug of the Project that gets the Execution's Run
 	// Logs ("": the Execution sends none).
 	LogsProject string `json:"logs_project,omitempty"`
@@ -1452,6 +1464,11 @@ type Committer struct {
 	Email string `json:"email"`
 }
 
+// FactoryCommitter is the git identity of the commits of an agent outside a
+// dev environment. The outcome row of a PR finds the agent's last commit by
+// its email.
+var FactoryCommitter = Committer{Name: "SolidTrace Factory", Email: "factory@solidtrace.invalid"}
+
 // PersonForgeTokenPath is the person's own forge token, under Path: GET
 // reads its state, PUT sets it (SetPersonToken), and DELETE clears it.
 // The person is the one of the request's token, so a person can set, read
@@ -1878,6 +1895,176 @@ type Runs struct {
 	Runs []Run `json:"runs"`
 }
 
+// The rows of ListRows with no RunFilter.Limit, and the largest Limit.
+const (
+	DefaultRunRows = 100
+	MaxRunRows     = 500
+)
+
+// RunFilter selects the rows of ListRows. A zero From, To, Project, State
+// or Active selects all.
+type RunFilter struct {
+	// From and To select the Runs that were made at or before To and whose
+	// last event is at or after From.
+	From, To time.Time
+	// Project is a Project slug.
+	Project string
+	State   string
+	// Active is true for only the Active Runs.
+	Active bool
+	// Limit is 1 to MaxRunRows (0 is DefaultRunRows).
+	Limit int
+}
+
+// RunRow is one Run of the list for Console, with no prompt.
+type RunRow struct {
+	ID     string `json:"id"`
+	State  string `json:"state"`
+	Reason string `json:"reason"`
+	// Active is false for a Run whose PR has an outcome, also before the
+	// Run is closed: Run.Active is true until the close.
+	Active      bool    `json:"active"`
+	Closed      bool    `json:"closed"`
+	Kind        RunKind `json:"kind"`
+	MachineKind string  `json:"machine_kind,omitempty"`
+	VM          string  `json:"vm,omitempty"`
+	Project     string  `json:"project"`
+	Repository  string  `json:"repository"`
+	Folder      string  `json:"folder"`
+	BaseBranch  string  `json:"base_branch"`
+	Trigger     string  `json:"trigger"`
+	Title       string  `json:"title"`
+	// StartedBy has the Kind person for a person.
+	StartedBy      Person    `json:"started_by"`
+	PRURL          string    `json:"pr_url"`
+	PROutcome      string    `json:"pr_outcome"`
+	ExecutionCount int       `json:"execution_count"`
+	LastEventAt    time.Time `json:"last_event_at"`
+	// LastEventEstimated is true when the last event is from before the
+	// Dispatcher recorded its time.
+	LastEventEstimated bool `json:"last_event_estimated"`
+	// Summary and Question are only in the row of a Run that waits on a
+	// person because its agent asked a question.
+	Summary     string `json:"summary,omitempty"`
+	Question    string `json:"question,omitempty"`
+	Stage       string `json:"stage"`
+	TicketCount int    `json:"ticket_count"`
+	TicketsDone int    `json:"tickets_done"`
+	URL         string `json:"url"`
+}
+
+// RunRows is the answer of GET /runs with a RunFilter: the Active Runs
+// first, then the latest event first.
+type RunRows struct {
+	Runs []RunRow `json:"runs"`
+	// More is always in the JSON: an answer without it is from a
+	// Dispatcher from before the rows.
+	More bool `json:"more"`
+}
+
+// RunDetail is the part of a Run that only the Run page and get_run read.
+type RunDetail struct {
+	Row RunRow `json:"row"`
+	// Sessions are the ids of the Run's Agent sessions, oldest first.
+	Sessions []string `json:"sessions"`
+	// Reports has the last report of each Execution that has one, oldest
+	// first. Only the last of them has its Checks.
+	Reports []RunReport `json:"reports"`
+	// EventsMissing is the count of the Run's first events that the
+	// Dispatcher did not record.
+	EventsMissing int64 `json:"events_missing"`
+	// Events are the run events, as the Dispatcher sends them to
+	// SolidTrace, in the order of run.seq.
+	Events []json.RawMessage `json:"events"`
+	// Outcome is nil while the Run has no PR outcome.
+	Outcome *PROutcome `json:"outcome"`
+}
+
+// RunReport is a report of a Run.
+type RunReport struct {
+	ExecutionID string `json:"execution_id"`
+	// SessionID is the Agent session that has the report's artifacts ("":
+	// not recorded).
+	SessionID string `json:"session_id"`
+	// At is when the Dispatcher got the report (nil: not recorded).
+	At *time.Time `json:"at"`
+	Report
+}
+
+// PROutcome is the outcome row of a Run's PR.
+type PROutcome struct {
+	PRID int `json:"pr_id"`
+	// Outcome is PRMerged or PRDeclined.
+	Outcome    string    `json:"outcome"`
+	RecordedAt time.Time `json:"recorded_at"`
+	// Final is true when the Dispatcher reads no more facts of the PR. The
+	// Revert can still change.
+	Final bool `json:"final"`
+	// OpenedAt and DecidedAt are nil when they are unknown.
+	OpenedAt  *time.Time `json:"opened_at"`
+	DecidedAt *time.Time `json:"decided_at"`
+	// OpenSeconds is the time from OpenedAt to DecidedAt.
+	OpenSeconds KnownCount `json:"open_seconds"`
+	// PeopleCommits is the count of the commits that people pushed to the
+	// PR after the agent's last commit.
+	PeopleCommits KnownCount `json:"people_commits"`
+	Revert        PRRevert   `json:"revert"`
+}
+
+// The states of a PRRevert.
+const (
+	// RevertNotMerged: the PR was declined.
+	RevertNotMerged = "not_merged"
+	// RevertWatching: the Dispatcher looks for a revert for 14 days after
+	// the merge.
+	RevertWatching = "watching"
+	RevertFound    = "found"
+	// RevertNone: the last search worked and found no revert.
+	RevertNone = "none"
+	// RevertUnknown: no search was possible, or the last one failed.
+	RevertUnknown = "unknown"
+)
+
+// PRRevert is what the Dispatcher knows of a revert of a merged PR.
+type PRRevert struct {
+	State  string     `json:"state"`
+	Commit string     `json:"commit"`
+	At     *time.Time `json:"at"`
+}
+
+// Unknown is the JSON text of a KnownCount that is not known.
+const Unknown = "unknown"
+
+// KnownCount is a count that can be unknown. In JSON it is a number or
+// Unknown, so that no reader takes an unknown count for a zero.
+type KnownCount struct {
+	Known bool
+	N     int64
+}
+
+// Value is the number, or Unknown.
+func (c KnownCount) Value() any {
+	if !c.Known {
+		return Unknown
+	}
+	return c.N
+}
+
+func (c KnownCount) MarshalJSON() ([]byte, error) { return json.Marshal(c.Value()) }
+
+func (c *KnownCount) UnmarshalJSON(data []byte) error {
+	if text := string(data); text == `"`+Unknown+`"` || text == "null" {
+		*c = KnownCount{}
+		return nil
+	}
+	var n int64
+	if err := json.Unmarshal(data, &n); err != nil {
+		return fmt.Errorf("a count is a number or %q: %w", Unknown, err)
+	}
+	*c = KnownCount{Known: true, N: n}
+	return nil
+}
+
 // Problem is the body of an answer that is not a success.
 type Problem struct {
 	Error string `json:"error"`
@@ -1954,6 +2141,13 @@ func (c *Client) Get(ctx context.Context, id string) (Run, error) {
 	return run, err
 }
 
+// GetDetail reads one Run with its Detail.
+func (c *Client) GetDetail(ctx context.Context, id string) (Run, error) {
+	var run Run
+	err := c.call(ctx, http.MethodGet, "/runs/"+url.PathEscape(id)+"?detail=1", nil, &run)
+	return run, err
+}
+
 // Environments reads the dev environments that the token's person
 // started and that are not ended (not stopped, done or failed), newest
 // first, each with its Executions.
@@ -1979,6 +2173,29 @@ func (c *Client) List(ctx context.Context) ([]Run, error) {
 	var runs Runs
 	err := c.call(ctx, http.MethodGet, "/runs", nil, &runs)
 	return runs.Runs, err
+}
+
+// ListRows reads the rows of the Runs of the token's Organization. It
+// always sends a limit: with no parameter, the Dispatcher answers as to
+// List.
+func (c *Client) ListRows(ctx context.Context, f RunFilter) (RunRows, error) {
+	query := url.Values{"limit": {strconv.Itoa(cmp.Or(f.Limit, DefaultRunRows))}}
+	for name, at := range map[string]time.Time{"from": f.From, "to": f.To} {
+		if !at.IsZero() {
+			query.Set(name, at.Format(time.RFC3339Nano))
+		}
+	}
+	for name, value := range map[string]string{"project": f.Project, "state": f.State} {
+		if value != "" {
+			query.Set(name, value)
+		}
+	}
+	if f.Active {
+		query.Set("active", "1")
+	}
+	var rows RunRows
+	err := c.call(ctx, http.MethodGet, "/runs?"+query.Encode(), nil, &rows)
+	return rows, err
 }
 
 // Stop stops a Run. The Run is stopped at once, and its live Execution

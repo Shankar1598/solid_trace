@@ -320,6 +320,8 @@ func takeOverOutcome(report *dispatcherapi.Report, end dispatcherapi.ExecutionEn
 	return dispatcherapi.StateWaitingOnPerson, reason, "", ""
 }
 
+const reasonNeedsAPerson = "needs a person"
+
 func outcome(report *dispatcherapi.Report, end dispatcherapi.ExecutionEnd) (state, reason, question, summary string) {
 	if end.Reason == dispatcherapi.EndStopped {
 		return dispatcherapi.StateStopped, dispatcherapi.EndStopped, "", ""
@@ -335,7 +337,7 @@ func outcome(report *dispatcherapi.Report, end dispatcherapi.ExecutionEnd) (stat
 		case dispatcherapi.OutcomeDone:
 			return dispatcherapi.StateDone, "", "", report.Summary
 		case dispatcherapi.OutcomeNeedsAPerson:
-			return dispatcherapi.StateWaitingOnPerson, "needs a person", report.Question, report.Summary
+			return dispatcherapi.StateWaitingOnPerson, reasonNeedsAPerson, report.Question, report.Summary
 		case dispatcherapi.OutcomeFailed:
 			return dispatcherapi.StateFailed, report.Summary, "", report.Summary
 		}

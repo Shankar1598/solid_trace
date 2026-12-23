@@ -1,17 +1,16 @@
-import { useRef, useState } from 'react'
-import { Deferred, Link, router } from '@inertiajs/react'
+import { useRef } from 'react'
+import { Link, router } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { AlertTriangle, Check, ChevronRight, Copy, FileText, GitPullRequest, Square, X } from 'lucide-react'
-import { useEvery } from '@/components/AutoRefreshPicker'
+import { Check, ChevronRight, Copy, FileText, GitPullRequest, Square, X } from 'lucide-react'
 import { copyText } from '@/components/copyText'
 import { Markdown } from '@/components/Markdown'
 import { StateLabel, railClass } from '@/components/StateSignal'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
+import { DispatcherAlert } from '@/components/DispatcherAlert'
 import { PageHeader } from '@/components/PageHeader'
 import { Panel } from '@/components/Panel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { WarningNotice } from '@/components/WarningNotice'
 import {
@@ -22,12 +21,14 @@ import {
   durationText,
   eventDetailText,
   eventKindText,
+  eventsMissingText,
   executionDurationText,
   isEnvironment,
   startStepText,
   startedText,
   stateText,
   stateTone,
+  type DispatcherNotice,
   type RunDataDisk,
   type RunEnvironment,
   type RunEvent,
@@ -40,27 +41,24 @@ import {
 import { cn } from '@/lib/utils'
 import { runChange, type MemoryVersion, type WithPath } from '@/lib/factoryMemory'
 import {
-  BOARD_IDLE,
   boardIsActive,
   boardNotice,
   boardReadResult,
-  boardRefreshed,
-  canReadBoard,
   lastBoard,
-  nextBoardWait,
   runBoardView,
-  type BoardRefreshEvent,
   type RunBoard as RunBoardData,
   type RunBoardAnswer,
 } from '@/lib/runBoard'
+import { useBoardRefresh } from '@/lib/useBoardRefresh'
 import { RunBoard } from './components/RunBoard'
 
 interface RunProps {
-  event_store: { available: boolean; error?: string }
+  dispatcher: DispatcherNotice
   run: RunRow
   project: { name: string; slug: string } | null
   executions: RunExecution[]
   events: RunEvent[]
+  events_missing: number
   interventions: RunEvent[]
   report: RunReport | null
   agent_sessions: { id: string; path: string }[]
@@ -69,7 +67,7 @@ interface RunProps {
   logs: { project: string; path: string | null } | null
   commands: Partial<Record<CommandName, string>>
   list_path: string
-  stop: { can: boolean; path: string; sent_state: string | null }
+  stop: { can: boolean; path: string }
 }
 
 interface RunMemory {
@@ -99,25 +97,12 @@ function None({ text = 'None' }: { text?: string }) {
 }
 
 function useRunBoard(answer: RunBoardAnswer | null | undefined, runActive: boolean) {
-  const [state, setState] = useState(BOARD_IDLE)
-  const current = useRef(BOARD_IDLE)
   const last = useRef<RunBoardData | null>(null)
   last.current = lastBoard(last.current, answer)
-  const step = (event: BoardRefreshEvent) => {
-    current.current = boardRefreshed(current.current, event)
-    setState(current.current)
-  }
-  const active = boardIsActive(last.current, answer, runActive)
-  useEvery(nextBoardWait(state.failures), active, () => {
-    if (!canReadBoard(current.current, active, document.hidden)) return
-    step('read')
-    router.reload({
-      only: ['run_board'],
-      onSuccess: page => step(boardReadResult(page.props.run_board as RunBoardAnswer | null | undefined)),
-      onHttpException: () => { step('failed'); return false },
-      onNetworkError: () => { step('failed'); return false },
-      onFinish: () => step('finished'),
-    })
+  const state = useBoardRefresh({
+    only: ['run_board'],
+    active: boardIsActive(last.current, answer, runActive),
+    result: props => boardReadResult(props.run_board as RunBoardAnswer | null | undefined),
   })
   return { board: last.current, notice: boardNotice(last.current, answer, state) }
 }
@@ -132,6 +117,18 @@ export default function RunShow({ run: view, run_memory, run_data_disk, run_boar
   const { board, notice } = useRunBoard(run_board, run.active)
   const boardView = runBoardView(board)
   const tone = stateTone(run.state)
+  if (view.dispatcher.state !== 'ok') {
+    return (
+      <DashboardLayout>
+        <PageHeader
+          breadcrumbs={[{ label: 'Runs', href: view.list_path }, { label: run.id }]}
+          title="Run"
+          description={<span className="font-mono text-xs">{run.id}</span>}
+        />
+        <DispatcherAlert notice={view.dispatcher} />
+      </DashboardLayout>
+    )
+  }
   return (
     <DashboardLayout>
       <PageHeader
@@ -154,46 +151,25 @@ export default function RunShow({ run: view, run_memory, run_data_disk, run_boar
       />
       <div className="space-y-4">
         {boardView && <RunBoard view={boardView} notice={notice} />}
-        {!view.event_store.available && (
-          <Card className="border-destructive/40" data-notice="event-store-error">
-            <CardContent className="flex items-start gap-2 py-4 text-sm text-destructive">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              {view.event_store.error}
-            </CardContent>
-          </Card>
-        )}
-        {view.event_store.available && (
-          <>
-            {view.stop.sent_state && view.stop.sent_state !== run.state && (
-              <div className="border border-info/40 bg-info/10 px-3 py-2 text-sm" data-notice="stop-sent">
-                The Dispatcher says that the Run is {stateText(view.stop.sent_state).toLowerCase()}. The stop event shows here when it arrives.
-              </div>
-            )}
-            <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr] xl:items-start">
-              <div className="min-w-0 space-y-4 max-xl:order-1 xl:col-start-1">
-                {view.take_over && <TakeOver takeOver={view.take_over} />}
-                {view.environment && <Environment run={run} environment={view.environment} dataDisk={run_data_disk} listPath={view.list_path} />}
-                {!isEnvironment(run) && (view.report
-                  ? <Report report={view.report} message={view.commands.message} />
-                  : <Section title="Report"><None text={run.active ? 'No report yet. The agent writes one when it ends its work or needs a person.' : 'The agent wrote no report.'} /></Section>)}
-              </div>
-              <div className="min-w-0 max-xl:contents xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:space-y-4">
-                <div className="max-xl:order-2"><Facts view={view} /></div>
-                <div className="max-xl:order-4"><Commands commands={view.commands} /></div>
-              </div>
-              <div className="min-w-0 space-y-4 max-xl:order-3 xl:col-start-1">
-                <Executions executions={view.executions} />
-                {!isEnvironment(run) && (
-                  <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
-                    {run_memory ? <Memory memory={run_memory} /> : <></>}
-                  </Deferred>
-                )}
-                <Events title="Interventions" events={view.interventions} empty="No person steered this Run." />
-                <Events title="Events" events={view.events} empty="No events." start={view.events[0]?.time} />
-              </div>
-            </div>
-          </>
-        )}
+        <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr] xl:items-start">
+          <div className="min-w-0 space-y-4 max-xl:order-1 xl:col-start-1">
+            {view.take_over && <TakeOver takeOver={view.take_over} />}
+            {view.environment && <Environment run={run} environment={view.environment} dataDisk={run_data_disk} listPath={view.list_path} />}
+            {!isEnvironment(run) && (view.report
+              ? <Report report={view.report} message={view.commands.message} />
+              : <Section title="Report"><None text={run.active ? 'No report yet. The agent writes one when it ends its work or needs a person.' : 'The agent wrote no report.'} /></Section>)}
+          </div>
+          <div className="min-w-0 max-xl:contents xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:space-y-4">
+            <div className="max-xl:order-2"><Facts view={view} /></div>
+            <div className="max-xl:order-4"><Commands commands={view.commands} /></div>
+          </div>
+          <div className="min-w-0 space-y-4 max-xl:order-3 xl:col-start-1">
+            <Executions executions={view.executions} />
+            {!isEnvironment(run) && run_memory && <Memory memory={run_memory} />}
+            <Events title="Interventions" events={view.interventions} missing={view.events_missing} empty="No person steered this Run." />
+            <Events title="Events" events={view.events} missing={view.events_missing} empty="No events." start={view.events_missing ? undefined : view.events[0]?.time} />
+          </div>
+        </div>
       </div>
     </DashboardLayout>
   )
@@ -304,9 +280,7 @@ function Environment({ run, environment, dataDisk, listPath }: {
             <p className="mt-1 text-xs text-muted-foreground" data-environment="not-ready">The shell is not ready yet: the clone and the setup command run first.</p>
           )}
         </dd>
-        <Deferred data="run_data_disk" fallback={<><dt className="text-muted-foreground">Data disk</dt><dd><None text="Loading the data disk…" /></dd></>}>
-          {dataDisk ? <DataDisk answer={dataDisk} listPath={listPath} /> : <></>}
-        </Deferred>
+        {dataDisk && <DataDisk answer={dataDisk} listPath={listPath} />}
       </dl>
       <h3 className="mb-1 font-medium">Start steps</h3>
       {environment.start_steps.length === 0 ? <None text="No step yet." /> : (
@@ -451,10 +425,11 @@ function Executions({ executions }: { executions: RunExecution[] }) {
 }
 
 const OUTCOME_TONE: Record<string, Tone> = { done: 'ok', failed: 'error' }
+const FILE_CHIP = 'inline-flex items-center gap-1.5 border px-2 py-1 font-mono text-xs'
 
 function Report({ report, message }: { report: RunReport; message?: string }) {
-  const images = report.artifacts.filter(e => e.image)
-  const files = report.artifacts.filter(e => !e.image)
+  const images = report.artifacts.flatMap(e => (e.image && e.url ? [{ path: e.path, url: e.url }] : []))
+  const files = report.artifacts.filter(e => !e.image || !e.url)
   const tone = OUTCOME_TONE[report.outcome] ?? 'warn'
   return (
     <Section title="Report">
@@ -463,6 +438,7 @@ function Report({ report, message }: { report: RunReport; message?: string }) {
           <div className="flex flex-wrap items-center gap-3">
             <StateLabel tone={tone}>{eventKindText(report.outcome || 'report')}</StateLabel>
             {report.no_artifacts && <Badge variant="warn" data-flag="no-artifacts">no artifacts</Badge>}
+            <span className="font-mono text-xs text-muted-foreground" data-report="time">{report.time ? when(report.time) : 'Time not recorded'}</span>
           </div>
           {report.summary && <p className="max-w-[72ch] text-base leading-relaxed">{report.summary}</p>}
         </div>
@@ -514,6 +490,7 @@ function Report({ report, message }: { report: RunReport; message?: string }) {
         <div>
           <h3 className="mb-1.5 font-medium">Artifacts</h3>
           {report.artifacts.length === 0 && <None text="No Run artifacts." />}
+          {report.artifacts_note && <p className="mb-2 text-muted-foreground">{report.artifacts_note}</p>}
           {images.length > 0 && (
             <div className="mb-3 grid gap-3 sm:grid-cols-2">
               {images.map(e => (
@@ -528,9 +505,9 @@ function Report({ report, message }: { report: RunReport; message?: string }) {
             <ul className="flex flex-wrap gap-2">
               {files.map(e => (
                 <li key={e.path}>
-                  <a href={e.url} className="inline-flex items-center gap-1.5 border px-2 py-1 font-mono text-xs hover:bg-muted">
-                    <FileText className="size-3.5 text-muted-foreground" aria-hidden />{e.path}
-                  </a>
+                  {e.url
+                    ? <a href={e.url} className={cn(FILE_CHIP, 'hover:bg-muted')}><FileText className="size-3.5 text-muted-foreground" aria-hidden />{e.path}</a>
+                    : <span className={FILE_CHIP}><FileText className="size-3.5 text-muted-foreground" aria-hidden />{e.path}</span>}
                 </li>
               ))}
             </ul>
@@ -562,10 +539,11 @@ function Report({ report, message }: { report: RunReport; message?: string }) {
   )
 }
 
-function Events({ title, events, empty, start }: { title: string; events: RunEvent[]; empty: string; start?: string }) {
+function Events({ title, events, missing, empty, start }: { title: string; events: RunEvent[]; missing: number; empty: string; start?: string }) {
   return (
     <Section title={title}>
-      {events.length === 0 ? <None text={empty} /> : (
+      {missing > 0 && <p className={cn('text-muted-foreground', events.length > 0 && 'mb-3')} data-events="missing">{eventsMissingText(missing)}</p>}
+      {events.length === 0 ? missing === 0 && <None text={empty} /> : (
         <ol>
           {events.map(e => (
             <li

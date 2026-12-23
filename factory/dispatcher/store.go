@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -544,6 +545,46 @@ var migrations = []string{
 		at INTEGER NOT NULL
 	);
 	CREATE INDEX would_refuse_by_run ON would_refuse (run_id, seq);`,
+
+	`ALTER TABLE runs ADD COLUMN last_event_at INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE runs ADD COLUMN last_event_estimated INTEGER NOT NULL DEFAULT 0;
+	UPDATE runs SET last_event_estimated = 1, last_event_at = MAX(created_at, COALESCE(closed_at, 0),
+		COALESCE((SELECT MAX(MAX(COALESCE(e.started_at, 0), COALESCE(e.ended_at, 0), COALESCE(e.ready_at, 0)))
+			FROM executions e WHERE e.run_id = runs.id), 0),
+		COALESCE((SELECT MAX(m.accepted_at) FROM messages m WHERE m.run_id = runs.id), 0),
+		COALESCE((SELECT MAX(c.first_at) FROM run_counts c WHERE c.run_id = runs.id), 0));
+	CREATE INDEX runs_by_last_event ON runs (organization_id, last_event_at, state);
+	CREATE INDEX runs_open_by_last_event ON runs (organization_id, last_event_at, state) WHERE closed_at IS NULL;`,
+
+	`CREATE TABLE run_events (
+		run_id TEXT NOT NULL REFERENCES runs (id),
+		seq INTEGER NOT NULL,
+		body TEXT NOT NULL,
+		PRIMARY KEY (run_id, seq)
+	) WITHOUT ROWID;
+	ALTER TABLE executions ADD COLUMN reported_at INTEGER;
+	ALTER TABLE executions ADD COLUMN report_session_id TEXT NOT NULL DEFAULT '';
+	UPDATE executions SET report_session_id = (SELECT session_id FROM run_sessions s WHERE s.run_id = executions.run_id)
+		WHERE report_outcome != '' AND (SELECT COUNT(*) FROM run_sessions s WHERE s.run_id = executions.run_id) = 1;`,
+
+	`CREATE TABLE pr_outcomes (
+		run_id TEXT PRIMARY KEY REFERENCES runs (id),
+		pr_id INTEGER NOT NULL,
+		outcome TEXT NOT NULL,
+		recorded_at INTEGER NOT NULL,
+		opened_at INTEGER,
+		decided_at INTEGER,
+		people_commits INTEGER,
+		merge_commit TEXT NOT NULL DEFAULT '',
+		base_branch TEXT NOT NULL DEFAULT '',
+		facts_final INTEGER NOT NULL DEFAULT 0,
+		revert_state TEXT NOT NULL,
+		revert_commit TEXT NOT NULL DEFAULT '',
+		revert_at INTEGER,
+		next_at INTEGER,
+		failing_since INTEGER
+	);
+	CREATE INDEX pr_outcomes_due ON pr_outcomes (next_at) WHERE next_at IS NOT NULL;`,
 }
 
 type store struct {
@@ -555,6 +596,7 @@ type store struct {
 	waitAtLimit   bool
 	diskKeep      time.Duration
 	vmSSH         string
+	log           *slog.Logger
 }
 
 var errNotFound = errors.New("not found")
@@ -579,7 +621,7 @@ func openStore(path string, key []byte) (*store, error) {
 		return nil, err
 	}
 	return &store{db: db, sealer: s, sendWake: make(chan struct{}, 1), writeBackWake: make(chan struct{}, 1),
-		vmWake: make(chan struct{}, 1)}, nil
+		vmWake: make(chan struct{}, 1), log: slog.Default()}, nil
 }
 
 func migrate(db *sql.DB) error {
@@ -735,14 +777,10 @@ func (s *store) run(organizationID, id string) (dispatcherapi.Run, error) {
 }
 
 func (s *store) runWithExecutions(organizationID, id string, at time.Time) (dispatcherapi.Run, error) {
-	return s.readRun(organizationID, id, at, false)
+	return s.readRun(organizationID, id, at, false, false)
 }
 
-func (s *store) runWithBoard(organizationID, id string, at time.Time) (dispatcherapi.Run, error) {
-	return s.readRun(organizationID, id, at, true)
-}
-
-func (s *store) readRun(organizationID, id string, at time.Time, board bool) (dispatcherapi.Run, error) {
+func (s *store) readRun(organizationID, id string, at time.Time, board, detail bool) (dispatcherapi.Run, error) {
 	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
@@ -750,7 +788,7 @@ func (s *store) readRun(organizationID, id string, at time.Time, board bool) (di
 	}
 	defer conn.Close()
 	// BEGIN DEFERRED takes no write lock (the database's default is
-	// IMMEDIATE), and its first read fixes the snapshot of both reads.
+	// IMMEDIATE), and its first read fixes the snapshot of each read.
 	if _, err := conn.ExecContext(ctx, "BEGIN DEFERRED"); err != nil {
 		return dispatcherapi.Run{}, err
 	}
@@ -769,10 +807,18 @@ func (s *store) readRun(organizationID, id string, at time.Time, board bool) (di
 	if r.StartSteps, err = startStepsIn(ctx, conn, r); err != nil {
 		return r, err
 	}
-	if r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, at, s.keep()); err != nil || !board {
+	if r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, at, s.keep()); err != nil {
 		return r, err
 	}
-	return r, boardIn(ctx, connReader{conn}, &r)
+	if board {
+		if err := boardIn(ctx, connReader{conn}, &r); err != nil {
+			return r, err
+		}
+	}
+	if detail {
+		r.Detail, err = detailIn(ctx, conn, organizationID, r.ID)
+	}
+	return r, err
 }
 
 func (s *store) runs(organizationID string, limit int) ([]dispatcherapi.Run, error) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check that steps 5.1, 5.3 and 6.1 of SKILL.md name the contract record, and that solidtrace stage appears only where it belongs.
+# Check that steps 5.1 and 6.1 of SKILL.md, and rare-cases.md for step 5.3, name the contract record, and that solidtrace stage appears only where it belongs.
 # shellcheck disable=SC2016
 set -euo pipefail
 
@@ -18,11 +18,15 @@ has() { grep -qE -- "$2" <<<"$1"; }
 id='(<[^>]+>|[^ <`]+)'
 
 step3=$(step 3) step5=$(step 5) step6=$(step 6)
-text5_1=$(substep "$step5" 1) text5_3=$(substep "$step5" 3) text6_1=$(substep "$step6" 1)
-for part in 5_1 5_3 6_1; do
+text5_1=$(substep "$step5" 1) text6_1=$(substep "$step6" 1)
+for part in 5_1 6_1; do
   name=text$part text=${!name}
   check "step ${part/_/.} names ticket <id> contract" '[[ -n $text ]] && has "$text" "ticket $id contract([^a-z_]|\$)"'
 done
+check "step 5.3 sends the lead to rare-cases.md for a wrong contract test" \
+  'has "$(substep "$step5" 3)" "rare-cases.md. › A contract test looks wrong"'
+wrong_test=$(awk '/^## A contract test looks wrong/ { f = 1; next } f && /^## / { exit } f' "$here/../rare-cases.md")
+check "rare-cases.md names ticket <id> contract for a fixed contract test" 'has "$wrong_test" "ticket $id contract([^a-z_]|\$)"'
 
 designer=$(grep -E 'solidtrace stage design' <<<"$step3" || true)
 check "solidtrace stage design is in the designer's brief in step 3" \

@@ -48,7 +48,7 @@ start_api=$(git -C api rev-parse HEAD) start_schema=$(git -C schema rev-parse HE
 
 (cd api && echo 'source app/cart.sh; [[ $(total) == 5 ]]' >test/cart_test.sh && git add . && git commit -qm "Test the total" -m "Contract: T1")
 contract=$(git -C api rev-parse HEAD)
-test_cmd="cd $root/api && bash test/cart_test.sh"
+test_cmd="bash test/cart_test.sh"
 
 failed=0 code=0 out=""
 check() {
@@ -73,6 +73,7 @@ step add branch api start "$start_api"
 step add branch schema start "$start_schema"
 step add T1 api size 3
 check "an unknown kind exits 2" '((code == 2))'
+check "a usage error prints the four forms of the call" '[[ $(grep -c "^step.sh <run dir>" <<<"$out") == 4 && $(wc -l <<<"$out") == 4 ]]'
 
 step red T1
 check "the red check shows a failing contract test as red" '((code == 0)) && has "red      it fails" && has "== api: $test_cmd"'
@@ -85,6 +86,28 @@ check "the guard fails before the build" '((code == 1)) && has "FAIL  passes: $t
 step guard T1
 check "an honest build passes in both repositories" '((code == 0)) && ! has FAIL && has "== api" && has "== schema"'
 check "the repository with no contract runs no test" '[[ $(grep -c "passes:" <<<"$out") == 1 ]]'
+
+step add T1 api test "bash $root/api/.claude/worktrees/T1/test/cart_test.sh"
+check "a test command that names a worktree exits 2 and says why" '((code == 2)) && has "relative to the repository"'
+step guard branch
+check "a refused test command is not a fact" '((code == 0)) && ! has ".claude/worktrees"'
+
+# The ticket's worktree keeps the good code while a later commit on the feature branch breaks it.
+git -C api worktree add -q --detach "$tmp/T1" HEAD
+(cd api && echo 'total() { echo 4; }' >app/cart.sh && git commit -qam "Break the total in a later ticket")
+step guard branch
+check "guard branch tests the code of the branch, not of the ticket's worktree" '((code == 1)) && has "FAIL  passes: $test_cmd"'
+(cd api && git reset -q --hard HEAD^)
+
+# The trunk moves, and the feature branch of api merges it.
+(cd api && git switch -q -c trunk "$start_api" && echo x >other.txt && git add . && git commit -qm "Another PR" -m "Contract: T1" &&
+  git switch -q main && git merge -q --no-ff -m "Merge the trunk" trunk)
+step guard branch
+check "guard branch fails on a merge with no trunk fact" '((code == 1)) && has "FAIL  the range has no merge commit"'
+step add branch api trunk trunk
+step guard branch
+check "guard branch passes a merge of the trunk" '((code == 0)) && ! has FAIL'
+(cd api && git reset -q --hard HEAD^1)
 
 step red T1
 check "the red check after the build says the test is not red" '((code == 1)) && has "NOT RED  it passes"'

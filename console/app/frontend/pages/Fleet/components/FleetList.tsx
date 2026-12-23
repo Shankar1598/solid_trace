@@ -1,65 +1,65 @@
-import { AlertTriangle, Radar } from 'lucide-react'
+import { Radar } from 'lucide-react'
+import { DispatcherAlert } from '@/components/DispatcherAlert'
 import { Card, CardContent } from '@/components/ui/card'
 import { StateDot } from '@/components/StateSignal'
+import { WarningNotice } from '@/components/WarningNotice'
 import { groupRows, type FleetGroup, type FleetRow } from '@/lib/fleet'
-import type { Tone } from '@/lib/runs'
+import type { DispatcherNotice, Tone } from '@/lib/runs'
 import { cn } from '@/lib/utils'
 import { FleetTable } from './FleetTable'
 
 export interface FleetView {
   event_store: { available: boolean; error?: string }
+  dispatcher: DispatcherNotice
   rows: FleetRow[]
   more: boolean
-  questions_missing: boolean
 }
 
+// With no answer from the Dispatcher, the Fleet does not know which Runs wait on a person.
+const runsRead = (view: FleetView) => view.dispatcher.state === 'ok'
+
 export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slug: string; factoryOn: boolean; now: Date }) {
-  if (!view.event_store.available) {
-    return (
-      <div role="alert" className="flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
-        <span>{view.event_store.error}</span>
-      </div>
-    )
-  }
-  const groups = groupRows(view.rows, now)
-  if (groups.needs_you.length + groups.working.length + groups.quiet.length === 0) {
-    return (
-      <Card className="border-dashed" data-notice="no-fleet">
-        <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-          <Radar className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
-          <h2 className="text-lg font-medium">No agents at work</h2>
-          <p className="max-w-md text-sm text-muted-foreground">
-            This page shows each {factoryOn && 'Active Run and each '}Agent session with activity in the last 24 hours.
-          </p>
-        </CardContent>
-      </Card>
-    )
-  }
+  const groups = groupRows(view.rows, now, runsRead(view))
+  const empty = groups.needs_you.length + groups.working.length + groups.quiet.length === 0
+  // While the Factory is off, the Organization has no Runs to miss.
+  const failed = !runsRead(view) && view.dispatcher.state !== 'off'
+  const complete = view.event_store.available && !failed
   return (
     <div className="space-y-2">
-      {view.questions_missing && (
-        <p role="status" className="text-xs text-muted-foreground" data-notice="questions-missing">
-          The questions of the Runs that wait on a person could not be read. Open a Run to see its question.
-        </p>
+      {!view.event_store.available && <WarningNotice>{view.event_store.error}</WarningNotice>}
+      {failed && <DispatcherAlert notice={view.dispatcher} />}
+      {empty && complete && (
+        <Card className="border-dashed" data-notice="no-fleet">
+          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+            <Radar className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
+            <h2 className="text-lg font-medium">No agents at work</h2>
+            <p className="max-w-md text-sm text-muted-foreground">
+              This page shows each {factoryOn && 'Active Run and each '}Agent session with activity in the last 24 hours.
+            </p>
+          </CardContent>
+        </Card>
       )}
-      <FleetTable rows={view.rows} slug={slug} factoryOn={factoryOn} now={now} />
-      {view.more && (
-        <p className="text-xs text-muted-foreground">
-          The first {view.rows.length.toLocaleString()} rows. Some Runs or Agent sessions are left out.
-        </p>
+      {!empty && (
+        <>
+          <FleetTable rows={view.rows} slug={slug} factoryOn={factoryOn} runsRead={runsRead(view)} stepsRead={view.event_store.available} now={now} />
+          {view.more && (
+            <p className="text-xs text-muted-foreground">
+              The first {view.rows.length.toLocaleString()} rows. Some Runs or Agent sessions are left out.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">An agent's text is its own claim: SolidTrace does not check it.</p>
+        </>
       )}
-      <p className="text-xs text-muted-foreground">An agent's text is its own claim: SolidTrace does not check it.</p>
     </div>
   )
 }
 
 export function FleetSummary({ view, factoryOn, now }: { view: FleetView; factoryOn: boolean; now: Date }) {
-  const groups = groupRows(view.rows, now)
+  const groups = groupRows(view.rows, now, runsRead(view))
   if (!view.event_store.available || view.rows.length === 0) return null
   const count = (group: FleetGroup) => groups[group].length
   const items: { group: FleetGroup; tone: Tone; text: string; live?: boolean }[] = [
-    ...(factoryOn ? [{ group: 'needs_you' as const, tone: (count('needs_you') > 0 ? 'warn' : 'neutral') as Tone, text: count('needs_you') === 1 ? 'needs you' : 'need you' }] : []),
+    ...(factoryOn && runsRead(view) ? [{ group: 'needs_you' as const, tone: (count('needs_you') > 0 ? 'warn' : 'neutral') as Tone, text: count('needs_you') === 1 ? 'needs you' : 'need you' }] : []),
     { group: 'working', tone: count('working') > 0 ? 'info' : 'neutral', text: 'working', live: count('working') > 0 },
     { group: 'quiet', tone: 'neutral', text: 'quiet' },
   ]

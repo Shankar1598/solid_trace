@@ -5,6 +5,7 @@ require "webmock/minitest"
 
 class McpMemoryToolsTest < ActiveSupport::TestCase
   include McpTestHelper
+  include RunDetailsHelper
 
   DISPATCHER = "http://10.100.0.3:8080"
   TOOLS = %w[list_memories get_memory create_memory update_memory delete_memory].freeze
@@ -181,39 +182,30 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
     assert_match "did not answer in time", got.text
   end
 
-  test "get_run has the versions that the Run wrote, with a link to each version on its file's page, while the Factory is on" do
-    agent = create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
-    stub_run(agent, "r1")
-    asked = stub_dispatcher(:get, "/runs/r1", body: { id: "r1", memory: [ version("db.md", 1, text: nil), version("db.md", 2, text: nil) ] })
+  test "get_run has the versions that the Run wrote, with a link to each version on its file's page" do
+    create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
+    stub_event_store_runs
+    stub_run_read(DISPATCHER, run_with_no_session("r1").merge("memory" => [ version("db.md", 1, text: nil), version("db.md", 2, text: nil) ]))
 
     got = call_tool(:get_run, user: @user, run: "r1")
 
     assert_not got.error?
-    assert_requested asked
+    assert_run_reads DISPATCHER, "r1", [ { "detail" => "1" } ], user: @user, organization: @acme
     assert_equal [ [ "db.md", 1 ], [ "db.md", 2 ] ], got.json["memory"].map { |v| v.values_at("name", "version") }
     assert_equal [ "http://console.test/acme/factory_memory/checkout/db.md?version=1",
                    "http://console.test/acme/factory_memory/checkout/db.md?version=2" ], got.json["memory"].map { |v| v["link"] }
     assert_equal "http://console.test/acme/runs/r1", got.link
   end
 
-  test "get_run has an empty memory for a Run that wrote none or that the Dispatcher does not have, and null when it does not answer" do
-    agent = create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
-    %w[r1 r2 r3 r4].each { |id| stub_run(agent, id) }
-    stub_dispatcher(:get, "/runs/r1", body: { id: "r1" })
-    stub_dispatcher(:get, "/runs/r2", status: 404, error: "no such Run")
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r3").to_return(status: 500, body: { error: "boom" }.to_json)
-    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r4").to_timeout
+  test "get_run has an empty memory for a Run that wrote none" do
+    create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
+    stub_event_store_runs
+    stub_run_read(DISPATCHER, run_with_no_session("r1"))
 
-    none, unknown, failed, silent = %w[r1 r2 r3 r4].map { |id| call_tool(:get_run, user: @user, run: id) }
+    got = call_tool(:get_run, user: @user, run: "r1")
 
-    assert_equal [], none.json["memory"]
-    assert_equal [], unknown.json["memory"]
-    assert_not failed.error?
-    assert_nil failed.json["memory"]
-    assert_equal "boom", failed.json["memory_error"]
-    assert_not silent.error?
-    assert_nil silent.json["memory"]
-    assert_match "did not answer in time", silent.json["memory_error"]
+    assert_not got.error?, got.text
+    assert_equal [], got.json["memory"]
   end
 
   test "the server instructions name the memory tools only while the Factory is on" do
@@ -225,23 +217,12 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
     TOOLS.each { |tool| assert_not_includes off, tool }
   end
 
-  test "get_run has no memory with no Dispatcher URL, and calls no Dispatcher" do
-    @acme.update!(dispatcher_url: nil)
-    agent = create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
-    stub_run(agent, "r1")
-
-    got = call_tool(:get_run, user: @user, run: "r1")
-
-    assert_not got.error?
-    assert_not got.json.key?("memory")
-  end
-
   private
 
-  def stub_run(agent, id)
-    stub_request(:get, "#{EventStore.base_url}/api/#{agent.id}/runs/#{id}")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
-                 body: { run: { "id" => id, "seq" => 1, "time" => "2026-11-15T11:00:00Z", "kind" => "created", "state" => "done" }, events: [] }.to_json)
+  def run_with_no_session(id)
+    run = shared_run("task").except("memory").merge("id" => id)
+    run["detail"]["sessions"] = []
+    run
   end
 
   def stub_dispatcher(method, path, body: nil, status: 200, error: nil, request: nil)

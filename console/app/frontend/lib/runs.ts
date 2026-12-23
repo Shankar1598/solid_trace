@@ -1,3 +1,4 @@
+import type { RunsViewName } from './runsBoard'
 import type { TimeRange } from './timeRange'
 
 export type RunState =
@@ -23,9 +24,8 @@ export interface RunActor {
 
 export interface RunRow {
   id: string
-  seq: number
   time: string
-  kind: string
+  time_estimated: boolean
   state: string
   reason: string
   project: string
@@ -42,8 +42,17 @@ export interface RunRow {
   actor: RunActor
   pr: { url: string; outcome: string }
   executions: number
+  stage: string
+  tickets: number | null
+  tickets_done: number | null
   active: boolean
   closed: boolean
+}
+
+export interface DispatcherNotice {
+  state: 'ok' | 'off' | 'not_found' | 'unreachable' | 'refused' | 'upgrade'
+  title: string | null
+  message: string | null
 }
 
 export const RUN_KINDS = { task: 'task', environment: 'environment' } as const
@@ -170,12 +179,14 @@ export interface RunCheck {
 }
 
 export interface RunReport {
+  time: string | null
   outcome: string
   summary: string | null
   question: string | null
   cause_report: string | null
   checks: RunCheck[]
-  artifacts: { path: string; url: string; image: boolean }[]
+  artifacts: { path: string; url: string | null; image: boolean }[]
+  artifacts_note: string | null
   no_artifacts: boolean
   report_md: string | null
   report_md_error: string | null
@@ -201,6 +212,11 @@ export function eventKindText(kind: string): string {
   if (Object.hasOwn(KIND_TEXT, kind)) return KIND_TEXT[kind]
   const text = kind.replaceAll('_', ' ')
   return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+export function eventsMissingText(missing: number): string {
+  const what = missing === 1 ? 'The first event is not recorded: it is' : `The first ${missing} events are not recorded: they are`
+  return `${what} from before the Dispatcher kept events.`
 }
 
 export function startStepText(name: string): string {
@@ -242,8 +258,9 @@ export function checkText(check: Pick<RunCheck, 'passed' | 'exit_status'>): stri
   return check.exit_status === null ? 'Fail' : `Fail (exit status ${check.exit_status})`
 }
 
-export function runsSearch(range: TimeRange, filters: RunFilters): string {
+export function runsSearch(range: TimeRange, filters: RunFilters, view?: RunsViewName): string {
   const params = new URLSearchParams()
+  if (view) params.set('view', view)
   if (range.kind === 'relative') {
     params.set('range', range.span)
   } else {

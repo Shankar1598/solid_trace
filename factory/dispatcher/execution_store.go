@@ -335,10 +335,11 @@ func (s *store) saveReport(id string, report dispatcherapi.Report, at time.Time)
 		return err
 	}
 	err = tx.QueryRow(`UPDATE executions SET report_outcome = ?, report_summary = ?, report_question = ?,
-		report_checks = ?, report_artifacts = ?, report_delivered = ?, report_cause = ? WHERE id = ? AND state = ?
+		report_checks = ?, report_artifacts = ?, report_delivered = ?, report_cause = ?, reported_at = ?,
+		report_session_id = (SELECT session_id FROM runs WHERE runs.id = executions.run_id) WHERE id = ? AND state = ?
 		RETURNING run_id`,
-		report.Outcome, report.Summary, report.Question, checks, artifacts, report.DeliveredMessages, report.CauseReport, id,
-		dispatcherapi.ExecutionRunning).Scan(&runID)
+		report.Outcome, report.Summary, report.Question, checks, artifacts, report.DeliveredMessages, report.CauseReport,
+		at.UnixMicro(), id, dispatcherapi.ExecutionRunning).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errEnded
 	}
@@ -772,7 +773,7 @@ type contextQuerier interface {
 func executionsIn(ctx context.Context, q contextQuerier, runID, vmSSH string) ([]dispatcherapi.Execution, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
 		exit_code, background_tasks_killed, account, form, vm, zone, run_user, taken_over_by_id, taken_over_by_name,
-		ready_at, logs_project, (SELECT kind FROM runs WHERE runs.id = executions.run_id) FROM executions
+		ready_at, cloned_at, setup_at, machine_lost, logs_project, (SELECT kind FROM runs WHERE runs.id = executions.run_id) FROM executions
 		WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
 	if err != nil {
 		return nil, err
@@ -782,13 +783,13 @@ func executionsIn(ctx context.Context, q contextQuerier, runID, vmSSH string) ([
 	for rows.Next() {
 		var e dispatcherapi.Execution
 		var dispatched int64
-		var started, ended, delivered, exit, ready sql.NullInt64
+		var started, ended, delivered, exit, ready, cloned, setup sql.NullInt64
 		var byID, byName string
 		var zone, runUser string
 		var kind dispatcherapi.RunKind
 		if err := rows.Scan(&e.ID, &e.State, &dispatched, &started, &ended, &delivered, &e.EndReason, &exit,
 			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &zone, &runUser, &byID, &byName,
-			&ready, &e.LogsProject, &kind); err != nil {
+			&ready, &cloned, &setup, &e.MachineLost, &e.LogsProject, &kind); err != nil {
 			return nil, err
 		}
 		machine := placeOf(e.VM, zone, runUser, kind, e.Form)
@@ -804,6 +805,7 @@ func executionsIn(ctx context.Context, q contextQuerier, runID, vmSSH string) ([
 		}
 		e.DispatchedAt = time.UnixMicro(dispatched).UTC()
 		e.StartedAt, e.EndedAt, e.TaskDeliveredAt, e.ReadyAt = timeOf(started), timeOf(ended), timeOf(delivered), timeOf(ready)
+		e.ClonedAt, e.SetupAt = timeOf(cloned), timeOf(setup)
 		if exit.Valid {
 			code := int(exit.Int64)
 			e.ExitCode = &code

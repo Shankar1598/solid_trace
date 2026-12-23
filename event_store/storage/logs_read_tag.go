@@ -21,7 +21,6 @@ const (
 	ReadTransactions  = "transactions"
 	ReadTransaction   = "transaction"
 	ReadAgentSessions = "Agent sessions"
-	ReadRuns          = "Runs"
 	ReadAgentSession  = "Agent session"
 	ReadReviewRecords = "Review records"
 )

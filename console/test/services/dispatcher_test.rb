@@ -118,6 +118,60 @@ class DispatcherTest < ActiveSupport::TestCase
     end
   end
 
+  # The Dispatcher keeps the answer of the token check of each token for 60 s.
+  test "the reads of one user for one Organization in one minute send the same live token" do
+    minute = Time.zone.local(2026, 12, 23, 10, 0, 0)
+
+    first = travel_to(minute + 5.seconds) { sent_token(:get) }
+    travel_to(minute + 59.seconds) do
+      second = sent_token(:get)
+      assert_equal first, second
+
+      token = Oauth::ConsoleToken.find_live(second)
+      assert_equal [ @user, @organization ], [ token&.user, token&.organization ]
+    end
+
+    assert_not_equal first, travel_to(minute + 60.seconds) { sent_token(:get) }
+  end
+
+  test "another user, and another Organization of the user, send other tokens" do
+    ben = create(:user)
+    @organization.organization_users.create!(user: ben, role: :member)
+    beta = create(:organization, slug: "beta", dispatcher_url: DISPATCHER)
+    beta.organization_users.create!(user: @user, role: :member)
+
+    travel_to Time.zone.local(2026, 12, 23, 10, 0, 5) do
+      tokens = [ [ @user, @organization ], [ ben, @organization ], [ @user, beta ] ].map do |user, organization|
+        sent_token(:get, user: user, organization: organization)
+      end
+
+      assert_equal tokens.uniq, tokens
+      assert_equal [ [ @user, @organization ], [ ben, @organization ], [ @user, beta ] ],
+        tokens.map { |secret| Oauth::ConsoleToken.find_live(secret).then { |token| [ token.user, token.organization ] } }
+    end
+  end
+
+  test "a write sends a fresh token, issued at the time of the write" do
+    now = Time.zone.local(2026, 12, 23, 10, 0, 30)
+
+    travel_to now do
+      %i[post put delete].each do |method|
+        assert_equal now, Oauth::ConsoleToken.find_live(sent_token(method)).issued_at, method.to_s
+      end
+    end
+  end
+
+  def sent_token(method, user: @user, organization: @organization)
+    secret = nil
+    url = "#{organization.dispatcher_url}/api/v1/runs"
+    stub_request(method, url).to_return do |request|
+      secret = request.headers["Authorization"].delete_prefix("Bearer ")
+      { status: 200, body: "{}" }
+    end
+    Dispatcher.new(user: user, organization: organization).request(method, "/api/v1/runs")
+    secret
+  end
+
   test "with no Dispatcher URL the Organization is off, and a call raises Unavailable and sends nothing" do
     @organization.update!(dispatcher_url: nil)
     any = stub_request(:any, /.*/)
