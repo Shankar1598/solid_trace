@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the code blocks of SKILL.md that join a decision block and a stage or ticket record (step 3, step 5 drop), by running them
+# Check the code blocks that join a decision block and a stage or ticket record (step 3 of SKILL.md, the drop of rare-cases.md), by running them
 # with a fake solidtrace, and check that the skill tells the lead what to do when a record is lost.
 # shellcheck disable=SC2016
 set -uo pipefail
@@ -61,14 +61,14 @@ run_block() {
   logged=$(<"$work/log")
 }
 
-step3=$(step 3) step5=$(step 5)
+step3=$(step 3) rare=$(<"$here/../rare-cases.md")
 printf '%s' "$(block "$step3" 'solidtrace review block' 'solidtrace stage build')" >"$work/stage.sh"
-printf '%s' "$(block "$step5" 'solidtrace review block' 'ticket <id> drop' | sed 's/<id>/T1/g')" >"$work/drop.sh"
+printf '%s' "$(block "$rare" 'solidtrace review block' 'ticket <id> drop' | sed 's/<id>/T1/g')" >"$work/drop.sh"
 
 # join <name> <file> <log regex of the record>
 join() {
   local name=$1 file=$2 record=$3
-  check "step $name has a code block with the decision block and the record" '[[ -s $file ]]'
+  check "$name has a code block with the decision block and the record" '[[ -s $file ]]'
   if [[ -s $file ]]; then
     run_block "$file" 1 0
     check "$name: a refused decision block makes the call exit non-zero" '((code != 0))'
@@ -86,8 +86,8 @@ join() {
     done
   fi
 }
-join "3 (stage build)" "$work/stage.sh" '^stage build( |$)'
-join "5 (ticket drop)" "$work/drop.sh" '^ticket T1 drop( |$)'
+join "step 3 (stage build)" "$work/stage.sh" '^stage build( |$)'
+join "Drop a ticket" "$work/drop.sh" '^ticket T1 drop( |$)'
 
 # units: SKILL.md as paragraphs and list items, one for each line, with the lines of an item joined.
 units() {

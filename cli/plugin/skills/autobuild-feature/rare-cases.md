@@ -56,13 +56,27 @@ git fetch -q origin "refs/heads/<feature branch>-unfinished" &&
 git push -q --no-verify origin --delete "<feature branch>-unfinished"
 ```
 
+## A ticket with no contract
+
+A ticket with no code to test, such as docs or a schema dump, gets no contract. Skip 5.1 and 5.2, add no `test` fact, and run `solidtrace ticket <id> red` to move it to `build`. The guard then checks its commits and its paths only. The rest of step 5 stays the same.
+
+## Drop a ticket
+
+Record the decision and the drop in one Bash call:
+
+```bash
+solidtrace review block <<'EOF' && { solidtrace ticket <id> drop || true; }
+{"version": 3, "decisions": [ ... ]}
+EOF
+```
+
 ## A contract test looks wrong
 
 The implementer stopped and said why. Decide.
 
 - **The test is right:** resume the implementer with your decision.
 - **The test is wrong:**
-  1. Resume the ticket's contract writer with your decision. It commits the fix on top of the contract commit, with the same trailer, and runs `ticket <id> contract` (see "The stages" in `SKILL.md`) for the fix commit and each changed command.
+  1. Resume the ticket's contract writer with your decision. Its file says how it commits and records the fix.
   2. Rebase the implementer's commits on the fix.
   3. Add the fix's SHA as a `contract` fact, and resume the implementer.
 

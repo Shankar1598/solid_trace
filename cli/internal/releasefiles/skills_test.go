@@ -320,6 +320,28 @@ func TestTheSkillFilesHaveTheirNamesAndNoBrokenLinkReferenceOrBlock(t *testing.T
 	}
 }
 
+// After a compaction, Claude Code keeps the first 20,000 characters of a skill: its folder, its text with the values
+// in place, and the arguments, which come last when the text has no $ARGUMENTS. A long build goes through a compaction,
+// so its steps must fit, with some room for the arguments.
+func TestTheSkillOfALongBuildFitsInWhatACompactionKeeps(t *testing.T) {
+	const kept, roomForArguments = 20_000, 1_500
+	for _, skill := range []string{"autobuild-feature"} {
+		data, err := os.ReadFile(filepath.Join(pluginDir, "skills", skill, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, body, _ := strings.Cut(strings.TrimPrefix(string(data), "---\n"), "\n---\n")
+		if strings.Contains(body, "$ARGUMENTS") {
+			t.Errorf("%s/SKILL.md has $ARGUMENTS: a long prompt there pushes the steps out", skill)
+		}
+		folder := "/home/a-long-user-name/.claude/plugins/cache/solidtrace/solidtrace/0.100.0/skills/" + skill
+		text := "Base directory for this skill: " + folder + "\n\n" + strings.ReplaceAll(body, "${CLAUDE_SKILL_DIR}", folder)
+		if n := len([]rune(text)); n > kept-roomForArguments {
+			t.Errorf("%s/SKILL.md has %d characters with its paths, more than %d: move a part to another file", skill, n, kept-roomForArguments)
+		}
+	}
+}
+
 func TestTheSkillCheckNamesTheFileAndTheProblemOfEachBreak(t *testing.T) {
 	cases := []struct {
 		name, file, text, want string
