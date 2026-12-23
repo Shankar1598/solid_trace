@@ -173,7 +173,8 @@ type Uploaded struct {
 // UploadBase and UploadRate give an upload its time limit: UploadBase, and
 // one more second for each UploadRate bytes of the gzip body (a 32 MiB
 // body has about 9 minutes). The HTTP client's Timeout, which is for the
-// small calls, does not apply to an upload.
+// small calls, does not apply to an upload. A client with no Tokens gives an
+// upload no time limit.
 const (
 	UploadBase = 30 * time.Second
 	UploadRate = 64 << 10

@@ -39,7 +39,7 @@ type Env struct {
 	// its stdin, and does not wait for it.
 	Detach func(input []byte) error
 	// AgentSocket is the path of the agent's socket inside a Run (""
-	// outside one), for `report`.
+	// outside one).
 	AgentSocket string
 	// OrganizationURL is the page of the Run's Organization in Console inside
 	// a Run ("": the wrapper does not give it). Only a Run uses it.

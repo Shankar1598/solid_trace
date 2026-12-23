@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// startOnConnection sends only the headers of a call, on a connection that the
-// test writes and closes itself.
 func (r *artifactRun) startOnConnection(t *testing.T, method, path string, size int) (net.Conn, chan socketAnswer) {
 	t.Helper()
 	conn, err := net.Dial("unix", r.e.cfg.socket())

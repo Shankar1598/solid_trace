@@ -184,7 +184,7 @@ func (l consoleLinks) of(link string) string {
 
 // artifactClient gives the client of the Artifact calls, and the links of its
 // answers. In a Run, the wrapper behind the agent's socket has the token and
-// gives each link as the agent can use it.
+// completes each link when it can.
 func artifactClient(verb string, env Env) (*agentapi.Client, consoleLinks, bool) {
 	if env.AgentSocket != "" {
 		return agentsocket.Artifacts(env.AgentSocket), consoleLinks{}, true

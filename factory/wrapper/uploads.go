@@ -148,8 +148,8 @@ func (u *uploads) askFor(ctx context.Context, req dispatcherapi.TokenRequest) er
 	return nil
 }
 
-// tokenMask hides each token that the Execution has had: a server can name
-// the one before in the message of a refusal.
+// tokenMask hides each upload token that the Execution has had: a server can
+// name the one before in the message of a refusal.
 func (u *uploads) tokenMask() mask {
 	u.mu.Lock()
 	defer u.mu.Unlock()
