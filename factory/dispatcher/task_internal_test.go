@@ -81,6 +81,44 @@ func TestTheTaskGivesTheRunsTaskListAfterTheSettingsChange(t *testing.T) {
 	}
 }
 
+func TestTheTaskGivesTheOrganizationURLOfTheRun(t *testing.T) {
+	for _, c := range []struct {
+		name, slug string
+		takeOver   actor
+	}{
+		{"a headless Execution", "example", actor{}},
+		{"a take-over", "example", actor{kind: actorPerson, id: "1", name: "Ana"}},
+		{"a Run with no slug", "", actor{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newAdminWorld(t)
+			saveShopSettings(t, w)
+			if err := w.d.store.insertRun(storedRun{Run: dispatcherapi.Run{ID: "r1", Organization: c.slug, Project: "shop",
+				Prompt: "Fix the cart", State: dispatcherapi.StateQueued, CreatedAt: w.clock()}, organizationID: "7",
+				projectID: "42", takeOverBy: c.takeOver}); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := w.d.store.addExecution("r1", "e-1", w.clock()); !ok || err != nil {
+				t.Fatalf("add the Execution: %v %v", ok, err)
+			}
+
+			rec := callTask(t, w.d, "e-1")
+
+			var task map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &task); rec.Code != http.StatusOK || err != nil {
+				t.Fatalf("the task call: %d %s", rec.Code, rec.Body)
+			}
+			var want any
+			if c.slug != "" {
+				want = w.solidTrace.URL() + "/" + c.slug
+			}
+			if got, has := task["organization_url"]; got != want || has != (want != nil) {
+				t.Errorf("the task has the organization_url %v (%v), want %v", got, has, want)
+			}
+		})
+	}
+}
+
 func TestTheTakeOverHashIsOfThePromptAsItIsWithTheTaskListOnOrOff(t *testing.T) {
 	for _, c := range []struct {
 		name     string
