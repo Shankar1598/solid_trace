@@ -1001,9 +1001,12 @@ A value that the forge does not give is the text `unknown`, never 0. In a Query,
 
 - `people_commits`, when no commit of the PR is from the agent, or when the PR has more than 250 commits on GitHub.
 - `open_seconds`, for a fast-forward merge on Bitbucket: Bitbucket gives no time of that merge.
-- Each value that the Dispatcher could not read for 24 hours. It tries again every 5 minutes, and its log says why a read failed.
+- `open_seconds`, when the forge gives a merge or decline that is before the opening of the PR.
+- Each value that the Dispatcher could not read for 24 hours, from the first failed try since the last good one. It tries again every 5 minutes, and its log says why a read failed.
 
-**The search for a revert** reads the commits of the base branch after the merge, one time each hour for 14 days, and one last time at the end. A commit is the revert when its message has `This reverts commit <hash>` with 12 or more characters of the merge commit's hash, or on GitHub `Reverts <owner>/<repo>#<number>`. A revert with another text is not found. The state is `none` when the last search found no revert. It is `unknown` when the last search failed for 24 hours, or when no search was possible, because the forge gave no base branch or no merge commit. A search that needs more than 20 pages of 100 commits fails.
+**The search for a revert** reads the commits of the base branch after the merge, every 6 hours for 14 days, and one last time at the end. The 14 days start at the merge, or when the Dispatcher made the row if the time of the merge is unknown. A commit is the revert when its message has `This reverts commit <hash>` with 12 or more characters of the merge commit's hash, or on GitHub `Reverts <owner>/<repo>#<number>`. A revert with another text is not found. The state is `none` when the last search found no revert. It is `unknown` when, at the end of the 14 days or later, the searches failed for 24 hours from the first failed one since the last good one, or when no search was possible, because the forge gave no base branch or no merge commit. A search that needs more than 20 pages of 100 commits fails.
+
+When Bitbucket or GitHub limits the rate of requests (a 429, or on GitHub a 403 that says so), the Dispatcher sends that host no request for the outcome rows for 15 minutes. The close of a Run and the PRs of the agents do not wait.
 
 A PR that was decided before the Dispatcher's upgrade to v0.36.0 has no outcome row. A PR that is decided after its Run closed for no activity has none too.
 

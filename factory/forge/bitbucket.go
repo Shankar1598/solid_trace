@@ -310,7 +310,9 @@ func (b *Bitbucket) send(ctx context.Context, action, repository, method, path s
 		return nil, unanswered("Bitbucket's answer stopped: "+b.scrub(err.Error()), "Try again later")
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, fail(resp.StatusCode, b.scrub(errorMessage(resp.StatusCode, data)), bitbucketHint(resp.StatusCode))
+		return nil, &Error{Forge: "Bitbucket", Action: action, Repository: repository, Status: resp.StatusCode,
+			Message: b.scrub(errorMessage(resp.StatusCode, data)), Hint: bitbucketHint(resp.StatusCode),
+			RateLimited: resp.StatusCode == http.StatusTooManyRequests}
 	}
 	return data, nil
 }

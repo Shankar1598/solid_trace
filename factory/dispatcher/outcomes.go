@@ -1,10 +1,12 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,85 +17,73 @@ import (
 
 const (
 	factsRetryEvery   = 5 * time.Minute
-	factsFor          = 24 * time.Hour
-	revertSearchEvery = time.Hour
+	revertSearchEvery = 6 * time.Hour
 	revertSearchFor   = 14 * 24 * time.Hour
-	lastSearchFor     = 24 * time.Hour
+	failuresFor       = 24 * time.Hour
+	rateLimitWait     = 15 * time.Minute
 )
 
-// outcomeRow is a row of pr_outcomes. A nil value is unknown.
+// outcomeRow is a row of pr_outcomes, with its Run.
 type outcomeRow struct {
-	runID                     string
-	prID                      int
-	outcome                   string
-	recordedAt                time.Time
-	openedAt, decidedAt       *time.Time
-	peopleCommits             dispatcherapi.KnownCount
-	mergeCommit, baseBranch   string
-	final                     bool
-	revertState, revertCommit string
-	revertAt                  *time.Time
-	nextAt                    *time.Time // nil: no more work
-	organizationID, projectID string
-	repository                string
+	dispatcherapi.PROutcome
+	closingRun
+	mergeCommit, baseBranch string
+	nextAt                  *time.Time // nil: no more work
+	failingSince            *time.Time // the first failed try since the last good one
 }
 
 const outcomeColumns = `o.run_id, o.pr_id, o.outcome, o.recorded_at, o.opened_at, o.decided_at, o.people_commits,
 	o.merge_commit, o.base_branch, o.facts_final, o.revert_state, o.revert_commit, o.revert_at, o.next_at,
-	r.organization_id, r.project_id, r.repository FROM pr_outcomes o JOIN runs r ON r.id = o.run_id`
+	o.failing_since, r.organization_id, r.project_id, r.repository FROM pr_outcomes o JOIN runs r ON r.id = o.run_id`
 
 func scanOutcome(row interface{ Scan(...any) error }) (outcomeRow, error) {
 	var o outcomeRow
 	var recorded int64
-	var opened, decided, people, reverted, next sql.NullInt64
-	err := row.Scan(&o.runID, &o.prID, &o.outcome, &recorded, &opened, &decided, &people, &o.mergeCommit, &o.baseBranch,
-		&o.final, &o.revertState, &o.revertCommit, &reverted, &next, &o.organizationID, &o.projectID, &o.repository)
-	o.recordedAt = time.UnixMicro(recorded).UTC()
-	o.openedAt, o.decidedAt, o.revertAt, o.nextAt = timeOf(opened), timeOf(decided), timeOf(reverted), timeOf(next)
-	o.peopleCommits = dispatcherapi.KnownCount{Known: people.Valid, N: people.Int64}
+	var opened, decided, people, reverted, next, failing sql.NullInt64
+	err := row.Scan(&o.id, &o.prID, &o.Outcome, &recorded, &opened, &decided, &people, &o.mergeCommit, &o.baseBranch,
+		&o.Final, &o.Revert.State, &o.Revert.Commit, &reverted, &next, &failing, &o.organizationID, &o.projectID, &o.repository)
+	o.PRID, o.RecordedAt = o.prID, time.UnixMicro(recorded).UTC()
+	o.Revert.At, o.nextAt, o.failingSince = timeOf(reverted), timeOf(next), timeOf(failing)
+	o.PeopleCommits = dispatcherapi.KnownCount{Known: people.Valid, N: people.Int64}
+	o.setTimes(timeOf(opened), timeOf(decided))
 	return o, err
 }
 
-func (o outcomeRow) closingRun() closingRun {
-	return closingRun{id: o.runID, organizationID: o.organizationID, projectID: o.projectID, repository: o.repository, prID: o.prID}
-}
-
-func (o outcomeRow) openSeconds() dispatcherapi.KnownCount {
-	if o.openedAt == nil || o.decidedAt == nil {
-		return dispatcherapi.KnownCount{}
+// setTimes keeps a decision from before the open as unknown: a merge commit
+// can be older than its PR. A forge can give the decision in whole seconds, so
+// one in the second of the open is not before it.
+func (o *outcomeRow) setTimes(opened, decided *time.Time) {
+	if opened != nil && decided != nil && decided.Before(opened.Truncate(time.Second)) {
+		decided = nil
 	}
-	// A forge can give the decision in whole seconds, so it can be less than
-	// one second before the open. More than that is a wrong clock.
-	n := int64(o.decidedAt.Sub(*o.openedAt) / time.Second)
-	return dispatcherapi.KnownCount{Known: n >= 0, N: max(n, 0)}
-}
-
-func (o outcomeRow) api() *dispatcherapi.PROutcome {
-	return &dispatcherapi.PROutcome{PRID: o.prID, Outcome: o.outcome, RecordedAt: o.recordedAt, Final: o.final,
-		OpenedAt: o.openedAt, DecidedAt: o.decidedAt, OpenSeconds: o.openSeconds(), PeopleCommits: o.peopleCommits,
-		Revert: dispatcherapi.PRRevert{State: o.revertState, Commit: o.revertCommit, At: o.revertAt}}
+	o.OpenedAt, o.DecidedAt, o.OpenSeconds = opened, decided, dispatcherapi.KnownCount{}
+	if opened != nil && decided != nil {
+		o.OpenSeconds = dispatcherapi.KnownCount{Known: true, N: int64(decided.Sub(*opened) / time.Second)}
+	}
 }
 
 func (o outcomeRow) eventDetails() map[string]any {
 	details := map[string]any{
-		"outcome.pr_id": o.prID, "outcome.result": o.outcome, "outcome.final": o.final,
-		"outcome.open_seconds": o.openSeconds().Value(), "outcome.people_commits": o.peopleCommits.Value(),
-		"outcome.revert_state": o.revertState, "outcome.revert_commit": o.revertCommit, "outcome.revert_at": "",
+		"outcome.pr_id": o.PRID, "outcome.result": o.Outcome, "outcome.final": o.Final,
+		"outcome.open_seconds": o.OpenSeconds.Value(), "outcome.people_commits": o.PeopleCommits.Value(),
+		"outcome.revert_state": o.Revert.State, "outcome.revert_commit": o.Revert.Commit, "outcome.revert_at": "",
 	}
 	switch {
-	case o.revertAt != nil:
-		details["outcome.revert_at"] = o.revertAt.Format(time.RFC3339Nano)
-	case o.revertState == dispatcherapi.RevertFound:
+	case o.Revert.At != nil:
+		details["outcome.revert_at"] = o.Revert.At.Format(time.RFC3339Nano)
+	case o.Revert.State == dispatcherapi.RevertFound:
 		details["outcome.revert_at"] = dispatcherapi.Unknown
 	}
 	return details
 }
 
-func (o outcomeRow) merged() time.Time {
-	if o.decidedAt != nil {
-		return *o.decidedAt
+// mergedAt is the start of the 14 days of the search for a revert: the time of
+// the record when that of the merge is unknown.
+func (o outcomeRow) mergedAt() time.Time {
+	if o.DecidedAt != nil {
+		return *o.DecidedAt
 	}
-	return o.recordedAt
+	return o.RecordedAt
 }
 
 // outcomeLoop is not a part of closeLoop, so that a slow forge delays no close.
@@ -114,7 +104,8 @@ func (d *Dispatcher) outcomeLoop(ctx context.Context) {
 
 // checkOutcomes works on each due row, the one that waits longest first. When
 // a forge does not answer, its other rows wait for the next pass, so that they
-// do not delay the rows of another forge. The row that failed is then due
+// do not delay the rows of another forge. When a forge limits the rate of
+// requests, its rows wait for rateLimitWait. The row that failed is then due
 // later than they are, so each row gets its turn.
 func (d *Dispatcher) checkOutcomes(ctx context.Context, now time.Time) {
 	rows, err := d.store.dueOutcomes(now)
@@ -127,26 +118,29 @@ func (d *Dispatcher) checkOutcomes(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		f, repository, err := d.runForge(o.closingRun())
+		f, repository, err := d.runForge(o.closingRun)
 		host, _, _ := strings.Cut(repository, "/")
-		if unanswered[host] {
+		read := d.now()
+		if unanswered[host] || read.Before(d.outcomesWait[host]) {
 			continue
 		}
 		if err == nil {
 			o.repository = repository
 		}
-		read := d.now()
 		next, err := d.readOutcome(ctx, f, o, read, err)
 		if ctx.Err() != nil {
 			return // The Dispatcher stops: the error is not one of the forge.
 		}
 		if err != nil {
 			unanswered[host] = errors.Is(err, forge.ErrUnanswered)
-			d.log.Warn("could not read the outcome of a Run's PR", "run", o.runID, "pr", o.prID, "next_try", next.nextAt,
-				"final", next.final, "revert", next.revertState, "error", err)
+			if errors.Is(err, forge.ErrRateLimited) {
+				d.outcomesWait[host] = read.Add(rateLimitWait)
+			}
+			d.log.Warn("could not read the outcome of a Run's PR", "run", o.id, "pr", o.prID, "next_try", next.nextAt,
+				"final", next.Final, "revert", next.Revert.State, "error", err)
 		}
 		if err := d.store.saveOutcome(o, next, d.now()); err != nil {
-			d.log.Error("could not save the outcome of a Run's PR: the next pass tries again", "run", o.runID, "error", err)
+			d.log.Error("could not save the outcome of a Run's PR: the next pass tries again", "run", o.id, "error", err)
 		}
 	}
 }
@@ -155,7 +149,7 @@ func (d *Dispatcher) checkOutcomes(ctx context.Context, now time.Time) {
 func (d *Dispatcher) readOutcome(ctx context.Context, f forge.Forge, o outcomeRow, now time.Time, noForge error) (outcomeRow, error) {
 	ctx, cancel := context.WithTimeout(ctx, forgeCallBudget)
 	defer cancel()
-	if !o.final {
+	if !o.Final {
 		err := noForge
 		if err == nil {
 			err = o.readFacts(ctx, f)
@@ -172,24 +166,19 @@ func (d *Dispatcher) readOutcome(ctx context.Context, f forge.Forge, o outcomeRo
 
 func (o *outcomeRow) readFacts(ctx context.Context, f forge.Forge) error {
 	facts, err := f.PRFacts(ctx, o.repository, o.prID)
-	if facts.Opened != nil {
-		o.openedAt = facts.Opened
-	}
-	if facts.Decided != nil {
-		o.decidedAt = facts.Decided
-	}
+	o.setTimes(cmp.Or(facts.Opened, o.OpenedAt), cmp.Or(facts.Decided, o.DecidedAt))
 	if facts.MergeCommit != "" {
 		o.mergeCommit = facts.MergeCommit
 	}
 	if facts.Base != "" {
 		o.baseBranch = facts.Base
 	}
-	if errors.Is(err, forge.ErrUnanswered) {
+	if errors.Is(err, forge.ErrUnanswered) || errors.Is(err, forge.ErrRateLimited) {
 		return err
 	}
 	commits, complete, commitsErr := f.PRCommits(ctx, o.repository, o.prID)
 	if commitsErr == nil {
-		o.peopleCommits = peopleCommits(commits, complete)
+		o.PeopleCommits = peopleCommits(commits, complete)
 	}
 	return errors.Join(err, commitsErr)
 }
@@ -210,32 +199,46 @@ func peopleCommits(commits []forge.Commit, complete bool) dispatcherapi.KnownCou
 	return count
 }
 
+// tried counts the failures from the first one since the last good try, and
+// not from an older time: the Dispatcher can stop for days. lastFailure is
+// true when they go on for failuresFor.
+func (o *outcomeRow) tried(now time.Time, err error) (lastFailure bool) {
+	if err == nil {
+		o.failingSince = nil
+		return false
+	}
+	if o.failingSince == nil {
+		o.failingSince = &now
+	}
+	return !now.Before(o.failingSince.Add(failuresFor))
+}
+
 func (o outcomeRow) afterFacts(now time.Time, err error) outcomeRow {
-	if err != nil && now.Before(o.recordedAt.Add(factsFor)) {
+	if lastFailure := o.tried(now, err); err != nil && !lastFailure {
 		return o.due(now.Add(factsRetryEvery))
 	}
-	o.final = true
+	o.Final = true
 	switch {
-	case o.revertState != dispatcherapi.RevertWatching:
-		return o.done(o.revertState)
-	case o.baseBranch == "" || len(o.revertSigns()) == 0:
+	case o.Revert.State != dispatcherapi.RevertWatching:
+		return o.done(o.Revert.State)
+	case o.baseBranch == "" || (o.mergeCommit == "" && !o.onGitHub()):
 		return o.done(dispatcherapi.RevertUnknown)
 	}
 	return o.nextSearch(now)
 }
 
 func (o outcomeRow) afterSearch(now time.Time, revert *forge.Commit, err error) outcomeRow {
-	end := o.merged().Add(revertSearchFor)
+	lastFailure, lastSearch := o.tried(now, err), !now.Before(o.mergedAt().Add(revertSearchFor))
 	switch {
 	case err == nil && revert != nil:
-		o.revertCommit = revert.Hash
+		o.Revert.Commit = revert.Hash
 		if !revert.At.IsZero() {
-			o.revertAt = &revert.At
+			o.Revert.At = &revert.At
 		}
 		return o.done(dispatcherapi.RevertFound)
-	case err == nil && !now.Before(end):
+	case err == nil && lastSearch:
 		return o.done(dispatcherapi.RevertNone)
-	case err != nil && !now.Before(end.Add(lastSearchFor)):
+	case lastFailure && lastSearch:
 		return o.done(dispatcherapi.RevertUnknown)
 	}
 	return o.nextSearch(now)
@@ -243,7 +246,7 @@ func (o outcomeRow) afterSearch(now time.Time, revert *forge.Commit, err error) 
 
 func (o outcomeRow) nextSearch(now time.Time) outcomeRow {
 	next := now.Add(revertSearchEvery)
-	if end := o.merged().Add(revertSearchFor); now.Before(end) && next.After(end) {
+	if end := o.mergedAt().Add(revertSearchFor); now.Before(end) && next.After(end) {
 		next = end
 	}
 	return o.due(next)
@@ -255,25 +258,23 @@ func (o outcomeRow) due(at time.Time) outcomeRow {
 }
 
 func (o outcomeRow) done(revertState string) outcomeRow {
-	o.nextAt, o.revertState = nil, revertState
+	o.nextAt, o.Revert.State = nil, revertState
 	return o
 }
 
 func (o outcomeRow) findRevert(ctx context.Context, f forge.Forge) (*forge.Commit, error) {
-	commits, err := f.CommitsAfter(ctx, o.repository, o.baseBranch, o.mergeCommit, o.merged())
+	commits, err := f.CommitsAfter(ctx, o.repository, o.baseBranch, o.mergeCommit, o.mergedAt())
 	if err != nil {
 		return nil, err
 	}
-	signs, end := o.revertSigns(), o.merged().Add(revertSearchFor)
+	end := o.mergedAt().Add(revertSearchFor)
 	var oldest *forge.Commit
 	for i, c := range commits {
 		if c.At.After(end) || (oldest != nil && c.At.After(oldest.At)) {
 			continue
 		}
-		for _, says := range signs {
-			if says(c.Message) {
-				oldest = &commits[i]
-			}
+		if o.revertsMergeCommit(c.Message) || o.revertsPR(c.Message) {
+			oldest = &commits[i]
 		}
 	}
 	return oldest, nil
@@ -284,32 +285,26 @@ var (
 	revertedPR     = regexp.MustCompile(`\bReverts ([\w.-]+/[\w.-]+)#(\d+)\b`)
 )
 
-// revertSigns are the texts of a commit message that say that it reverts the
-// PR: the text of git revert, and on GitHub also that of the Revert button.
-func (o outcomeRow) revertSigns() []func(message string) bool {
-	var signs []func(string) bool
-	if o.mergeCommit != "" {
-		signs = append(signs, func(message string) bool {
-			for _, m := range revertedCommit.FindAllStringSubmatch(message, -1) {
-				if strings.HasPrefix(o.mergeCommit, m[1]) || strings.HasPrefix(m[1], o.mergeCommit) {
-					return true
-				}
-			}
-			return false
-		})
-	}
-	host, name, _ := strings.Cut(o.repository, "/")
-	if strings.EqualFold(host, forge.GitHubHost) {
-		signs = append(signs, func(message string) bool {
-			for _, m := range revertedPR.FindAllStringSubmatch(message, -1) {
-				if strings.EqualFold(m[1], name) && m[2] == strconv.Itoa(o.prID) {
-					return true
-				}
-			}
-			return false
-		})
-	}
-	return signs
+// revertsMergeCommit is true when message has the text of git revert for the
+// PR's merge commit.
+func (o outcomeRow) revertsMergeCommit(message string) bool {
+	return slices.ContainsFunc(revertedCommit.FindAllStringSubmatch(message, -1), func(m []string) bool {
+		return forge.SameHash(o.mergeCommit, m[1])
+	})
+}
+
+// revertsPR is true when message has the text of GitHub's Revert button for
+// the PR.
+func (o outcomeRow) revertsPR(message string) bool {
+	_, name, _ := strings.Cut(o.repository, "/")
+	return o.onGitHub() && slices.ContainsFunc(revertedPR.FindAllStringSubmatch(message, -1), func(m []string) bool {
+		return strings.EqualFold(m[1], name) && m[2] == strconv.Itoa(o.prID)
+	})
+}
+
+func (o outcomeRow) onGitHub() bool {
+	host, _, _ := strings.Cut(o.repository, "/")
+	return strings.EqualFold(host, forge.GitHubHost)
 }
 
 func insertOutcome(tx *sql.Tx, runID, outcome string, at time.Time) error {
@@ -349,20 +344,21 @@ func (s *store) saveOutcome(from, to outcomeRow, at time.Time) error {
 		return err
 	}
 	defer tx.Rollback()
-	people := sql.NullInt64{Int64: to.peopleCommits.N, Valid: to.peopleCommits.Known}
+	people := sql.NullInt64{Int64: to.PeopleCommits.N, Valid: to.PeopleCommits.Known}
 	result, err := tx.Exec(`UPDATE pr_outcomes SET opened_at = ?, decided_at = ?, people_commits = ?, merge_commit = ?,
-		base_branch = ?, facts_final = ?, revert_state = ?, revert_commit = ?, revert_at = ?, next_at = ?
+		base_branch = ?, facts_final = ?, revert_state = ?, revert_commit = ?, revert_at = ?, next_at = ?,
+		failing_since = ?
 		WHERE run_id = ? AND next_at = ?`,
-		microsOf(to.openedAt), microsOf(to.decidedAt), people, to.mergeCommit, to.baseBranch, to.final, to.revertState,
-		to.revertCommit, microsOf(to.revertAt), microsOf(to.nextAt), from.runID, microsOf(from.nextAt))
+		microsOf(to.OpenedAt), microsOf(to.DecidedAt), people, to.mergeCommit, to.baseBranch, to.Final, to.Revert.State,
+		to.Revert.Commit, microsOf(to.Revert.At), microsOf(to.nextAt), microsOf(to.failingSince), from.id, microsOf(from.nextAt))
 	if err != nil {
 		return err
 	}
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
-	if to.final != from.final || to.revertState != from.revertState {
-		if err := recordEvent(tx, at, to.runID, eventOutcomeRow, to.eventDetails()); err != nil {
+	if to.Final != from.Final || to.Revert.State != from.Revert.State {
+		if err := recordEvent(tx, at, to.id, eventOutcomeRow, to.eventDetails()); err != nil {
 			return err
 		}
 	}
@@ -384,5 +380,5 @@ func outcomeIn(ctx context.Context, conn *sql.Conn, runID string) (*dispatcherap
 	if err != nil {
 		return nil, err
 	}
-	return o.api(), nil
+	return &o.PROutcome, nil
 }

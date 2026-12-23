@@ -323,7 +323,8 @@ func (g *GitHub) send(ctx context.Context, action, repository, method, path stri
 			resp.Header.Get("Retry-After") != "" || strings.Contains(message, "secondary rate limit")) {
 			status = http.StatusTooManyRequests
 		}
-		return nil, fail(resp.StatusCode, scrub(g.Token, message), githubHint(status))
+		return nil, &Error{Forge: "GitHub", Action: action, Repository: repository, Status: resp.StatusCode,
+			Message: scrub(g.Token, message), Hint: githubHint(status), RateLimited: status == http.StatusTooManyRequests}
 	}
 	return data, nil
 }

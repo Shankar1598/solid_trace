@@ -90,7 +90,7 @@ func TestOfTwoWorkersThatReadTheSameOutcomeRowOneChangesIt(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if o := w.outcome("r-1"); o.Revert.State != dispatcherapi.RevertFound || o.Revert.Commit != first.revertCommit {
+		if o := w.outcome("r-1"); o.Revert.State != dispatcherapi.RevertFound || o.Revert.Commit != first.Revert.Commit {
 			t.Errorf("%s: the revert is %+v, want that of the first worker", name, o.Revert)
 		}
 		w.mustHaveEventsOf("r-1", "watching", "found")
@@ -107,7 +107,7 @@ func TestAStopDuringARequestOfTheOutcomeIsNoFailureOfTheForge(t *testing.T) {
 	w.step(prCheckEvery)
 	w.f.FailPath("/commit", 0, "")
 	reached, release := w.f.HangPath("/commit")
-	w.advance(factsFor)
+	w.advance(failuresFor)
 	w.reached(reached)
 	w.shut()
 	release()

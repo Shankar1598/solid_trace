@@ -581,7 +581,8 @@ var migrations = []string{
 		revert_state TEXT NOT NULL,
 		revert_commit TEXT NOT NULL DEFAULT '',
 		revert_at INTEGER,
-		next_at INTEGER
+		next_at INTEGER,
+		failing_since INTEGER
 	);
 	CREATE INDEX pr_outcomes_due ON pr_outcomes (next_at) WHERE next_at IS NOT NULL;`,
 }

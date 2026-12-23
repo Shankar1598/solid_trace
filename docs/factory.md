@@ -934,7 +934,7 @@ To check the second factory, start a Run of the Project (`solidtrace start --pro
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
 - **Turn the factory off:** clear the Organization's Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.
-- **Requests to the forge after a close:** the Dispatcher looks for a revert of each merged PR of a Run for 14 days, with one or more requests each hour for each PR (see [the outcome row of a PR](agent-sessions.md#the-outcome-row-of-a-pr)). They use the token of the Project's forge connection, and need no permission that the token does not have.
+- **Requests to the forge after a close:** the Dispatcher looks for a revert of each merged PR of a Run for 14 days, with one or more requests every 6 hours for each PR (see [the outcome row of a PR](agent-sessions.md#the-outcome-row-of-a-pr)). When the forge limits the rate of requests, these requests stop for 15 minutes. They use the token of the Project's forge connection, and need no permission that the token does not have.
 - **Logs:** the Dispatcher writes its own events as Logs in the Agent Project (file `dispatcher`), and its process log to `docker compose logs dispatcher`.
 
 ## The settings

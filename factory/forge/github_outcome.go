@@ -41,14 +41,14 @@ func (c githubCommit) commit() Commit {
 		At: timeOrZero(timeIn(c.Commit.Committer.Date)), Bot: c.Author.Type == "Bot"}
 }
 
-func (g *GitHub) prFacts(ctx context.Context, action, repository string, id int) (githubPRFacts, error) {
+func (g *GitHub) readPR(ctx context.Context, action, repository string, id int) (githubPRFacts, error) {
 	var pr githubPRFacts
 	err := g.call(ctx, action, repository, http.MethodGet, fmt.Sprintf("/pulls/%d", id), nil, &pr)
 	return pr, err
 }
 
 func (g *GitHub) PRFacts(ctx context.Context, repository string, id int) (PRFacts, error) {
-	pr, err := g.prFacts(ctx, "read the facts of the PR", repository, id)
+	pr, err := g.readPR(ctx, "read the facts of the PR", repository, id)
 	if err != nil {
 		return PRFacts{}, err
 	}
@@ -89,7 +89,7 @@ func (g *GitHub) commits(ctx context.Context, action, repository, path string) (
 // one PR, which is 250.
 func (g *GitHub) PRCommits(ctx context.Context, repository string, id int) ([]Commit, bool, error) {
 	const action = "read the commits of the PR"
-	pr, err := g.prFacts(ctx, action, repository, id)
+	pr, err := g.readPR(ctx, action, repository, id)
 	if err != nil {
 		return nil, false, err
 	}

@@ -36,12 +36,8 @@ func (p bitbucketPRFacts) mergeCommit() string {
 // fastForward is true when the merge made no commit: the merge commit is then
 // the last commit of the PR, and its time is not the time of the merge.
 func (p bitbucketPRFacts) fastForward() bool {
-	merge, last := p.mergeCommit(), p.Source.Commit.Hash
-	return merge != "" && last != "" && sameHash(merge, last)
+	return SameHash(p.mergeCommit(), p.Source.Commit.Hash)
 }
-
-// sameHash compares two hashes of which one can be cut.
-func sameHash(a, b string) bool { return strings.HasPrefix(a, b) || strings.HasPrefix(b, a) }
 
 type bitbucketCommit struct {
 	Hash    string `json:"hash"`
@@ -67,7 +63,7 @@ func emailIn(raw string) string {
 	return strings.TrimSpace(email)
 }
 
-func (b *Bitbucket) prFacts(ctx context.Context, action, repository string, id int) (bitbucketPRFacts, error) {
+func (b *Bitbucket) readPR(ctx context.Context, action, repository string, id int) (bitbucketPRFacts, error) {
 	var pr bitbucketPRFacts
 	err := b.call(ctx, action, repository, http.MethodGet, fmt.Sprintf("/pullrequests/%d", id), nil, &pr)
 	return pr, err
@@ -77,7 +73,7 @@ func (b *Bitbucket) prFacts(ctx context.Context, action, repository string, id i
 // decline from the activity: the PR itself has none of the two.
 func (b *Bitbucket) PRFacts(ctx context.Context, repository string, id int) (PRFacts, error) {
 	const action = "read the facts of the PR"
-	pr, err := b.prFacts(ctx, action, repository, id)
+	pr, err := b.readPR(ctx, action, repository, id)
 	if err != nil {
 		return PRFacts{}, err
 	}
@@ -151,7 +147,7 @@ func (b *Bitbucket) commits(ctx context.Context, action, repository, path string
 // merged PR.
 func (b *Bitbucket) PRCommits(ctx context.Context, repository string, id int) ([]Commit, bool, error) {
 	const action = "read the commits of the PR"
-	pr, err := b.prFacts(ctx, action, repository, id)
+	pr, err := b.readPR(ctx, action, repository, id)
 	if err != nil {
 		return nil, false, err
 	}
@@ -159,8 +155,8 @@ func (b *Bitbucket) PRCommits(ctx context.Context, repository string, id int) ([
 	if err != nil {
 		return nil, false, err
 	}
-	if merge := pr.mergeCommit(); merge != "" && !pr.fastForward() {
-		commits = slices.DeleteFunc(commits, func(c Commit) bool { return sameHash(c.Hash, merge) })
+	if !pr.fastForward() {
+		commits = slices.DeleteFunc(commits, func(c Commit) bool { return SameHash(c.Hash, pr.mergeCommit()) })
 	}
 	slices.Reverse(commits)
 	return commits, true, nil

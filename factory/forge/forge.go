@@ -73,6 +73,12 @@ type Commit struct {
 	Bot                        bool
 }
 
+// SameHash compares two hashes of which one can be cut. An empty hash is the
+// same as no other.
+func SameHash(a, b string) bool {
+	return a != "" && b != "" && (strings.HasPrefix(a, b) || strings.HasPrefix(b, a))
+}
+
 const (
 	maxCommitPages = 20
 	commitsPerPage = 100
@@ -199,12 +205,21 @@ type Error struct {
 	// Unanswered is true when the forge gave no whole answer: it is down,
 	// or it is too slow.
 	Unanswered bool
+	// RateLimited is true when the forge refused the request because it got
+	// too many.
+	RateLimited bool
 }
 
-// ErrUnanswered is in the chain of each Error that is Unanswered.
-var ErrUnanswered = errors.New("the forge did not answer")
+// An Error that is Unanswered is ErrUnanswered, and one that is RateLimited is
+// ErrRateLimited, for errors.Is.
+var (
+	ErrUnanswered  = errors.New("the forge did not answer")
+	ErrRateLimited = errors.New("the forge limits the rate of requests")
+)
 
-func (e *Error) Is(target error) bool { return target == ErrUnanswered && e.Unanswered }
+func (e *Error) Is(target error) bool {
+	return target == ErrUnanswered && e.Unanswered || target == ErrRateLimited && e.RateLimited
+}
 
 func (e *Error) Error() string {
 	var b strings.Builder

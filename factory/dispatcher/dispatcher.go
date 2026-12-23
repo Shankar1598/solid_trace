@@ -60,6 +60,9 @@ type Dispatcher struct {
 	closeEvery      time.Duration
 	closeChecked    func(time.Time)
 	outcomesChecked func(time.Time)
+	// outcomesWait has, for each forge host that limited the rate of
+	// requests, the end of the wait of the outcome loop. Only that loop uses it.
+	outcomesWait map[string]time.Time
 
 	runner      Runner
 	identity    *identityCheck
@@ -146,6 +149,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		closeEvery:      cmp.Or(options.CloseEvery, closeEvery),
 		closeChecked:    options.CloseChecked,
 		outcomesChecked: options.OutcomesChecked,
+		outcomesWait:    map[string]time.Time{},
 		closing:         make(chan struct{}),
 		backstopEvery:   cmp.Or(options.BackstopEvery, backstopEvery),
 		dispatchEvery:   options.DispatchEvery,
