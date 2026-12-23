@@ -554,6 +554,17 @@ var migrations = []string{
 		COALESCE((SELECT MAX(c.first_at) FROM run_counts c WHERE c.run_id = runs.id), 0));
 	CREATE INDEX runs_by_last_event ON runs (organization_id, last_event_at, state);
 	CREATE INDEX runs_open_by_last_event ON runs (organization_id, last_event_at, state) WHERE closed_at IS NULL;`,
+
+	`CREATE TABLE run_events (
+		run_id TEXT NOT NULL REFERENCES runs (id),
+		seq INTEGER NOT NULL,
+		body TEXT NOT NULL,
+		PRIMARY KEY (run_id, seq)
+	) WITHOUT ROWID;
+	ALTER TABLE executions ADD COLUMN reported_at INTEGER;
+	ALTER TABLE executions ADD COLUMN report_session_id TEXT NOT NULL DEFAULT '';
+	UPDATE executions SET report_session_id = (SELECT session_id FROM run_sessions s WHERE s.run_id = executions.run_id)
+		WHERE report_outcome != '' AND (SELECT COUNT(*) FROM run_sessions s WHERE s.run_id = executions.run_id) = 1;`,
 }
 
 type store struct {
@@ -745,14 +756,11 @@ func (s *store) run(organizationID, id string) (dispatcherapi.Run, error) {
 }
 
 func (s *store) runWithExecutions(organizationID, id string, at time.Time) (dispatcherapi.Run, error) {
-	return s.readRun(organizationID, id, at, false)
+	return s.readRun(organizationID, id, at, false, false)
 }
 
-func (s *store) runWithBoard(organizationID, id string, at time.Time) (dispatcherapi.Run, error) {
-	return s.readRun(organizationID, id, at, true)
-}
-
-func (s *store) readRun(organizationID, id string, at time.Time, board bool) (dispatcherapi.Run, error) {
+// detail needs board.
+func (s *store) readRun(organizationID, id string, at time.Time, board, detail bool) (dispatcherapi.Run, error) {
 	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
@@ -760,7 +768,7 @@ func (s *store) readRun(organizationID, id string, at time.Time, board bool) (di
 	}
 	defer conn.Close()
 	// BEGIN DEFERRED takes no write lock (the database's default is
-	// IMMEDIATE), and its first read fixes the snapshot of both reads.
+	// IMMEDIATE), and its first read fixes the snapshot of each read.
 	if _, err := conn.ExecContext(ctx, "BEGIN DEFERRED"); err != nil {
 		return dispatcherapi.Run{}, err
 	}
@@ -782,7 +790,11 @@ func (s *store) readRun(organizationID, id string, at time.Time, board bool) (di
 	if r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, at, s.keep()); err != nil || !board {
 		return r, err
 	}
-	return r, boardIn(ctx, connReader{conn}, &r)
+	if err := boardIn(ctx, connReader{conn}, &r); err != nil || !detail {
+		return r, err
+	}
+	r.Detail, err = detailIn(ctx, conn, organizationID, r.ID)
+	return r, err
 }
 
 func (s *store) runs(organizationID string, limit int) ([]dispatcherapi.Run, error) {

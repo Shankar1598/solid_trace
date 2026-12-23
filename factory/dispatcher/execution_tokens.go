@@ -305,19 +305,26 @@ func (s *store) runSessions(runID string) (ids []string, current string, err err
 	if err := s.db.QueryRow(`SELECT session_id FROM runs WHERE id = ?`, runID).Scan(&current); err != nil {
 		return nil, "", err
 	}
-	rows, err := s.db.Query(`SELECT session_id FROM run_sessions WHERE run_id = ? ORDER BY added_at, rowid`, runID)
+	ids, err = sessionsIn(context.Background(), s.db, runID)
+	return ids, current, err
+}
+
+// sessionsIn gives the ids of the Run's Agent sessions, oldest first.
+func sessionsIn(ctx context.Context, q contextQuerier, runID string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT session_id FROM run_sessions WHERE run_id = ? ORDER BY added_at, rowid`, runID)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	defer rows.Close()
+	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		ids = append(ids, id)
 	}
-	return ids, current, rows.Err()
+	return ids, rows.Err()
 }
 
 func (s *store) runningSince(executionID string) (time.Time, error) {

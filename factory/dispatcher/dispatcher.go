@@ -458,7 +458,8 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 }
 
 func (d *Dispatcher) getRun(w http.ResponseWriter, r *http.Request, p person) {
-	run, err := d.store.runWithBoard(p.organization.id, r.PathValue("id"), d.now())
+	run, err := d.store.readRun(p.organization.id, r.PathValue("id"), d.now(), true,
+		r.URL.Query().Get("detail") == "1")
 	if errors.Is(err, errNotFound) {
 		writeProblem(w, http.StatusNotFound, "no Run "+r.PathValue("id")+" in this Organization")
 		return
@@ -504,6 +505,9 @@ func (d *Dispatcher) listActiveRuns(w http.ResponseWriter, r *http.Request, p pe
 func (d *Dispatcher) withURL(run dispatcherapi.Run, p person) dispatcherapi.Run {
 	run.Organization = p.organization.slug
 	run.URL = d.runURL(p, run.ID)
+	if run.Detail != nil {
+		run.Detail.Row.URL = run.URL
+	}
 	return run
 }
 

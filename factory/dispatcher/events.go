@@ -166,16 +166,24 @@ func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[strin
 	if err := queueIssueComment(tx, at, runID, kind, details); err != nil {
 		return err
 	}
-	return addToOutbox(tx, event)
-}
-
-func addToOutbox(tx *sql.Tx, log map[string]any) error {
-	body, err := json.Marshal(log)
+	body, err := addToOutbox(tx, event)
 	if err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`INSERT INTO run_events (run_id, seq, body) VALUES (?, ?, ?)`, runID, seq, body); err != nil {
+		return fmt.Errorf("keep the run event: %w", err)
+	}
+	return nil
+}
+
+// addToOutbox gives the line as the outbox keeps it.
+func addToOutbox(tx *sql.Tx, log map[string]any) ([]byte, error) {
+	body, err := json.Marshal(log)
+	if err != nil {
+		return nil, err
+	}
 	_, err = tx.Exec(`INSERT INTO outbox (body) VALUES (?)`, body)
-	return err
+	return body, err
 }
 
 func (s *store) commit(tx *sql.Tx) error {
@@ -212,7 +220,8 @@ func addOwnLog(tx *sql.Tx, at time.Time, level, message string, attrs map[string
 	for k, v := range attrs {
 		log[k] = v
 	}
-	return addToOutbox(tx, log)
+	_, err := addToOutbox(tx, log)
+	return err
 }
 
 func (d *Dispatcher) warn(message string, args ...string) {

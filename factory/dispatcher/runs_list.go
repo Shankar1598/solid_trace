@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -100,9 +101,14 @@ func (s *store) runRows(organizationID string, f dispatcherapi.RunFilter) (dispa
 		and(`r.closed_at IS NULL`)                    // the term of the partial index
 		and(rowActiveSQL)
 	}
+	return queryRunRows(context.Background(), s.db, from, where, args, f.Limit)
+}
+
+// queryRunRows gives the Runs of from that match where, in the order of the list, at most limit of them.
+func queryRunRows(ctx context.Context, q contextQuerier, from, where string, args []any, limit int) (dispatcherapi.RunRows, error) {
 	// p selects the rows of the answer. Most columns come after the long prompt, so it is slow to read them and
 	// to sort them for each Run that matches.
-	rows, err := s.db.Query(`SELECT r.id, r.state, r.reason, p.active, `+rowClosedSQL+`, r.kind,
+	rows, err := q.QueryContext(ctx, `SELECT r.id, r.state, r.reason, p.active, `+rowClosedSQL+`, r.kind,
 		r.machine_kind, r.vm, r.project, r.repository, r.folder, r.base_branch, r.trigger_kind, r.title,
 		CASE r.title WHEN '' THEN r.prompt ELSE '' END, r.started_by_kind, r.started_by_id, r.started_by_name, r.pr_url,
 		r.pr_outcome, r.last_event_at, r.last_event_estimated, r.summary, r.question, r.stage,
@@ -111,14 +117,14 @@ func (s *store) runRows(organizationID string, f dispatcherapi.RunFilter) (dispa
 		(SELECT COUNT(*) FROM build_tickets t WHERE t.run_id = r.id AND t.stage = '`+dispatcherapi.TicketDone+`')
 		FROM (SELECT r.id, `+rowActiveSQL+` AS active, r.last_event_at FROM `+from+` WHERE `+where+`
 			ORDER BY active DESC, r.last_event_at DESC, r.id LIMIT ?) p CROSS JOIN runs r ON r.id = p.id
-		ORDER BY p.active DESC, p.last_event_at DESC, p.id`, append(args, f.Limit+1)...)
+		ORDER BY p.active DESC, p.last_event_at DESC, p.id`, append(args, limit+1)...)
 	if err != nil {
 		return dispatcherapi.RunRows{}, err
 	}
 	defer rows.Close()
 	list := dispatcherapi.RunRows{Runs: []dispatcherapi.RunRow{}}
 	for rows.Next() {
-		if len(list.Runs) == f.Limit {
+		if len(list.Runs) == limit {
 			list.More = true
 			break
 		}

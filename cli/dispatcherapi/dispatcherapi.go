@@ -2064,7 +2064,9 @@ func (c *Client) Get(ctx context.Context, id string) (Run, error) {
 
 // GetDetail reads one Run with its Detail.
 func (c *Client) GetDetail(ctx context.Context, id string) (Run, error) {
-	return Run{}, nil
+	var run Run
+	err := c.call(ctx, http.MethodGet, "/runs/"+url.PathEscape(id)+"?detail=1", nil, &run)
+	return run, err
 }
 
 // Environments reads the dev environments that the token's person
