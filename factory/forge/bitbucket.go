@@ -362,6 +362,16 @@ func bitbucketHint(status int) string {
 	return ""
 }
 
+func (b *Bitbucket) PRFacts(context.Context, string, int) (PRFacts, error) { return PRFacts{}, nil }
+
+func (b *Bitbucket) PRCommits(context.Context, string, int) ([]Commit, bool, error) {
+	return nil, false, nil
+}
+
+func (b *Bitbucket) CommitsAfter(context.Context, string, string, string, time.Time) ([]Commit, error) {
+	return nil, nil
+}
+
 func (b *Bitbucket) WIPRef(runID string) (string, error) { return wipRef(b.WIPRefs, runID) }
 
 func (b *Bitbucket) git() gitRemote {

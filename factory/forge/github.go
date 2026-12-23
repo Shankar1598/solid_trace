@@ -215,6 +215,16 @@ func (g *GitHub) DefaultBranchFile(ctx context.Context, repository string, paths
 	return "", nil, nil
 }
 
+func (g *GitHub) PRFacts(context.Context, string, int) (PRFacts, error) { return PRFacts{}, nil }
+
+func (g *GitHub) PRCommits(context.Context, string, int) ([]Commit, bool, error) {
+	return nil, false, nil
+}
+
+func (g *GitHub) CommitsAfter(context.Context, string, string, string, time.Time) ([]Commit, error) {
+	return nil, nil
+}
+
 func (g *GitHub) WIPRef(runID string) (string, error) { return wipRef(g.WIPRefs, runID) }
 
 func (g *GitHub) git() gitRemote {

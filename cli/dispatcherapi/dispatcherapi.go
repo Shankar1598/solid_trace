@@ -1982,8 +1982,39 @@ type RunReport struct {
 	Report
 }
 
-// PROutcome is the outcome row of a Run's PR. No Dispatcher gives one yet.
-type PROutcome struct{}
+// PROutcome is the outcome row of a Run's PR.
+type PROutcome struct {
+	PRID int `json:"pr_id"`
+	// Outcome is PRMerged or PRDeclined.
+	Outcome    string    `json:"outcome"`
+	RecordedAt time.Time `json:"recorded_at"`
+	// Final is true when the Dispatcher reads no more facts of the PR. The
+	// Revert can still change.
+	Final bool `json:"final"`
+	// OpenedAt and DecidedAt are nil when they are unknown.
+	OpenedAt  *time.Time `json:"opened_at"`
+	DecidedAt *time.Time `json:"decided_at"`
+	// OpenSeconds is the time from OpenedAt to DecidedAt.
+	OpenSeconds KnownCount `json:"open_seconds"`
+	// PeopleCommits is the count of the commits that people pushed to the
+	// PR after the agent's last commit.
+	PeopleCommits KnownCount `json:"people_commits"`
+	Revert        PRRevert   `json:"revert"`
+}
+
+// PRRevert is what the Dispatcher knows of a revert of a merged PR.
+type PRRevert struct {
+	// State is not_merged, watching, found, none or unknown.
+	State  string     `json:"state"`
+	Commit string     `json:"commit"`
+	At     *time.Time `json:"at"`
+}
+
+// KnownCount is a count that can be unknown.
+type KnownCount struct {
+	Known bool
+	N     int64
+}
 
 // Problem is the body of an answer that is not a success.
 type Problem struct {

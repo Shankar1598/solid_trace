@@ -36,6 +36,9 @@ type Options struct {
 	BackstopEvery   time.Duration
 	CloseEvery      time.Duration
 	CloseChecked    func(at time.Time)
+	// OutcomesChecked is called after each pass of the outcome loop, with
+	// the time of the pass.
+	OutcomesChecked func(at time.Time)
 	VMRetryEvery    time.Duration
 }
 
@@ -56,6 +59,7 @@ type Dispatcher struct {
 	scheduleChecked func(time.Time)
 	closeEvery      time.Duration
 	closeChecked    func(time.Time)
+	outcomesChecked func(time.Time)
 
 	runner      Runner
 	identity    *identityCheck
@@ -140,6 +144,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		scheduleChecked: options.ScheduleChecked,
 		closeEvery:      cmp.Or(options.CloseEvery, closeEvery),
 		closeChecked:    options.CloseChecked,
+		outcomesChecked: options.OutcomesChecked,
 		closing:         make(chan struct{}),
 		backstopEvery:   cmp.Or(options.BackstopEvery, backstopEvery),
 		dispatchEvery:   options.DispatchEvery,
@@ -226,11 +231,12 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	d.refreshAllowlist()
 	ctx, stop := context.WithCancel(context.Background())
 	d.stop = stop
-	d.loops.Add(6)
+	d.loops.Add(7)
 	go func() { defer d.loops.Done(); d.sendLoop(ctx) }()
 	go func() { defer d.loops.Done(); d.writeBackLoop(ctx) }()
 	go func() { defer d.loops.Done(); d.scheduleLoop(ctx) }()
 	go func() { defer d.loops.Done(); d.closeLoop(ctx) }()
+	go func() { defer d.loops.Done(); d.outcomeLoop(ctx) }()
 	go func() { defer d.loops.Done(); d.reconcileLoop(ctx) }()
 	go func() {
 		defer d.loops.Done()

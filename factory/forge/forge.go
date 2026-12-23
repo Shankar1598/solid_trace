@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type Forge interface {
@@ -44,6 +45,27 @@ type Forge interface {
 	// and inline comments, replies, and resolved and deleted ones.
 	PRComments(ctx context.Context, repository string, id int) ([]Comment, error)
 	PostPRComment(ctx context.Context, repository string, id int, comment NewComment) (Comment, error)
+	PRFacts(ctx context.Context, repository string, id int) (PRFacts, error)
+	// PRCommits gives the PR's commits, oldest first, without the merge
+	// commit. complete is false when the forge cut the list.
+	PRCommits(ctx context.Context, repository string, id int) (commits []Commit, complete bool, err error)
+	// CommitsAfter gives the commits on branch that are not in merge, or
+	// that are not older than since.
+	CommitsAfter(ctx context.Context, repository, branch, merge string, since time.Time) ([]Commit, error)
+}
+
+// PRFacts are the facts of a PR for its outcome row. A value that the
+// forge does not give is nil or "".
+type PRFacts struct {
+	Opened, Decided *time.Time
+	MergeCommit     string
+	Base            string
+}
+
+type Commit struct {
+	Hash, AuthorEmail, Message string
+	At                         time.Time
+	Bot                        bool
 }
 
 type Account struct {
