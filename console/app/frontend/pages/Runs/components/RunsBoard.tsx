@@ -1,0 +1,67 @@
+import { useRef } from 'react'
+import { Link } from '@inertiajs/react'
+import { Badge } from '@/components/ui/badge'
+import { WarningNotice } from '@/components/WarningNotice'
+import { BOARD_FAILED } from '@/lib/runBoard'
+import type { DispatcherNotice, RunRow } from '@/lib/runs'
+import { runsBoardView, type RunsBoardCard } from '@/lib/runsBoard'
+import { useBoardRefresh } from '@/lib/useBoardRefresh'
+import { BoardColumns } from './BoardColumns'
+import { DispatcherAlert } from './DispatcherAlert'
+
+export function RunsBoard({ rows, more, dispatcher, path }: { rows: RunRow[]; more: boolean; dispatcher: DispatcherNotice; path: string }) {
+  const ok = dispatcher.state === 'ok'
+  // A failed read has no rows: the board then keeps the cards of the last answer.
+  const last = useRef<{ rows: RunRow[]; more: boolean } | null>(null)
+  if (ok) last.current = { rows, more }
+  const refresh = useBoardRefresh({
+    only: ['runs'],
+    active: true,
+    result: props => (props.runs as { dispatcher?: DispatcherNotice }).dispatcher?.state === 'ok' ? 'succeeded' : 'failed',
+  })
+  const view = last.current && runsBoardView(last.current.rows)
+
+  return (
+    <div className="space-y-3">
+      {!ok && <DispatcherAlert notice={dispatcher} />}
+      {ok && refresh.failures > 0 && <WarningNotice notice="runs-board-error">{BOARD_FAILED}</WarningNotice>}
+      {view && (
+        <>
+          <BoardColumns
+            attribute="data-run-column"
+            columns={view.columns.map(column => ({
+              key: column.column,
+              label: column.label,
+              cards: column.cards.map(card => <Card key={card.id} card={card} href={`${path}/${card.id}`} />),
+            }))}
+          />
+          {view.environments > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {view.environments === 1 ? '1 dev environment is' : `${view.environments} dev environments are`} in the List view.
+            </p>
+          )}
+          {last.current?.more && (
+            <p className="text-xs text-muted-foreground">
+              The board shows the first {last.current.rows.length.toLocaleString()} Active Runs. Select a Project to see the others.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function Card({ card, href }: { card: RunsBoardCard; href: string }) {
+  return (
+    <Link href={href} data-run-card={card.id} className="block space-y-1 border bg-background p-2 text-xs hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring">
+      <div className="line-clamp-3 font-medium break-words" title={card.title || undefined}>
+        {card.title || <span className="font-normal text-muted-foreground">No title</span>}
+      </div>
+      <div className="break-words text-muted-foreground">{card.started}</div>
+      {card.tickets && <div className="text-muted-foreground tabular-nums">{card.tickets}</div>}
+      {card.badges.map(badge => (
+        <Badge key={badge} variant={card.tone === 'warn' ? 'warn' : 'info'} className="h-auto max-w-full shrink whitespace-normal">{badge}</Badge>
+      ))}
+    </Link>
+  )
+}

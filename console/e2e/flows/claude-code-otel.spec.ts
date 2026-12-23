@@ -223,7 +223,7 @@ test("Claude Code's OpenTelemetry with the Agent Project's key keeps only the Ca
   }
 
   await expect(async () => {
-    await page.goto(`/${ORG}/runs`)
+    await page.goto(`/${ORG}/runs?view=list`)
     await expect(page.locator(`tr[data-run="${DISPATCHER_RUN}"]`)).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
   await expect(page.locator(`tr[data-run="${FORGED_RUN}"]`)).toHaveCount(0)

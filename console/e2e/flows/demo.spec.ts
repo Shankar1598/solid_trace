@@ -81,7 +81,7 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
 
   const states = ['Done', 'Done', 'Waiting on a person', 'Failed', 'Stopped', 'Running']
   await expect(async () => {
-    await page.goto(`/${ORG}/runs`)
+    await page.goto(`/${ORG}/runs?view=list`)
     for (const [i, id] of runs.entries()) {
       await expect(page.locator(`tr[data-run="${id}"]`)).toContainText(states[i], { timeout: 1_000 })
     }
@@ -134,14 +134,14 @@ test('Ctrl-C puts back the settings and the Runs stay; a second up adds new Runs
   const after = demoSettings()
   expect(after).toEqual(before)
 
-  await page.goto(`/${ORG}/runs`)
+  await page.goto(`/${ORG}/runs?view=list`)
   for (const id of runs) await expect(page.locator(`tr[data-run="${id}"]`)).toBeVisible()
 
   demo = startDemo('up')
   const second = await ready(demo)
   expect(second.filter(id => runs.includes(id))).toEqual([])
   await expect(async () => {
-    await page.goto(`/${ORG}/runs`)
+    await page.goto(`/${ORG}/runs?view=list`)
     for (const id of [...runs, ...second]) await expect(page.locator(`tr[data-run="${id}"]`)).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
 
@@ -149,6 +149,6 @@ test('Ctrl-C puts back the settings and the Runs stay; a second up adds new Runs
   expect(await down.exited, down.out()).toBe(0)
   expect(await demo.exited, demo.out()).toBe(0)
   expect(demoSettings()).toEqual(before)
-  await page.goto(`/${ORG}/runs`)
+  await page.goto(`/${ORG}/runs?view=list`)
   for (const id of second) await expect(page.locator(`tr[data-run="${id}"]`)).toBeVisible()
 })

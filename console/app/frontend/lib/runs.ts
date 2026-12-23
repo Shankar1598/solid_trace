@@ -1,3 +1,4 @@
+import type { RunsViewName } from './runsBoard'
 import type { TimeRange } from './timeRange'
 
 export type RunState =
@@ -250,8 +251,9 @@ export function checkText(check: Pick<RunCheck, 'passed' | 'exit_status'>): stri
   return check.exit_status === null ? 'Fail' : `Fail (exit status ${check.exit_status})`
 }
 
-export function runsSearch(range: TimeRange, filters: RunFilters): string {
+export function runsSearch(range: TimeRange, filters: RunFilters, view?: RunsViewName): string {
   const params = new URLSearchParams()
+  if (view) params.set('view', view)
   if (range.kind === 'relative') {
     params.set('range', range.span)
   } else {

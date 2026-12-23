@@ -151,7 +151,7 @@ test('every factory page at both sizes and themes', async ({ browser, baseURL })
 
   const run = (id: string) => `/${ORG}/runs/${id}`
   const screens: Screen[] = [
-    { name: 'runs-list', go: async p => { await p.goto(`/${ORG}/runs`); await expect(p.locator('tr[data-run]').first()).toBeVisible() } },
+    { name: 'runs-list', go: async p => { await p.goto(`/${ORG}/runs?view=list`); await expect(p.locator('tr[data-run]').first()).toBeVisible() } },
     { name: 'run-done', go: async p => { await p.goto(run(runs[0])); await expect(p.locator('[data-section="report"]')).toBeVisible() } },
     { name: 'run-done-no-artifacts', go: async p => { await p.goto(run(runs[1])); await expect(p.locator('[data-flag="no-artifacts"]')).toBeVisible() } },
     { name: 'run-waiting', go: async p => { await p.goto(run(runs[2])); await expect(p.locator('[data-section="events"]')).toBeVisible() } },

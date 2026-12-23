@@ -1,6 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { AlertTriangle, GitPullRequest, UserRound, Workflow } from 'lucide-react'
+import { GitPullRequest, UserRound, Workflow } from 'lucide-react'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { StateLabel, railClass } from '@/components/StateSignal'
@@ -8,6 +8,7 @@ import { TimeRangePicker } from '@/components/TimeRangePicker'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Segmented, type SegmentedOption } from '@/components/ui/segmented'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { agoText } from '@/lib/agentSessions'
@@ -26,15 +27,19 @@ import {
   type RunRow,
   type RunState,
 } from '@/lib/runs'
+import type { RunsViewName } from '@/lib/runsBoard'
 import type { TimeRange } from '@/lib/timeRange'
 import { cn } from '@/lib/utils'
 import type { SharedProps } from '@/types'
+import { DispatcherAlert } from './components/DispatcherAlert'
+import { RunsBoard } from './components/RunsBoard'
 
 type RunsProps =
   | { on: false; settings_path: string }
   | {
       on: true
       settings_path: string
+      view: RunsViewName
       range: AnsweredRange
       filters: RunFilters
       dispatcher: DispatcherNotice
@@ -46,13 +51,22 @@ type RunsProps =
 
 const ALL = '__all'
 
-const DESCRIPTION = 'Each Run of the factory in this Organization. Active Runs come first.'
+const DESCRIPTION: Record<RunsViewName, string> = {
+  board: 'The Active Runs of the factory in this Organization, by stage.',
+  list: 'Each Run of the factory in this Organization. Active Runs come first.',
+}
+
+const VIEWS: SegmentedOption<RunsViewName>[] = [{ value: 'board', label: 'Board' }, { value: 'list', label: 'List' }]
 
 export default function RunsIndex({ runs: view }: { runs: RunsProps }) {
   return (
     <DashboardLayout>
-      <PageHeader title="Runs" description={DESCRIPTION} />
-      {view.on ? <RunsList view={view} /> : <Off settingsPath={view.settings_path} />}
+      {view.on ? <Runs view={view} /> : (
+        <>
+          <PageHeader title="Runs" description={DESCRIPTION.list} />
+          <Off settingsPath={view.settings_path} />
+        </>
+      )}
     </DashboardLayout>
   )
 }
@@ -72,68 +86,80 @@ function Off({ settingsPath }: { settingsPath: string }) {
   )
 }
 
-function RunsList({ view }: { view: Extract<RunsProps, { on: true }> }) {
+function Runs({ view }: { view: Extract<RunsProps, { on: true }> }) {
   const { current_org } = usePage<SharedProps>().props
   const range = rangeOfAnswer(view.range)
   const path = `/${current_org?.slug ?? ''}/runs`
-  const visit = (nextRange: TimeRange, filters: RunFilters) => router.visit(`${path}${runsSearch(nextRange, filters)}`)
+  const visit = (nextRange: TimeRange, filters: RunFilters, nextView = view.view) =>
+    router.visit(`${path}${runsSearch(nextRange, filters, nextView)}`)
   const filter = (change: Partial<RunFilters>) => visit(range, { ...view.filters, ...change })
   const projectNames = Object.fromEntries(view.projects.map(p => [p.slug, p.name]))
   const waiting = view.filters.state === WAITING_ON_PERSON
+  const list = view.view === 'list'
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap items-center border">
-          <FilterSelect
-            label="Project"
-            all="All Projects"
-            value={view.filters.project}
-            options={view.projects.map(p => ({ value: p.slug, label: p.name }))}
-            onChange={value => filter({ project: value })}
-          />
-          <FilterSelect
-            label="State"
-            all="All states"
-            value={view.filters.state}
-            options={view.states.map(s => ({ value: s, label: stateText(s) }))}
-            onChange={value => filter({ state: value as RunState | null })}
-            last
-          />
-        </div>
-        <Button
-          variant={waiting ? 'default' : 'outline'}
-          aria-pressed={waiting}
-          onClick={() => visit(range, waitingOnPersonFilters(view.filters))}
-        >
-          <UserRound aria-hidden />
-          Waiting on a person
-        </Button>
-        <TimeRangePicker range={range} onChange={next => visit(next, view.filters)} />
-      </div>
-
-      {view.dispatcher.state !== 'ok' ? (
-        <div role="alert" data-notice={`dispatcher-${view.dispatcher.state}`} className="flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
-          <div className="min-w-0">
-            <h2 className="font-medium">{view.dispatcher.title}</h2>
-            <p className="break-words text-muted-foreground">{view.dispatcher.message}</p>
+    <>
+      <PageHeader
+        title="Runs"
+        description={DESCRIPTION[view.view]}
+        actions={<Segmented label="View" value={view.view} options={VIEWS} onChange={next => visit(range, view.filters, next)} />}
+      />
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center border">
+            <FilterSelect
+              label="Project"
+              all="All Projects"
+              value={view.filters.project}
+              options={view.projects.map(p => ({ value: p.slug, label: p.name }))}
+              onChange={value => filter({ project: value })}
+              last={!list}
+            />
+            {list && (
+              <FilterSelect
+                label="State"
+                all="All states"
+                value={view.filters.state}
+                options={view.states.map(s => ({ value: s, label: stateText(s) }))}
+                onChange={value => filter({ state: value as RunState | null })}
+                last
+              />
+            )}
           </div>
+          {list && (
+            <>
+              <Button
+                variant={waiting ? 'default' : 'outline'}
+                aria-pressed={waiting}
+                onClick={() => visit(range, waitingOnPersonFilters(view.filters))}
+              >
+                <UserRound aria-hidden />
+                Waiting on a person
+              </Button>
+              <TimeRangePicker range={range} onChange={next => visit(next, view.filters)} />
+            </>
+          )}
         </div>
-      ) : view.rows.length === 0 ? (
-        <Card className="border-dashed" data-notice="no-runs">
-          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-            <Workflow className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
-            <h2 className="text-lg font-medium">No Runs in this range</h2>
-            <p className="max-w-md text-sm text-muted-foreground">
-              Change the range or the filters. A Run starts from a trigger in a Project's Factory settings, or from the CLI.
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <RunsTable rows={view.rows} more={view.more} projectNames={projectNames} path={path} />
-      )}
-    </div>
+
+        {!list ? (
+          <RunsBoard rows={view.rows} more={view.more} dispatcher={view.dispatcher} path={path} />
+        ) : view.dispatcher.state !== 'ok' ? (
+          <DispatcherAlert notice={view.dispatcher} />
+        ) : view.rows.length === 0 ? (
+          <Card className="border-dashed" data-notice="no-runs">
+            <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+              <Workflow className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
+              <h2 className="text-lg font-medium">No Runs in this range</h2>
+              <p className="max-w-md text-sm text-muted-foreground">
+                Change the range or the filters. A Run starts from a trigger in a Project's Factory settings, or from the CLI.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <RunsTable rows={view.rows} more={view.more} projectNames={projectNames} path={path} />
+        )}
+      </div>
+    </>
   )
 }
 

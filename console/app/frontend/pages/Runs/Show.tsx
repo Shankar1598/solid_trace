@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { Deferred, Link, router } from '@inertiajs/react'
 import { format } from 'date-fns'
 import { AlertTriangle, Check, ChevronRight, Copy, FileText, GitPullRequest, Square, X } from 'lucide-react'
-import { useEvery } from '@/components/AutoRefreshPicker'
 import { copyText } from '@/components/copyText'
 import { Markdown } from '@/components/Markdown'
 import { StateLabel, railClass } from '@/components/StateSignal'
@@ -40,19 +39,15 @@ import {
 import { cn } from '@/lib/utils'
 import { runChange, type MemoryVersion, type WithPath } from '@/lib/factoryMemory'
 import {
-  BOARD_IDLE,
   boardIsActive,
   boardNotice,
   boardReadResult,
-  boardRefreshed,
-  canReadBoard,
   lastBoard,
-  nextBoardWait,
   runBoardView,
-  type BoardRefreshEvent,
   type RunBoard as RunBoardData,
   type RunBoardAnswer,
 } from '@/lib/runBoard'
+import { useBoardRefresh } from '@/lib/useBoardRefresh'
 import { RunBoard } from './components/RunBoard'
 
 interface RunProps {
@@ -99,25 +94,12 @@ function None({ text = 'None' }: { text?: string }) {
 }
 
 function useRunBoard(answer: RunBoardAnswer | null | undefined, runActive: boolean) {
-  const [state, setState] = useState(BOARD_IDLE)
-  const current = useRef(BOARD_IDLE)
   const last = useRef<RunBoardData | null>(null)
   last.current = lastBoard(last.current, answer)
-  const step = (event: BoardRefreshEvent) => {
-    current.current = boardRefreshed(current.current, event)
-    setState(current.current)
-  }
-  const active = boardIsActive(last.current, answer, runActive)
-  useEvery(nextBoardWait(state.failures), active, () => {
-    if (!canReadBoard(current.current, active, document.hidden)) return
-    step('read')
-    router.reload({
-      only: ['run_board'],
-      onSuccess: page => step(boardReadResult(page.props.run_board as RunBoardAnswer | null | undefined)),
-      onHttpException: () => { step('failed'); return false },
-      onNetworkError: () => { step('failed'); return false },
-      onFinish: () => step('finished'),
-    })
+  const state = useBoardRefresh({
+    only: ['run_board'],
+    active: boardIsActive(last.current, answer, runActive),
+    result: props => boardReadResult(props.run_board as RunBoardAnswer | null | undefined),
   })
   return { board: last.current, notice: boardNotice(last.current, answer, state) }
 }

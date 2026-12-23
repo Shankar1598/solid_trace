@@ -9,16 +9,18 @@ class RunsController < ApplicationController
   LATER_PROPS = { run_memory: :memory, run_board: :board, run_data_disk: :data_disk }.freeze
 
   def index
-    view = RunsView.new(user: current_user, organization: @current_org, range: range, filters: RunsView.filters(params))
+    view = RunsView.new(user: current_user, organization: @current_org, range: range, filters: RunsView.filters(params),
+      view: RunsView.view(params))
     props = view.to_h.merge(settings_path: agent_session_settings_path(org_slug: @current_org.slug))
-    FactoryDashboard.make_once(organization: @current_org, user: current_user) if props[:rows].present?
+    # The board reads this page again each 5 seconds, so only a page load makes the Dashboard.
+    FactoryDashboard.make_once(organization: @current_org, user: current_user) if props[:rows].present? && !partial_reload?("Runs/Index")
     render inertia: "Runs/Index", props: { runs: props }
   end
 
   def show
     view = RunView.new(organization: @current_org, id: params[:id])
     run = -> { @run_props ||= run_props(view) }
-    keys = partial_reload? ? LATER_PROPS.keys : later_keys(run.call[:environment].present?)
+    keys = partial_reload?("Runs/Show") ? LATER_PROPS.keys : later_keys(run.call[:environment].present?)
     render inertia: "Runs/Show", props: { run: run, **later_props(keys) }
   end
 
@@ -55,8 +57,8 @@ class RunsController < ApplicationController
 
   private
 
-  def partial_reload?
-    request.headers["X-Inertia-Partial-Component"] == "Runs/Show"
+  def partial_reload?(component)
+    request.headers["X-Inertia-Partial-Component"] == component
   end
 
   def run_props(view)

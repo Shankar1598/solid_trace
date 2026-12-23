@@ -130,7 +130,7 @@ test('a Monitor with the Factory Integration starts one Run, with its cause repo
   await page.getByRole('button', { name: 'Run now' }).click()
   await expect(page.getByText('Ran the Monitor: 1 group firing.')).toBeVisible({ timeout: 60_000 })
   await expect(async () => {
-    await page.goto(`/${ORG}/runs`)
+    await page.goto(`/${ORG}/runs?view=list`)
     await expect(runRows(page, MONITOR)).toHaveCount(1, { timeout: 1_000 })
   }).toPass({ timeout: 120_000, intervals: [2_000, 3_000] })
   await expect(async () => {
@@ -208,7 +208,7 @@ test('an Issue Run reads only its Project over MCP, and its cause report is a co
 
   writeFileSync(gate, '')
   await expect(async () => {
-    await page.goto(`/${ORG}/runs`)
+    await page.goto(`/${ORG}/runs?view=list`)
     await expect(runRows(page, ISSUE)).toContainText('Done', { timeout: 1_000 })
   }).toPass({ timeout: 120_000, intervals: [2_000, 3_000] })
   await expect(runRows(page, ISSUE)).toHaveCount(1)
