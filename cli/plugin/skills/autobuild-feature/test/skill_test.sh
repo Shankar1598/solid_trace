@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check that SKILL.md and the files of the roles give each record of the stages to its step, and that GLOSSARY.md names the stages.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,10 +20,9 @@ has() { grep -qE -- "$2" <<<"$1"; }
 lines() { grep -E -- "$1" "$skill" || true; }
 # brief <role>: the file of the role.
 brief() { cat "$here/../briefs/$1.md"; }
-# A ticket command of the skill: "solidtrace ticket <id> <event>", or "`ticket <id> <event>" in a list of them.
+# A ticket command of the skill: "solidtrace ticket <id> <event>".
 id='(<[^>]+>|[^ <`]+)'
 full() { echo "solidtrace ticket $id $1([^a-z_]|\$)"; }
-event() { echo "(solidtrace |\`)ticket $id $1([^a-z_]|\$)"; }
 # count <regex> <text>: the number of matches.
 count() { grep -oE -- "$1" <<<"$2" | wc -l || true; }
 
@@ -34,20 +33,24 @@ check "the designer starts with solidtrace stage design" 'has "$(brief designer)
 check "the designer registers each ticket of its note with add --title" 'has "$(brief designer)" "$(full add) *--title"'
 check "the lead runs solidtrace stage build with the decision block of step 3" \
   'has "$step3" "solidtrace stage build" && has "$step3" "solidtrace review block"'
-check "the contract writer registers its contract commits and test commands" \
-  'has "$(brief contract-writer)" "$(full contract)--contract <SHA> --test"'
-check "the review-test writer of the fix round registers its contract" 'has "$(brief review-test-writer)" "$(full contract)--contract <SHA> --test"'
-check "the lead records verified at the verifier's pass" 'has "$step5" "$(event verified)"'
-check "the lead counts a fail with step.sh, which records it" 'has "$step5" "step.sh \"\\\$run\" fail"'
-check "the lead records cleaned after the clean-up" 'has "$step5" "$(event cleaned)"'
-check "the lead records fix for a finding with decision fix" 'has "$skill_text" "$(event fix)"'
-check "the lead records fixed in a Bash call separate from solidtrace review fixed" \
-  'has "$step6" "$(event fixed)" && has "$step6" "[Ss]eparate" &&
-   [[ -z $(lines "review fixed[^\`]*$(event fixed)") ]]'
-check "the lead records done at the Log step" 'has "$step5" "$(event done)"'
-check "the lead records drop in the same command as its decision block" \
-  'has "$(cat "$here/../rare-cases.md")" "solidtrace review block .*$(full drop)"'
-check "the lead runs solidtrace status after a compaction" 'has "$(lines "solidtrace status")" "[Cc]ompact"'
+trailers='--trailer "Contract: <ticket>( review)?" --trailer "Contract-Test: <command>"'
+check "the contract writer names its ticket and its commands in the trailers that red reads" 'has "$(brief contract-writer)" "$trailers"'
+check "the review-test writer names them in the same trailers" 'has "$(brief review-test-writer)" "$trailers"'
+check "the lead runs verified at the verifier's pass" 'has "$step5" "When it passes, run .verified."'
+check "the lead counts a fail with step.sh" 'has "$step5" "step.sh \"\\\$run\" fail"'
+check "the lead starts a ticket with open and ends it with close, from the feature checkout" \
+  'has "$step5" "with .open." && has "$step5" "Run .cd <feature checkout>., then .close."'
+check "the lead runs review fixed only after the guard passed" 'has "$step6" "When it passes, run .solidtrace review fixed."'
+check "the lead drops a ticket in the same command as its decision block" \
+  'has "$(cat "$here/../rare-cases.md")" "solidtrace review block .*step.sh \"\\\$run\" drop"'
+check "the lead runs step.sh status after a compaction" 'has "$(lines "After a compaction")" "step.sh \"\\\$run\" status"'
+# step.sh moves a ticket and records it: a record by hand would skip its checks.
+by_hand=$(cat "$skill" "$here"/../briefs/*.md | grep -oE "$(full '(red|guard|fail|verified|cleaned|fix|fixed|done|drop|contract)')" || true)
+check "no step of the skill records a move of a ticket by hand" '[[ -z $by_hand ]]'
+# Each verb of the skill's table is a verb of step.sh, and the other way round.
+table=$(awk '/^## The step script/ { f = 1; next } f && /^## / { exit } f' "$skill" | sed -n 's/^| `\([a-z]*\).*/\1/p' | sort)
+usage=$("$here/../step.sh" 2>&1 | grep -oE "step\.sh (<run> )?[a-z]+" | sed 's/.* //' | grep -vxE 'init|brief' | sort -u || true)
+check "the table of the verbs has each verb of step.sh" '[[ -n $table && $table == "$usage" ]]'
 others=$(grep -oE 'solidtrace stage [a-z_]+' "$skill" | grep -vE 'stage (criteria|design|build)$' || true)
 builds_out_of_step3=$(($(count "solidtrace stage build" "$skill_text") - $(count "solidtrace stage build" "$step3")))
 check "the lead runs solidtrace stage for no other stage" \

@@ -19,8 +19,8 @@ has() { grep -qE -- "$2" <<<"$1"; }
 step5=$(step 5)
 check "step 5.3 sends the lead to rare-cases.md for a wrong contract test" \
   'has "$(substep "$step5" 3)" "rare-cases.md. › A contract test looks wrong"'
-fix=$(grep -F "resumes you to fix a contract test" "$here/../briefs/contract-writer.md" || true)
-check "the contract writer also records the fix of a contract test" '[[ -n $fix ]] && has "$fix" "steps 3 and 4"'
+fix=$(grep -F "change a test that the implementer could not pass" "$here/../briefs/contract-writer.md" || true)
+check "the contract writer also gives the fix of a contract test" '[[ -n $fix ]] && has "$fix" "SHA of the fix"'
 check "solidtrace stage design is only in the designer's file" \
   '[[ $(grep -rl "solidtrace stage design" "$here/.." --include="*.md") == */briefs/designer.md ]]'
 

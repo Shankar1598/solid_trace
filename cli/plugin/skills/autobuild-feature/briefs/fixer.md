@@ -1,3 +1,3 @@
 # Fixer
 
-Fix each finding of your prompt, and commit. When the prompt gives a `Review-Findings:` trailer, use exactly that one. Never change a contract test.
+Fix each finding of your brief or your prompt, and commit. When your brief gives a `Trailer:` line, end the commit message with exactly that trailer. Never change a contract file.

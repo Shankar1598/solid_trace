@@ -26,7 +26,7 @@ block() {
     f && /^```bash$/ { inside = 1; body = ""; next }
     inside && /^```$/ { inside = 0; if (body ~ re) { printf "%s", body; exit } next }
     inside { body = body $0 "\n" }
-  ' "$here/../rare-cases.md" | sed "s#<feature branch>#$feature#g; s#<ticket branch>#build/$ticket#g; s#<ticket>#$ticket#g"
+  ' "$here/../rare-cases.md" | sed "s#<feature branch>#$feature#g; s#<ticket>#$ticket#g"
 }
 block 'git commit' >"$tmp/save.sh"
 block 'git worktree add' >"$tmp/continue.sh"
@@ -49,7 +49,7 @@ printf 'a\n' >kept.txt && printf 'b\n' >deleted.txt && printf '.env\n' >.gitigno
 git add . && git commit -qm Start && git push -q origin main
 git switch -q -c "$feature" && echo t1 >t1.txt && git add . && git commit -qm "Build T1"
 start=$(git rev-parse HEAD)
-git worktree add -q -b "build/$ticket" ".claude/worktrees/$ticket"
+git worktree add -q -b "$feature-$ticket" ".claude/worktrees/$ticket"
 export run=$tmp/first/.git/solidtrace-autobuild/$feature
 mkdir -p "$run/notes"
 printf '%s\t.\tstart\t%s\n' "$ticket" "$start" >"$run/steps.tsv"
@@ -90,7 +90,7 @@ again=$tmp/second/.git/solidtrace-autobuild/$feature
 check "\$run comes back" 'diff -r "$tmp/run-before" "$again"'
 cd ".claude/worktrees/$ticket"
 check "the ticket's commits come back, and the save is not one of them" \
-  '[[ $(git rev-parse HEAD) == "$head" && $(git branch --show-current) == "build/$ticket" ]]'
+  '[[ $(git rev-parse HEAD) == "$head" && $(git branch --show-current) == "$feature-$ticket" ]]'
 out=$(state)
 check "the work that was not committed comes back" '[[ $out == "$before" ]]'
 check "the ticket's start is in the new checkout" 'git merge-base --is-ancestor "$start" HEAD'

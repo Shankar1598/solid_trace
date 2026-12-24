@@ -481,7 +481,7 @@ Where a whole **Run** is in a build with the `autobuild-feature` skill: criteria
 _Avoid_: step (alone), phase, status
 
 **Build ticket**:
-One small part of an `autobuild-feature` build, with its own contract tests. Its stage is contract, build, verify, clean_up, review, fixing, done or dropped. `step.sh`, the designer, the contract writers and the lead of the build record each change of its stage with `solidtrace ticket`, and the Run page shows each ticket as a card. It is not a **Tracker ticket** (an item of the team's issue tracker) or an **Agent task** (a step in an agent's own list). The CLI command keeps the short name `ticket`.
+One small part of an `autobuild-feature` build, with its own contract tests. Its stage is contract, build, verify, clean_up, review, fixing, done or dropped. `step.sh` keeps its stage and allows only the legal changes. In a **Run**, it also records each change with `solidtrace ticket`, and the Run page shows each ticket as a card. It is not a **Tracker ticket** (an item of the team's issue tracker) or an **Agent task** (a step in an agent's own list). The CLI command keeps the short name `ticket`.
 _Avoid_: ticket (alone), task
 
 **Hand-back**:
