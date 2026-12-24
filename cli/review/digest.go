@@ -250,11 +250,8 @@ func (c blockCall) entries(l line, result block) []Entry {
 	if n := len(found); n > 0 && found[n-1].Error == noClosingFence {
 		printed = found[:n-1]
 	}
-	if !result.IsError && len(printed) < len(c.bodies) {
-		found = printed
-		for _, body := range c.bodies[len(printed):] {
-			found = append(found, blockEntry(l, []byte(body)))
-		}
+	if !result.IsError && len(printed) < len(c.bodies) && !strings.Contains(text, blockRefusal) {
+		found = c.withBodies(l, printed)
 	}
 	if len(found) == 0 && c.block && !result.IsError {
 		e := newEntry(l, KindFindings)
@@ -262,6 +259,40 @@ func (c blockCall) entries(l line, result block) []Entry {
 		found = []Entry{e}
 	}
 	return found
+}
+
+// blockRefusal starts each problem that review block prints. A call that it
+// refused has bodies that are not blocks of the record.
+const blockRefusal = "solidtrace review block: "
+
+// withBodies is printed with the bodies that are not in it, in the order of
+// the commands: any of them can have its output in a file.
+func (c blockCall) withBodies(l line, printed []Entry) []Entry {
+	left := slices.Clone(printed)
+	var all []Entry
+	for _, body := range c.bodies {
+		e := blockEntry(l, []byte(body))
+		if i := slices.IndexFunc(left, func(p Entry) bool { return sameBlock(p.Findings, e.Findings) }); i >= 0 {
+			e = left[i]
+			left = slices.Delete(left, i, i+1)
+		}
+		all = append(all, e)
+	}
+	return append(all, left...)
+}
+
+// sameBlock is true for the stdin of a command and the block that it printed
+// for it: the command can change the commits and the order of the keys.
+func sameBlock(a, b json.RawMessage) bool {
+	type name struct {
+		Run, Update json.Number
+		Skill       string
+	}
+	var x, y name
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil || x == (name{}) {
+		return bytes.Equal(a, b)
+	}
+	return x == y
 }
 
 func Merge(digests ...Digest) Digest {

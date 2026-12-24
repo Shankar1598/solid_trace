@@ -2,6 +2,7 @@ package command_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/solidtrace/cli/command"
 )
 
 const (
@@ -270,5 +273,45 @@ func TestReviewBlockSavesTheBlockThatItPrints(t *testing.T) {
 	code, out, stderr := runBlockCommand(t, repo, validUpdateBlock, "--save", filepath.Join(fresh, "c.json"))
 	if code != 1 || out != "" || !strings.Contains(stderr, "solidtrace review block: cannot save the block: ") {
 		t.Fatalf("a path that cannot be written: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+}
+
+func TestReviewBlockAndFixedRefuseToDiscardTheirOutput(t *testing.T) {
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	saved := filepath.Join(t.TempDir(), "run-3.json")
+
+	for _, c := range []struct {
+		args  []string
+		dir   string
+		stdin string
+	}{
+		{[]string{"review", "block", "--save", saved}, blockRepository(t), validUpdateBlock},
+		{[]string{"review", "fixed"}, fixRepository(t), ""},
+	} {
+		run := func(stdout *os.File) (int, string) {
+			var stderr bytes.Buffer
+			code := command.Run(context.Background(), c.args,
+				command.Env{Dir: c.dir, Stdin: strings.NewReader(c.stdin), Stdout: stdout, Stderr: &stderr})
+			return code, stderr.String()
+		}
+		want := "solidtrace " + strings.Join(c.args[:2], " ") + ": the output goes to " + os.DevNull
+		if code, stderr := run(null); code != 1 || !strings.HasPrefix(stderr, want) {
+			t.Errorf("%v to the null device: exit %d: %s", c.args, code, stderr)
+		}
+		if _, err := os.Stat(saved); !os.IsNotExist(err) {
+			t.Errorf("a refused block was saved: %v", err)
+		}
+		if _, stderr := run(file); strings.Contains(stderr, os.DevNull) {
+			t.Errorf("%v to a file: %s", c.args, stderr)
+		}
 	}
 }

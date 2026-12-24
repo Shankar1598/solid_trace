@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"slices"
@@ -48,10 +49,10 @@ func reviewFixed(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace review fixed: %v\n", err)
 		return 1
 	}
-	dir := env.Dir
-	if dir == "" {
-		dir = "."
+	if discards(env.Stdout) {
+		return fail(errors.New(notDiscarded))
 	}
+	dir := dirOf(env)
 	hash, err := gitOutput(ctx, dir, "rev-parse", "--verify", "--quiet", commit+"^{commit}")
 	if err != nil {
 		return fail(fmt.Errorf("%q is not a commit", commit))

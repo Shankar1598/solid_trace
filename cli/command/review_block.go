@@ -23,6 +23,24 @@ const maxStdin = 1 << 20
 // command at 30,000 characters.
 const maxPrinted = 25000
 
+const notDiscarded = "the output goes to " + os.DevNull + ", and the Review record reads the block from it: " +
+	"run the command again with no redirection"
+
+// discards is true when w is the null device. Claude Code gives a command
+// a file as its stdout, so a redirection to another file looks the same.
+func discards(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	out, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err == nil && os.SameFile(out, null)
+}
+
 func readBlock(env Env) ([]byte, error) {
 	if env.Stdin == nil {
 		return nil, nil
@@ -47,6 +65,9 @@ func reviewBlock(ctx context.Context, args []string, env Env) int {
 			fmt.Fprintf(env.Stderr, "solidtrace review block: %s\n", p)
 		}
 		return 1
+	}
+	if discards(env.Stdout) {
+		return refuse(notDiscarded)
 	}
 	data, err := readBlock(env)
 	if err != nil {
