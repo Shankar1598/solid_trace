@@ -43,9 +43,9 @@
 # brief     prints what an agent of the role needs to start.
 #
 # The function "move" has the stages, and the solidtrace record of each step. A verb that is not legal in the stage
-# changes nothing. The script writes the new stage, then records it. init and "add branch <repository>
-# start" record the Run stage criteria. A record never changes the exit code or the
-# stdout: with no solidtrace, or one that has no such command, it is one note line on stderr at most.
+# changes nothing. The script writes the new stage, then records it. init and "add branch <repository> start" record
+# the Run stage criteria. A record never changes the exit code or the stdout: with no solidtrace, or one that has no
+# such command, it is one note line on stderr at most.
 #
 # It exits 1 when a check fails, a command is not red, or a verb is not legal now, and 2 on a usage error or a
 # missing fact.
