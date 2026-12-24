@@ -44,7 +44,7 @@ Run `solidtrace review models` one time. Pass each reviewer the `model` and `eff
 
 Make a folder for this run's findings: `dir=$(mktemp -d)`. Each prompt gives the diff command, the commit list, the changed files, the rule sections mapped to that reviewer, and this line: "Read `${CLAUDE_SKILL_DIR}/reviewers.md`, follow its contract and the section for `<reviewer>`. Write your findings to `<dir>/<reviewer>.json`." Add the spec's full text for `bugs-and-spec`.
 
-Done when every reviewer has returned. Then read what they found, one time: `solidtrace review findings "$dir"/*.json`. When it refuses a file, resume its reviewer with the problem. When the CLI does not know the command (`give digest, sessions, …`, from a CLI older than this plugin), read the files themselves, and write the whole block, as [findings.md](findings.md) › With no files says.
+Done when every reviewer has returned. Then read what they found, one time: `solidtrace review findings "$dir"/*.json`. When it refuses a file, resume its reviewer with the problem. When the CLI does not know the command (`give digest, sessions, …`), it is older than this plugin: update it, as [findings.md](findings.md) says. When you cannot, read the files themselves, and write the whole block.
 
 ## 4. Decide each finding
 
