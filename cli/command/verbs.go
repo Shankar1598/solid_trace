@@ -602,7 +602,7 @@ solidtrace schedules delete ID
 		},
 		{
 			name:     "review",
-			synopsis: "review sessions|digest|check|record|fixed|block|final|models  The tools of the review skills",
+			synopsis: "review sessions|digest|check|record|fixed|block|findings|final|models  The tools of the review skills",
 			run:      reviewCommand,
 			help: `solidtrace review sessions [--branch B] [--base REF] [--session ID] [--days N] [--all]
     Print as JSON the Agent sessions on this machine that link to the PR
@@ -640,7 +640,7 @@ solidtrace review digest --session ID... | --file PATH... [--skills REGEX]
     review block or solidtrace review fixed command (the whole blocks
     that it printed; when a command that did not fail printed fewer
     than the heredocs or here-strings that review block reads, the
-    rest from these; a command that did not fail and gives no block is
+    rest from these, but not when review block has a FILE; a command that did not fail and gives no block is
     a block with an error), and from the agent's text or a subagent's
     report. With --session, the digest also reads the session's
     subagent transcripts (<projects>/*/ID/subagents/*.jsonl), and
@@ -696,15 +696,44 @@ solidtrace review fixed [COMMIT]
     it changes (all of them: git cannot say which file fixed which
     finding), in the form of review block. Exit 1 when the commit has
     no Review-Findings trailer.
-solidtrace review block
+solidtrace review block [FILE...] [--save PATH]
     Read one solidtrace-findings block (code-review's findings.md,
-    version 2) as JSON on stdin, check it, and print it as one fenced
+    version 3) as JSON on stdin, check it, and print it as one fenced
     solidtrace-findings block of compact JSON. A run block has run,
     skill, trigger, stage, step, base, head, reviewers, verifier,
     findings, confirmations and dropped (skipped is optional); an
     update block has update and findings with id and events only. A
-    field that the format does not have is a problem. Exit 1 with each
-    problem on stderr when the block is not valid.
+    field that the format does not have is a problem. base, head,
+    covered by and the commit of a fix can be each name that git
+    resolves to one commit, such as HEAD or a short hash: the command
+    prints the full hash. Each FILE is the file of one reviewer: JSON
+    with reviewer, findings (kind, severity, category, file, line,
+    title, scenario, and rule, which can be null), confirmations (ask),
+    dropped (title, why) and coverage. With a FILE, a finding of the
+    block names its source in from, "<reviewer>:<n>", where n is the
+    number of the finding in its file from 1, and has a decision and a
+    why, or its events. A list in from merges findings: the first gives
+    the text, and the reviewers of the others go in also. A field that
+    the block gives wins over the reviewer's field. Confirmations and
+    dropped that the block does not have come from the files. Each
+    finding of each FILE must be in the block one time. --save writes
+    the JSON of the accepted block to PATH, for review findings. Exit 1
+    with each problem on stderr, and no block, when the block or a FILE
+    is not valid, or when the output is more than ` + strconv.Itoa(maxPrinted) + `
+    characters and is not the block of stdin (a FILE, or a commit name
+    that the command replaced): Claude Code cuts a long output, and
+    then review digest cannot read the block.
+solidtrace review findings FILE... [--bugs]
+    Print findings as text, for an agent. For the file of a reviewer
+    (see review block): each finding with its source
+    (<reviewer>:<n>), its place, kind, severity, category, rule, title
+    and scenario, then the confirmations, the dropped findings and the
+    coverage. For a run block that review block --save wrote: only the
+    findings whose last decision is fix, then the Review-Findings
+    trailer for the commit that fixes them. --bugs prints only the
+    findings with the category correctness, spec, security,
+    availability, performance or data-loss, and no trailer. Exit 1 with
+    each problem on stderr, and no findings, when a FILE is not valid.
 solidtrace review final FILE [--session ID]
     Check the review record of a PR in FILE (version 2, as review
     record writes it), and write it with a rename to
