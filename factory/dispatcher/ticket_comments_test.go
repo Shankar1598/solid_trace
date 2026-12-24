@@ -334,7 +334,10 @@ func TestTheLinearBackstopFindsATriggerCommentThatNoWebhookAnnounced(t *testing.
 func TestInPollModeTheCommentsOfATicketWhoseRunIsNotActiveAreReadEvery5Minutes(t *testing.T) {
 	env, db, _ := notionEnv(t, "")
 	page := readyPage(env, db, "Fix the cart total")
-	env.Clock.Advance(dispatcher.NotionPoll)
+	// The first poll can come before the connection has its database, and
+	// then it reads no comments. A poll 5 minutes later always reads them,
+	// so the next 5 minutes start here.
+	env.Clock.Advance(5 * time.Minute)
 	id := waitForRuns(t, env, 1)[0].ID
 	if got := env.Member("Ana").CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
 		t.Fatalf("solidtrace stop: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
@@ -342,12 +345,12 @@ func TestInPollModeTheCommentsOfATicketWhoseRunIsNotActiveAreReadEvery5Minutes(t
 	env.Notion.AddComment(page, "/agent Use the second fix", rosaN)
 	settle()
 	before := notionCalls(env, "GET /v1/comments")
-	for range 8 {
+	for range 9 {
 		env.Clock.Advance(dispatcher.NotionPoll)
 		settle()
 	}
 	if n := notionCalls(env, "GET /v1/comments") - before; n != 0 {
-		t.Errorf("the polls read the comments of a stopped Run's ticket %d times in 4 minutes", n)
+		t.Errorf("the polls read the comments of a stopped Run's ticket %d times in 4.5 minutes", n)
 	}
 	env.Clock.Advance(dispatcher.NotionPoll)
 	wantMessage(t, waitForAccepted(t, env, id, 1)[0], "/agent Use the second fix", rosaN.ID, "Rosa")
