@@ -111,28 +111,12 @@ const (
 	onlySignedIn = "When the CLI is signed in, a second line gives `link:`"
 )
 
-func TestTheSkillsGiveEachCauseOfAMissingRecordLink(t *testing.T) {
+// review record finish gives the cause of a missing link, so the skills only say where to write it.
+func TestTheSkillsGiveTheCauseThatTheCommandPrintsForAMissingRecordLink(t *testing.T) {
 	raw := skillStep(t, openPRSkill, "Final reply")
-	step := flat(raw)
-	where := openPRSkill + " › Final reply"
-	record, _, found := strings.Cut(raw, "**The PR.**")
 	proof := regexp.MustCompile(`(?ms)^\d+\. \*\*Proof\b.*?(?:^\d+\. |\z)`).FindString(raw)
-	if !found || proof == "" {
-		t.Fatalf("%s has no item **The PR.** or no item **Proof.**", where)
-	}
-	causesByTheSocket(t, where+", before the final reply", record)
-	causesByTheSocket(t, where+" › Proof", proof)
-	wantInOne(t, where+" › Proof", clauses(proof), tooOld, "Dispatcher", "agent VM image")
-	for _, old := range []string{
-		onlySignedIn,
-		"With no `link:` line, say that the CLI is not signed in.",
-	} {
-		if strings.Contains(step, old) {
-			t.Errorf("%s still says %q, which is not true in a Run", where, old)
-		}
-	}
-
-	wantTerms(t, updatePRSkill+" › Step 8", flat(updatePRStep(t, 8, "final reply")), "`link:`", "`open-pr`")
+	wantTerms(t, openPRSkill+" › Final reply › Proof", flat(proof), "`link:`", "`no link:`")
+	wantTerms(t, updatePRSkill+" › Step 8", flat(updatePRStep(t, 8, "final reply")), "`no link:`", "`open-pr`")
 }
 
 func reviewFinalHelp(t *testing.T) string {

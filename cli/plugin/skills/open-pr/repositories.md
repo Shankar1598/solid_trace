@@ -22,16 +22,16 @@ Write the repositories to `$dir/repos.json`, in the merge order: for each one, i
   - Commit each fix in the repository of its files, with the `Review-Findings` trailer, and run `solidtrace review fixed` in that repository. A fix in two repositories is two commits, each with the trailer.
   - The deep review skips by its first two rules only. A `deep-review` block with the same `head` does not show that the other repositories did not change.
   - **Not checked** lists the commits that each repository got after the security review.
-- **Step 4.** Run the digest and the record in the primary repository. Push each repository (`git -C <root>/<path> push -u origin HEAD`), and wait for each result. When one push fails, stop before step 7, and tell the person which push failed.
+- **Step 4.** Push each repository (`git -C <root>/<path> push -u origin HEAD`), and wait for each result. When one push fails, stop before step 7, and tell the person which push failed.
 - **Step 6.** Write one body for each repository. Each body starts with the line of the PRs, after the `Tickets:` line:
 
   ```
   This change is in 3 PRs. Merge them in this order: libs/models, libs/api, apps/web.
   ```
 
-  - The body of the primary repository is the body of step 6, for the whole change. Each bullet of **What changed** names its repository.
+  - The body of the primary repository is the body of [pr-body.md](pr-body.md), for the whole change. Each bullet of **What changed** names its repository.
   - Each other body is short: the line of the PRs, `## Why` as in the primary body, `## What changed` with only the changes of its repository, `## Blast Radius` with only the **Undo** and the **Deploy steps** of its repository, and the line `The review, the verification and the Review record of the whole change are in the <primary path> PR.`
-  - `--pr-body` of the record is the body of the primary repository.
+  - `$dir/body.md` is the body of the primary repository, because `record finish` puts that file in the record. Write each other body to its own file in `$dir`.
 - **Step 7.** Open the PRs in the merge order, each in its repository, as [platforms.md](platforms.md) says. Then make each path of the line of the PRs a link to its PR, for example `[libs/models](<url>)`, and the primary path in the short bodies too. Change the body of each PR (Change the PR body).
   - **Local mode:** each repository gets its PR file in its own Git folder.
   - **A Run** opens a PR in its own repository only. Push the branch of each other repository, open no PR for it, and write `<path> (branch <branch>, no PR)` for it in the line of the PRs.

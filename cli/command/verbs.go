@@ -681,7 +681,8 @@ solidtrace review record --digest PATH [--notes PATH] [--pr URL] [--pr-body FILE
     events. --notes adds what needs reading: the story, more events,
     the findings from outside the reviews (P, A and X) and of a review
     start with no block (T<run>-<n>), each confirmation's given, and
-    low confidence. Then each outcome is worked out again. --pr sets
+    low confidence of a finding (the confidence of a confirmation is
+    left out, with a warning). Then each outcome is worked out again. --pr sets
     pr (default null), --pr-body sets pr_body to the text of FILE (the
     PR body; default none), and --round sets round (default 1). A block
     that the record cannot read or place is a warning on stderr. Exit
@@ -689,6 +690,34 @@ solidtrace review record --digest PATH [--notes PATH] [--pr URL] [--pr-body FILE
     that is not there, or are not of their shape, or when the PR body
     has more than 65536 characters (GitHub's limit) or more than 60
     lines; 2 when a file cannot be read.
+solidtrace review record start DIR [--round N]
+    Make the files that the solidtrace:record-writer subagent reads, in
+    the folder DIR: digest.json, the review digest of the Agent sessions
+    that DIR/sessions-used.json names ([{"id": ..., "why": ...}]), and
+    record0.json, the review record of this digest with no notes. --round
+    sets the round (default 1). It prints the counts, and removes the
+    record.json of an earlier start.
+solidtrace review record finish DIR [--no-notes] [--pr URL] [--session ID]
+    Make DIR/record.json from the files of review record start and from
+    the notes that the record writer gave last (see review notes), with
+    the model and the effort of its transcript as notes_by. The text of
+    DIR/body.md, when it is there, is pr_body. Run it after the record
+    writer answers, again when body.md is written, and at the end with
+    --pr. With no body.md, it also prints what a PR body is written from:
+    the tickets, the acceptance criteria, the changes, the findings that
+    are not fixed, the counts and the decisions.
+    A record.json that is there keeps its notes until the record writer
+    answers again: only pr and pr_body change. --no-notes makes it with
+    no notes. --pr is the PR's URL, local:FILE for a local PR, or none
+    when no PR opened: then it also writes the record to the Agent
+    session, as review final does, and prints its link: line, or no link:
+    with the cause.
+    Exit 1 and no new record when the record cannot take the notes, when
+    the last work of the record writer is older than the digest, when
+    --pr is given and body.md is not there, or when body.md is longer
+    than review record allows. When review check finds a problem in a
+    new record, it prints each one on a problem: line and keeps the
+    record, and exits 1 without --pr.
 solidtrace review fixed [COMMIT]
     Print one solidtrace-findings update block for each run that the
     Review-Findings trailers of COMMIT (default HEAD) name, with a fix

@@ -136,6 +136,8 @@ func (b *recordBuilder) notes(data []byte) []string {
 	for _, id := range ids {
 		j := b.findingIndex(id)
 		switch level := n.Confidence[id]; {
+		case b.confirmationIndex(id) >= 0:
+			b.warnings = append(b.warnings, fmt.Sprintf("confidence.%s: only a finding has a confidence, and %s is a confirmation: left out", id, id))
 		case j < 0:
 			c.problem("confidence: the finding %q is not in the record", id)
 		case level != "low" && level != "high":
@@ -149,6 +151,10 @@ func (b *recordBuilder) notes(data []byte) []string {
 
 func (b *recordBuilder) findingIndex(id string) int {
 	return slices.IndexFunc(b.r.Findings, func(f RecordFinding) bool { return f.ID == id })
+}
+
+func (b *recordBuilder) confirmationIndex(id string) int {
+	return slices.IndexFunc(b.r.Confirmations, func(c RecordConfirmation) bool { return c.ID == id })
 }
 
 func (c *notesChecker) finding(path string, raw json.RawMessage) {
@@ -305,7 +311,7 @@ func (c *notesChecker) confirmation(path string, raw json.RawMessage) {
 		c.problem("%s: %v", path, err)
 		return
 	}
-	i := slices.IndexFunc(c.b.r.Confirmations, func(rc RecordConfirmation) bool { return rc.ID == nc.ID })
+	i := c.b.confirmationIndex(nc.ID)
 	switch {
 	case i < 0:
 		c.problem("%s: the confirmation %q is not in the record", path, nc.ID)

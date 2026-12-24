@@ -18,6 +18,14 @@ const prBodyLimit = 65536
 const prBodyLineLimit = 60
 
 func reviewRecord(args []string, env Env) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "start":
+			return recordStart(args[1:], env)
+		case "finish":
+			return recordFinish(args[1:], env)
+		}
+	}
 	flags := flag.NewFlagSet("review record", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	digestPath := flags.String("digest", "", "the path of the digest JSON (from review digest)")
@@ -67,12 +75,8 @@ func reviewRecord(args []string, env Env) int {
 			fmt.Fprintf(env.Stderr, "solidtrace review record: %v\n", err)
 			return 2
 		}
-		if n := utf8.RuneCount(body); n > prBodyLimit {
-			fmt.Fprintf(env.Stderr, "solidtrace review record: the PR body has %d characters, more than GitHub's limit of %d\n", n, prBodyLimit)
-			return 1
-		}
-		if n := lineCount(body); n > prBodyLineLimit {
-			fmt.Fprintf(env.Stderr, "solidtrace review record: the PR body has %d lines, more than the limit of %d: make it shorter\n", n, prBodyLineLimit)
+		if err := bodyFits(body); err != nil {
+			fmt.Fprintf(env.Stderr, "solidtrace review record: %v\n", err)
 			return 1
 		}
 		opts.PRBody = string(body)
@@ -93,6 +97,16 @@ func reviewRecord(args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace review record: warning: %s\n", w)
 	}
 	return printJSON(env, "review record", record)
+}
+
+func bodyFits(body []byte) error {
+	if n := utf8.RuneCount(body); n > prBodyLimit {
+		return fmt.Errorf("the PR body has %d characters, more than GitHub's limit of %d", n, prBodyLimit)
+	}
+	if n := lineCount(body); n > prBodyLineLimit {
+		return fmt.Errorf("the PR body has %d lines, more than the limit of %d: make it shorter", n, prBodyLineLimit)
+	}
+	return nil
 }
 
 func lineCount(text []byte) int {

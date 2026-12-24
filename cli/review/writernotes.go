@@ -15,6 +15,9 @@ type Reply struct {
 	Text string
 	// Last is the time of the last line of the transcript.
 	Last time.Time
+	// By is the model and the effort of the last answer, or nil when the
+	// transcript does not give both.
+	By *NotesBy
 }
 
 func LastReply(transcript io.Reader) (Reply, error) {
@@ -36,6 +39,12 @@ func LastReply(transcript io.Reader) (Reply, error) {
 			// A <synthetic> message is Claude Code's own, such as an API error.
 			if m.Model == "<synthetic>" {
 				return
+			}
+			r.By = nil
+			if a := modelAlias.FindStringSubmatch(m.Model); a != nil {
+				if by, err := ParseNotesBy(a[1] + " " + l.Effort); err == nil {
+					r.By = &by
+				}
 			}
 			for _, bl := range blocksOf(m.Content) {
 				text := bl.Text

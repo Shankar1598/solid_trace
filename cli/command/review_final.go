@@ -38,23 +38,41 @@ func reviewFinal(args []string, env Env) int {
 	if err != nil {
 		return fail(err)
 	}
-	record, err := review.ReadFinal(data)
-	if err != nil {
-		return fail(err)
-	}
 	sessionID, ok := agentSessionID(*session, env)
 	if !ok {
 		return fail(errors.New(noAgentSession))
 	}
-	transcript, err := newestTranscript(env.ClaudeProjectsDir, sessionID)
+	link, err := keepRecord(env, sessionID, data)
 	if err != nil {
 		return fail(err)
+	}
+	if link != "" {
+		fmt.Fprintf(env.Stdout, "link: %s\n", link)
+	}
+	return 0
+}
+
+// keepRecord checks a record, writes it to the folder of its Agent session,
+// and prints one line on it. It gives the link of the record's page, or none.
+func keepRecord(env Env, sessionID string, data []byte) (string, error) {
+	record, err := review.ReadFinal(data)
+	if err != nil {
+		return "", err
+	}
+	transcript, err := newestTranscript(env.ClaudeProjectsDir, sessionID)
+	if err != nil {
+		return "", err
 	}
 	projectFolder := filepath.Dir(transcript)
 	path := filepath.Join(projectFolder, sessionID, capture.WrittenWholeFolder, "review-records", recordFileName(record))
 	if err := writeWhole(projectFolder, path, data); err != nil {
-		return fail(err)
+		return "", err
 	}
+	printRecordLine(env, record, path)
+	return recordLink(env, record, sessionID), nil
+}
+
+func printRecordLine(env Env, record review.Record, path string) {
 	fixed := 0
 	for _, f := range record.Findings {
 		if f.Outcome == "fixed" {
@@ -62,10 +80,6 @@ func reviewFinal(args []string, env Env) int {
 		}
 	}
 	fmt.Fprintf(env.Stdout, "record: round %d, %d findings, %d fixed, kept in %s\n", record.Round, len(record.Findings), fixed, path)
-	if link := recordLink(env, record, sessionID); link != "" {
-		fmt.Fprintf(env.Stdout, "link: %s\n", link)
-	}
-	return 0
 }
 
 func recordLink(env Env, record review.Record, sessionID string) string {

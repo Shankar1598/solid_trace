@@ -1,6 +1,6 @@
 # open-pr record
 
-`/solidtrace:open-pr local` runs the final review, makes the digest of the Agent session, has the record-writer write the notes, and writes the Review record with `solidtrace review final` to the folder of the Agent session. Group B adds fields to each run of the record (`base`, `head`, `plugin`, `dropped`, `cost`) and to the record (`notes_by`).
+`/solidtrace:open-pr local` runs the final review, makes the digest of the Agent session, has the record-writer write the notes, and writes the Review record with `solidtrace review record finish --pr` to the folder of the Agent session. Group B adds fields to each run of the record (`base`, `head`, `plugin`, `dropped`, `cost`) and to the record (`notes_by`).
 
 ## Sub-features
 
@@ -21,7 +21,7 @@
 - Pass for B4: `B4` `PASS`. The detail of a `FAIL` gives both sums for each field.
 - Pass for B3: `B3-cli` and `B3` `PASS`.
 - End-to-end (before the release): every line but `INFO` is `PASS`.
-- Proof: `evidence/record-final.json` (the record of `review final`), `record0.json` and `digest.json` (the CLI on the same transcripts), and `results.txt`.
+- Proof: `evidence/record-final.json` (the record that `open-pr` wrote), `record0.json` and `digest.json` (the CLI on the same transcripts), and `results.txt`.
 - Optional live check of B1 in Console: start `verify-solidtrace`, sign the run's CLI in to that stack, and send `record-final.json` with `review final` and a capture, as `verify-solidtrace/features/review-records.md` says. Then read it with `get_review_record`. This skill does not do it.
 
 ## Gotchas

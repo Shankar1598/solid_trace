@@ -273,33 +273,6 @@ func TestReviewFinalWithTwoTranscriptsOfTheSessionWritesToTheFolderOfTheNewer(t 
 	}
 }
 
-func TestTheFinalReplyOfOpenPRWritesTheRecordFile(t *testing.T) {
-	data, err := os.ReadFile(openPRSkill)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, step, _ := strings.Cut(string(data), "## 8. Final reply")
-	step, _, _ = strings.Cut(step, "\n## ")
-	_, block, found := strings.Cut(step, "```bash\n")
-	block, _, _ = strings.Cut(block, "```")
-	if !found || strings.TrimSpace(block) != `solidtrace review final "$dir/record.json"` {
-		t.Fatalf("Expected the Final reply step to give the review final command on the record file, got %q", block)
-	}
-	if step := updatePRStep(t, 8, "final reply"); !strings.Contains(step, "--round <N>") {
-		t.Fatalf("Expected update-pr's final reply to run open-pr's with its round, got %q", step)
-	}
-
-	projects, project := finalProjects(t)
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "record.json"), finalRecord)
-	args := strings.Fields(strings.ReplaceAll(strings.TrimSpace(block), `"$dir/record.json"`, filepath.Join(dir, "record.json")))
-	var stdout, stderr bytes.Buffer
-	code := command.Run(context.Background(), args[1:], command.Env{Stdout: &stdout, Stderr: &stderr, ClaudeProjectsDir: projects, ClaudeSessionID: finalSession})
-	if got, _ := os.ReadFile(recordFile(project, 2, "local:/tmp/pr.md")); code != 0 || string(got) != finalRecord {
-		t.Fatalf("Expected the skill's command to write the record file, got exit %d: %s", code, stderr.String())
-	}
-}
-
 func TestReviewFinalSignedInGivesTheLinkOfTheRecordsPageByItsPROrItsAgentSession(t *testing.T) {
 	config := t.TempDir()
 	if err := (credentials.Store{Dir: config}).Save(credentials.Credentials{InstanceURL: "https://console.example.com/",

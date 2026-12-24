@@ -12,6 +12,8 @@ import (
 
 const (
 	openPRSkill   = "../plugin/skills/open-pr/SKILL.md"
+	prBodyFile    = "../plugin/skills/open-pr/pr-body.md"
+	artifactsFile = "../plugin/skills/open-pr/artifacts.md"
 	updatePRSkill = "../plugin/skills/update-pr/SKILL.md"
 )
 
@@ -22,7 +24,7 @@ var (
 
 func skillArtifactCommand(t *testing.T, home string) ([]string, string) {
 	t.Helper()
-	data, err := os.ReadFile(openPRSkill)
+	data, err := os.ReadFile(artifactsFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +42,7 @@ func skillArtifactCommand(t *testing.T, home string) ([]string, string) {
 		}
 	}
 	if len(commands) != 1 {
-		t.Fatalf("%s has %d lines that start `solidtrace artifact add ` in a ```bash block, want 1: the test runs that line", openPRSkill, len(commands))
+		t.Fatalf("%s has %d lines that start `solidtrace artifact add ` in a ```bash block, want 1: the test runs that line", artifactsFile, len(commands))
 	}
 	return shellWords(t, commands[0], home), text
 }
@@ -129,7 +131,7 @@ func TestTheArtifactCommandOfTheOpenPRSkillUploadsAndPrintsTheLineThatTheSkillRe
 		}
 	}
 	if len(examples) != 1 || !artifactLine.MatchString(examples[0]) {
-		t.Errorf("%s: the example lines of the output are %q, want one with the form of the real line, in a sentence of the form \"for example `<link> <type> <size>`\": the test reads that sentence", openPRSkill, examples)
+		t.Errorf("%s: the example lines of the output are %q, want one with the form of the real line, in a sentence of the form \"for example `<link> <type> <size>`\": the test reads that sentence", artifactsFile, examples)
 	}
 }
 
@@ -137,7 +139,7 @@ func TestTheArtifactCommandOfTheOpenPRSkillToAnOldServerPrintsNoLinkAndTheMessag
 	words, text := skillArtifactCommand(t, t.TempDir())
 	m := oldServer.FindStringSubmatch(text)
 	if m == nil {
-		t.Fatalf("%s has no sentence of the form \"an old SolidTrace server says `<message>`\": the test reads the message from that sentence", openPRSkill)
+		t.Fatalf("%s has no sentence of the form \"an old SolidTrace server says `<message>`\": the test reads the message from that sentence", artifactsFile)
 	}
 	t.Chdir(t.TempDir())
 	writeNamedFiles(t, words)
@@ -189,8 +191,8 @@ func updatePRStep(t *testing.T, n int, heading string) string {
 
 func TestTheUpdatePRSkillKeepsOnlyTheEarlierArtifactLinksThatStillProveThePRAndUploadsOnlyTheFilesOfItsRound(t *testing.T) {
 	step := updatePRStep(t, 6, "write the PR")
-	if !strings.Contains(skillStep(t, openPRSkill, "Write the PR"), "\n**The Artifacts.**") {
-		t.Errorf("%s › Write the PR has no part that starts \"**The Artifacts.**\", which update-pr follows to upload the files of its round", openPRSkill)
+	if !strings.Contains(step, "open-pr/pr-body.md") {
+		t.Errorf("%s › Step 6 does not name pr-body.md, which says how to write the body and where to upload its files", updatePRSkill)
 	}
 	for _, sentence := range []string{
 		"Keep the link of an Artifact of the earlier body only when its file still shows how the PR works now.",

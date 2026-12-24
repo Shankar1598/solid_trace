@@ -317,7 +317,7 @@ What bare `solidtrace` prints, and what the plugin's `SessionStart` hook gives t
 _Avoid_: dashboard, status page
 
 **Review record**:
-The record of a PR's reviews that the `open-pr` and `update-pr` skills write to a file in the folder of the **Agent session** with `solidtrace review final`, at the end of the Agent session (in an older Agent session, at the end of its final reply): each review run, each finding with every decision on it and its outcome, the problems that a person, an agent or a test run found and the reviews missed, and the confirmations. Each `update-pr` writes the next round of the same PR. SolidTrace keeps it from the uploaded Agent session, and the newest round is the PR's record.
+The record of a PR's reviews that the `open-pr` and `update-pr` skills write to a file in the folder of the **Agent session** with `solidtrace review record finish`, at the end of the Agent session (in an older Agent session, at the end of its final reply): each review run, each finding with every decision on it and its outcome, the problems that a person, an agent or a test run found and the reviews missed, and the confirmations. Each `update-pr` writes the next round of the same PR. SolidTrace keeps it from the uploaded Agent session, and the newest round is the PR's record.
 _Avoid_: PR record, review report, findings record
 
 **Tracker ticket**:
@@ -528,7 +528,7 @@ _Avoid_: command, mention, slash command
 - An **Instance admin** sets the install's email, which every **Organization**'s mail is sent with
 - An **Organization** with **Require two-factor** admits only members who have **Two-factor**, with an **Authenticator app** or a **Passkey**
 - An **Agent session** belongs to its **Organization**'s **Agent Project**; an engineer's own Agent session has no **Run**, and is recorded only in a **Captured repository**
-- A **Review record** comes from the file that `solidtrace review final` writes in the folder of an **Agent session** (in an older Agent session, from its final reply). That file uploads with the Agent session. The Review record is in the same **Agent Project**, with the same **Retention**
+- A **Review record** comes from the file that `solidtrace review record finish` writes in the folder of an **Agent session** (in an older Agent session, from its final reply). That file uploads with the Agent session. The Review record is in the same **Agent Project**, with the same **Retention**
 - A **Review record** names the **Tracker tickets** of its PR, the newest result of each of their **Acceptance criteria** with the older ones, and the **Build decisions** of its sessions
 - An **Acceptance criterion** that is not proved has a finding in the **Review record**; one that is moved names the **Build decision** that moved it
 - An **Agent session** has the **Agent tasks** that its agent and its subagents keep with `solidtrace task`, in one file that uploads with the Agent session

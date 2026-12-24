@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,11 +71,7 @@ func reviewDigest(args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace review digest: --skills: %v\n", err)
 		return 2
 	}
-	type source struct {
-		id, path  string
-		subagents []string
-	}
-	var sources []source
+	var sources []digestSource
 	for _, id := range sessions {
 		path, err := sessionTranscript(env.ClaudeProjectsDir, id)
 		if several := (severalTranscripts{}); errors.As(err, &several) {
@@ -85,22 +82,39 @@ func reviewDigest(args []string, env Env) int {
 			fmt.Fprintf(env.Stderr, "solidtrace review digest: %v\n", err)
 			return 1
 		}
-		subagents, _ := filepath.Glob(filepath.Join(filepath.Dir(path), id, "subagents", "*.jsonl"))
-		sources = append(sources, source{id, path, subagents})
+		sources = append(sources, sourceOf(id, path))
 	}
 	for _, path := range files {
-		sources = append(sources, source{trimExt(filepath.Base(path)), path, nil})
+		sources = append(sources, digestSource{trimExt(filepath.Base(path)), path, nil})
 	}
+	digest, err := digestOf(sources, pattern)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace review digest: %v\n", err)
+		return 1
+	}
+	return printJSON(env, "review digest", digest)
+}
+
+type digestSource struct {
+	id, path  string
+	subagents []string
+}
+
+func sourceOf(id, transcript string) digestSource {
+	subagents, _ := filepath.Glob(filepath.Join(filepath.Dir(transcript), id, "subagents", "*.jsonl"))
+	return digestSource{id, transcript, subagents}
+}
+
+func digestOf(sources []digestSource, skills *regexp.Regexp) (review.Digest, error) {
 	var digests []review.Digest
 	for _, s := range sources {
-		d, err := readDigest(s.path, s.id, pattern, s.subagents)
+		d, err := readDigest(s.path, s.id, skills, s.subagents)
 		if err != nil {
-			fmt.Fprintf(env.Stderr, "solidtrace review digest: %v\n", err)
-			return 1
+			return review.Digest{}, err
 		}
 		digests = append(digests, d)
 	}
-	return printJSON(env, "review digest", review.Merge(digests...))
+	return review.Merge(digests...), nil
 }
 
 func readDigest(path, id string, skills *regexp.Regexp, subagentPaths []string) (review.Digest, error) {
@@ -127,11 +141,15 @@ func readDigest(path, id string, skills *regexp.Regexp, subagentPaths []string) 
 	return d, nil
 }
 
-func printJSON(env Env, verb string, v any) int {
-	out := json.NewEncoder(env.Stdout)
+func writeJSON(w io.Writer, v any) error {
+	out := json.NewEncoder(w)
 	out.SetEscapeHTML(false)
 	out.SetIndent("", "  ")
-	if err := out.Encode(v); err != nil {
+	return out.Encode(v)
+}
+
+func printJSON(env Env, verb string, v any) int {
+	if err := writeJSON(env.Stdout, v); err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
 		return 1
 	}

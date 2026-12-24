@@ -157,7 +157,7 @@ class Lock:
 
 def child_env(extra):
     """This environment without the variables of the Claude Code session that runs this
-    script: CLAUDE_CODE_SESSION_ID would make `review final` write to that session."""
+    script: CLAUDE_CODE_SESSION_ID would make `review record finish` write to that session."""
     env = {k: v for k, v in os.environ.items() if not (k.startswith("CLAUDE") and k != "CLAUDE_CONFIG_DIR")}
     env.update(extra)
     return env
@@ -659,7 +659,7 @@ def cmd_run(a):
         set_meta(run, claude_exit=code, claude_seconds=round(time.time() - t0, 1), usage_after=usage_now())
         say(f"claude ended: exit {code} after {time.time() - t0:.0f} s")
         copy_transcripts(run)
-        for d in tmp.glob("tmp.*"):  # the skills' own folders: record.json, notes.json, body.md
+        for d in tmp.glob("tmp.*"):  # the skills' own folders: digest.json, record.json, body.md
             if d.is_dir():
                 shutil.copytree(d, ev / "skill-files" / d.name, symlinks=True)
         if (repo / ".git/solidtrace-pr").is_dir():  # open-pr local's PR file; git does not track it
@@ -1074,13 +1074,13 @@ def check_b3(run, s, cli, env, m):
                      f"{'not 0' if want == 'refused' else '0 and notes_by ' + json.dumps(want)}  {detail}")
     out.append(("PASS" if ok else "FAIL", "B3-cli", f"{sum(c.startswith('    ok') for c in cases)} of {len(cases)} cases as the plan says"))
     out += [("", "", c) for c in cases]
-    # The record that open-pr wrote with review final.
+    # The record that open-pr kept.
     finals = sorted(glob.glob(str(ev / "claude/projects/*" / m["session"] / "solidtrace/review-records/*.json")))
     if m.get("scenario") not in ("open-pr", "acceptance"):
         out.append(("N/A", "B3", f"open-pr did not run (scenario {m.get('scenario')})"))
         return out
     if not finals:
-        out.append(("FAIL", "B3", "open-pr wrote no record with review final"))
+        out.append(("FAIL", "B3", "open-pr kept no record"))
         return out
     rec = json.loads(Path(finals[-1]).read_text())
     shutil.copy(finals[-1], ev / "record-final.json")
@@ -1117,7 +1117,7 @@ def check_acceptance(run, s, calls, cli):
     out = []
     final = ev / "record-final.json"
     if not final.exists():
-        return [("FAIL", "ACC", "open-pr wrote no record with review final")]
+        return [("FAIL", "ACC", "open-pr kept no record")]
     rec = json.loads(final.read_text())
     tickets = rec.get("tickets") or []
     t = next((t for t in tickets if t.get("id") == "ACME-12"), None)

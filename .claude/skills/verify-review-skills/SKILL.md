@@ -19,7 +19,7 @@ VR="$(git rev-parse --show-toplevel)/.claude/skills/verify-review-skills/bin/ver
 
 - **One headless run at a time on this box** (4 CPUs, 16 GB). `contract` and `run` take a lock (`~/.cache/solid-trace/verify-review/headless.lock`) and refuse to start while another holds it. Do not start a second run in another way.
 - **Each run has its own fixture**, outside the checkout and outside `/tmp`: `~/.cache/solid-trace/verify-review/runs/<id>/work/fixture`. A fixture is a new git repository with no remote, so it is not a Captured repository. The run's CLI gets an empty `SOLIDTRACE_CONFIG_DIR`, so it is not signed in, and `solidtrace capture` (from the copy's hooks) uploads nothing.
-- **The child `claude` gets none of the `CLAUDE*` variables of the session that starts it.** If it got `CLAUDE_CODE_SESSION_ID`, `review final` would write the record into the folder of the wrong Agent session.
+- **The child `claude` gets none of the `CLAUDE*` variables of the session that starts it.** If it got `CLAUDE_CODE_SESSION_ID`, `review record finish --pr` would write the record into the folder of the wrong Agent session.
 - **The installed solidtrace plugin is turned off for the run's session only**, with `--settings '{"enabledPlugins":{"solidtrace@<marketplace>":false}}'`. Never run `claude plugin disable` or edit `~/.claude/settings.json` for this: that changes every session of the user. `CLAUDE_CONFIG_DIR` does not isolate project settings, so the run's cwd is the fixture, not the checkout.
 - **`--permission-mode bypassPermissions` is only for the fixture.** The run's cwd is the fixture, and the prompt tells the agent not to push.
 - The run's transcripts go to the real `~/.claude/projects/<slug of the fixture>*/`, because the run uses the user's Claude Code sign-in. `cleanup` deletes only the folders whose name starts with the slug of this run's fixture.
@@ -54,7 +54,7 @@ There is no server. A check is one headless `claude -p` session.
 5. It runs `claude -p` in the fixture as `sonnet medium` (`--lead`), with the prompt `fixture/prompts/<scenario>.md` and the rules: no person can answer, decide and go on, do not push. The scenarios:
    - `code-review`: the step `paging-01`, with fixes and `review fixed`.
    - `deep-review`: the typed command `/solidtrace:deep-review` (the skill has `disable-model-invocation`, so only a typed command runs it).
-   - `open-pr` (default): `code-review` as above, then `open-pr local unattended`. This is the end-to-end check: deep-review, the final reviewers, the record-writer and `review final`.
+   - `open-pr` (default): `code-review` as above, then `open-pr local unattended`. This is the end-to-end check: deep-review, the final reviewers, the record-writer and `review record start` and `finish`.
    - `acceptance`: the prompt gives the tracker ticket ACME-12 as text (no tracker tool), with 3 acceptance criteria, and the person's choice between two designs of the cursor, which the lead records as a decision block. Then `open-pr local unattended`. The seed `id <= before` breaks AC2 (each record exactly once), so its checker must find AC2 `not_proved`, the lead must fix it, and a second acceptance run must prove it.
 6. It copies the transcripts and a git bundle of the fixture into the evidence, runs the checks, prints the token report, and cleans up (not with `--keep`).
 
@@ -86,11 +86,11 @@ There is no UI to click. The headless session is the user path: a person types t
 | `B2-record` | Each run from a block has the block's `dropped` list. | B2 |
 | `B4` | Each run from a block has `cost`. Its four token counts equal this check's own sum, its `seconds` is within 1 s, and the sum of the runs is not more than the session's tokens. The span starts at the latest of a review skill start, a solidtrace skill line, a read of a solidtrace skill's `SKILL.md` (a Read call, or a Bash call whose text has a `…/solidtrace/<version>/skills` path and names `SKILL.md`), and the writer's block before it. It ends at the result line of the block's call. The rule is in `span_cost` in `bin/verify-review`. | B4 |
 | `B3-cli` | `notes_by` says who wrote the notes, so the cases give the smallest notes file (`evidence/notes-min.json`). `--notes F --notes-by "sonnet medium"`: accepted, with `notes_by` `{model: sonnet, effort: medium, plugin}` (plugin = the version of the latest versioned solidtrace skill load of the session, of any skill: the copy's version in each scenario of this skill). `--notes F` with `"sonnet"` or `"gpt high"`: refused. `--notes F` with no `--notes-by`: `notes_by` null (an older open-pr). `--notes-by` with no `--notes`: refused. Neither: `notes_by` null. | B3 |
-| `B3` | The record that `open-pr` wrote with `review final` has `notes_by` `{model, effort, plugin}`, equal to the record-writer's subagent transcript and to the copy's version. `N/A` when open-pr did not run. | B3 |
+| `B3` | The record that `open-pr` wrote with `review record finish --pr` has `notes_by` `{model, effort, plugin}`, equal to the record-writer's subagent transcript and to the copy's version. `N/A` when open-pr did not run. | B3 |
 | `ACC-ticket`, `ACC-criteria` | `acceptance` scenario: the record's `tickets` has ACME-12 with its title, and `acceptance` has AC1 to AC3. | tickets-and-acceptance |
 | `ACC-flow` | AC2 went `not_proved`, with an acceptance finding whose outcome is `fixed` by a fix event, then `proved` in a later acceptance run. | tickets-and-acceptance |
 | `ACC-checker` | Each acceptance run names one reviewer, `acceptance`, on `sonnet` (the role's default), and a checker subagent that read `open-pr/acceptance.md` ran on Sonnet. | tickets-and-acceptance |
-| `ACC-decision`, `ACC-check` | The record has a `decisions` entry with `by: person`, and `review check` passes on the record of `review final`. | tickets-and-acceptance |
+| `ACC-decision`, `ACC-check` | The record has a `decisions` entry with `by: person`, and `review check` passes on this record. | tickets-and-acceptance |
 | `ACC-pr` | The local PR file (`evidence/solidtrace-pr/`) has the `Tickets:` line, a row of the Verification table for each criterion, and only the `##` sections of pstack's Opening a PR, in their order, with Why, What changed and Verification. | tickets-and-acceptance |
 | `copy` | Each solidtrace skill line of the session is under the plugin copy, not the installed plugin. | T6 |
 | `run` | `claude` ended with no error. | |
@@ -108,9 +108,9 @@ Everything goes to `~/.cache/solid-trace/verify-review/runs/<id>/evidence/`, out
 
 - `results.txt`: the check lines. `meta.json` (one folder up): the checkout, its HEAD, if `cli/` had changes, the session id, the plugin copy and its version, the fixture's base and head, the claude exit and time, `usage.json` before and after, and the result.
 - `claude-stream.jsonl` (run) or `claude-result.json` (contract): the output of `claude -p`.
-- `claude/projects/<slug>/<session>.jsonl`, `<session>/subagents/*`, and `<session>/solidtrace/review-records/round-*.json`: the transcripts and the record that `review final` wrote.
+- `claude/projects/<slug>/<session>.jsonl`, `<session>/subagents/*`, and `<session>/solidtrace/review-records/round-*.json`: the transcripts and the record that `review record finish --pr` wrote.
 - `fixture.bundle`: the fixture's git history. `git clone <bundle>` gives it back.
-- `skill-files/tmp.*/`: the folder that `open-pr` made with `mktemp -d` (the child's `TMPDIR` is `work/tmp`): `record0.json`, `notes.json`, `record.json`, `body.md`.
+- `skill-files/tmp.*/`: the folder that `open-pr` made with `mktemp -d` (the child's `TMPDIR` is `work/tmp`): `sessions-used.json`, `digest.json`, `record0.json`, `record.json`, `body.md`.
 - `solidtrace-pr/`: the local PR file that `open-pr local` wrote in the fixture's Git folder.
 - `cli-cases.json`, `digest.json`, `record0.json` (`review record` with no notes), `record-final.json` (the record of `open-pr`), `prompt.md`.
 - `contract-lines.jsonl` (contract): 3 lines for the Go unit tests, with paths changed to `/work/repo` and `/home/user`: a lead assistant line of a message with two lines, a subagent assistant line with `agentId` and `effort: low`, and the skill line.
@@ -119,7 +119,7 @@ Proof standards:
 
 - The real user path is a skill that a person types in Claude Code. Do not call `review block` with blocks that you wrote by hand and call that a proof of a skill. The `*-cli` cases are proofs of the CLI only.
 - Capture the action and the state: the transcripts hold each call and its output; the record holds the result.
-- Check the side effects: the fixture's commits (from the bundle), the record file that `review final` wrote, and the subagent transcripts.
+- Check the side effects: the fixture's commits (from the bundle), the record file that `review record finish --pr` wrote, and the subagent transcripts.
 - No mocks. The one fake is `bin/fake/claude`, and only `contract --self-test` uses it, to prove that the check fails when a fact breaks.
 - Name the lines and the scenario when you report. A PR's live check passes only when its own lines are `PASS` in a run of that PR's checkout.
 

@@ -38,19 +38,13 @@ func reviewNotes(args []string, env Env) int {
 	if err != nil {
 		return fail(err)
 	}
-	agent, reply, err := newestRecordWriter(filepath.Join(filepath.Dir(transcript), sessionID, "subagents"))
+	agent, reply, err := newestRecordWriter(transcript, sessionID)
 	if err != nil {
 		return fail(err)
 	}
-	if agent == "" {
-		return fail(fmt.Errorf("the Agent session %s has no %s subagent", sessionID, recordWriter))
-	}
-	if reply == "" {
-		return fail(fmt.Errorf("the %s %s has not replied to its last message", recordWriter, agent))
-	}
-	notes, err := review.NotesOf(reply)
+	notes, err := notesFrom(agent, reply, sessionID)
 	if err != nil {
-		return fail(fmt.Errorf("the %s %s: %w", recordWriter, agent, err))
+		return fail(err)
 	}
 	if _, err := fmt.Fprintln(env.Stdout, notes); err != nil {
 		return fail(err)
@@ -58,18 +52,31 @@ func reviewNotes(args []string, env Env) int {
 	return 0
 }
 
+func notesFrom(agent string, reply review.Reply, sessionID string) (string, error) {
+	switch {
+	case agent == "":
+		return "", fmt.Errorf("the Agent session %s has no %s subagent", sessionID, recordWriter)
+	case reply.Text == "":
+		return "", fmt.Errorf("the %s %s has not replied to its last message", recordWriter, agent)
+	}
+	notes, err := review.NotesOf(reply.Text)
+	if err != nil {
+		return "", fmt.Errorf("the %s %s: %w", recordWriter, agent, err)
+	}
+	return notes, nil
+}
+
 // newestRecordWriter gives the record writer that worked last, also when it
 // has no reply: the notes of an older one are not the notes of this record.
-func newestRecordWriter(folder string) (agent, reply string, err error) {
-	metas, err := filepath.Glob(filepath.Join(folder, "agent-*.meta.json"))
+func newestRecordWriter(transcript, sessionID string) (agent string, newest review.Reply, err error) {
+	metas, err := filepath.Glob(filepath.Join(filepath.Dir(transcript), sessionID, "subagents", "agent-*.meta.json"))
 	if err != nil {
-		return "", "", err
+		return "", newest, err
 	}
-	var newest review.Reply
 	for _, path := range metas {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return "", "", err
+			return "", newest, err
 		}
 		var meta struct {
 			AgentType string `json:"agentType"`
@@ -80,13 +87,13 @@ func newestRecordWriter(folder string) (agent, reply string, err error) {
 		base := strings.TrimSuffix(path, ".meta.json")
 		r, err := lastReply(base + ".jsonl")
 		if err != nil {
-			return "", "", err
+			return "", newest, err
 		}
 		if agent == "" || r.Last.After(newest.Last) {
 			agent, newest = strings.TrimPrefix(filepath.Base(base), "agent-"), r
 		}
 	}
-	return agent, newest.Text, nil
+	return agent, newest, nil
 }
 
 func lastReply(path string) (review.Reply, error) {

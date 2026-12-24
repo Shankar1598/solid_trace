@@ -303,7 +303,7 @@ func TestEachSkillFindsPstackWithThePluginsLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"autobuild/SKILL.md", "autobuild-feature/SKILL.md", "explain-pr/SKILL.md", "open-pr/SKILL.md", "same-page/video.md",
+	want := []string{"autobuild/SKILL.md", "autobuild-feature/SKILL.md", "explain-pr/SKILL.md", "open-pr/SKILL.md", "open-pr/pr-body.md", "same-page/video.md",
 		"tutorial/SKILL.md", "understand/SKILL.md"}
 	if !slices.Equal(using, want) {
 		t.Errorf("the skills that use the lookup are %v, want %v", using, want)
@@ -322,10 +322,10 @@ func TestTheSkillFilesHaveTheirNamesAndNoBrokenLinkReferenceOrBlock(t *testing.T
 
 // After a compaction, Claude Code keeps the first 20,000 characters of a skill: its folder, its text with the values
 // in place, and the arguments, which come last when the text has no $ARGUMENTS. A long build goes through a compaction,
-// so its steps must fit, with some room for the arguments.
-func TestTheSkillOfALongBuildFitsInWhatACompactionKeeps(t *testing.T) {
+// and so does its open-pr, so their steps must fit, with some room for the arguments.
+func TestTheSkillsOfALongBuildFitInWhatACompactionKeeps(t *testing.T) {
 	const kept, roomForArguments = 20_000, 1_500
-	for _, skill := range []string{"autobuild-feature"} {
+	for _, skill := range []string{"autobuild-feature", "open-pr"} {
 		data, err := os.ReadFile(filepath.Join(pluginDir, "skills", skill, "SKILL.md"))
 		if err != nil {
 			t.Fatal(err)

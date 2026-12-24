@@ -401,6 +401,7 @@ type line struct {
 	AgentID          string          `json:"agentId"`
 	IsMeta           bool            `json:"isMeta"`
 	IsCompactSummary bool            `json:"isCompactSummary"`
+	Effort           string          `json:"effort"`
 	Origin           *origin         `json:"origin"`
 	Message          json.RawMessage `json:"message"`
 	Attachment       json.RawMessage `json:"attachment"`

@@ -91,12 +91,12 @@ The final review of `open-pr` saw the PR up to the last reviewed head (step 1). 
 
 ## Step 4: the record and the push
 
-- **The record.** Pass `--round <N>` to `solidtrace review record`, not `--round 1`.
+- **The record.** As in `open-pr`, with the record writer too, but add `--round <N>` to `solidtrace review record start`.
 - **The push.** Run `git push`, and wait for its result. When it fails, stop before step 7, and tell the person why. In local mode, skip the push.
 
 ## Step 6: write the PR
 
-Write the body from this round's record, for the PR as it is now. Where a fix of this round changes what a bullet of **What changed** says, write that bullet again. Keep the link to the Review record from the earlier body: each round has the same page.
+Write the body as `${CLAUDE_SKILL_DIR}/../open-pr/pr-body.md` says, from this round's record, for the PR as it is now. Where a fix of this round changes what a bullet of **What changed** says, write that bullet again. Keep the link to the Review record from the earlier body: each round has the same page.
 
 Show the fixes after human review in two places:
 
@@ -113,4 +113,4 @@ Do not open a PR. Change the body of the open PR (Change the PR body).
 
 ## Step 8: final reply
 
-Use `--round <N>`. Also give under **Proof**, one line for each issue: its id, whether it was made or to fix, and its commit. Give the files that you committed for the person, and each change that you made to a fix of the person. With no `link:` line, give the cause as step 8 of `open-pr` says.
+Also give under **Proof**, one line for each issue: its id, whether it was made or to fix, and its commit. Give the files that you committed for the person, and each change that you made to a fix of the person. With no `link:` line, give the cause of the `no link:` line, as step 8 of `open-pr` says.
