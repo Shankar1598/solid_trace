@@ -602,7 +602,7 @@ solidtrace schedules delete ID
 		},
 		{
 			name:     "review",
-			synopsis: "review sessions|digest|check|record|fixed|block|findings|final|models  The tools of the review skills",
+			synopsis: "review sessions|digest|check|record|fixed|block|findings|notes|final|models  The tools of the review skills",
 			run:      reviewCommand,
 			help: `solidtrace review sessions [--branch B] [--base REF] [--session ID] [--days N] [--all]
     Print as JSON the Agent sessions on this machine that link to the PR
@@ -734,6 +734,13 @@ solidtrace review findings FILE... [--bugs]
     findings with the category correctness, spec, security,
     availability, performance or data-loss, and no trailer. Exit 1 with
     each problem on stderr, and no findings, when a FILE is not valid.
+solidtrace review notes [--session ID]
+    Print the notes for review record --notes: the last json block of
+    the last reply of the solidtrace:record-writer subagent that worked
+    last in the Agent session (--session, else
+    ` + ClaudeSessionEnv + `). Exit 1 when there is no such subagent, when
+    it has not replied to its last message, or when its last reply has
+    no json block or has JSON that is not valid.
 solidtrace review final FILE [--session ID]
     Check the review record of a PR in FILE (version 2, as review
     record writes it), and write it with a rename to
