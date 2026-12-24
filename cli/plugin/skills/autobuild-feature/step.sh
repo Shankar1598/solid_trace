@@ -15,7 +15,7 @@
 #   step.sh <run> brief <ticket|branch> <role> [findings file]
 #
 # <run> is <git common dir>/solidtrace-autobuild/<feature branch>. init prints it. The script finds the checkouts
-# from it, so each verb but init runs from any folder. The feature checkout is the worktree that has the feature
+# from it, so each verb but init and close runs from any folder. The feature checkout is the worktree that has the feature
 # branch. A ticket's worktree has the branch <feature branch>-<ticket>. "branch" is the whole feature branch: the
 # work after the last ticket. It has no stage and no record.
 #
@@ -38,7 +38,8 @@
 #           "branch" runs each test with 'solidtrace check', so that the PR shows its result.
 # fail      adds a fail of an agent's work to <run>/fails.tsv, and prints what comes next. The count is that of the
 #           agent with that model in that ticket. <agent> is its role, with a number for a later agent of the role.
-# close     moves the feature branch forward to the ticket's last commit, and removes its worktree and branch.
+# close     moves the feature branch forward to the ticket's last commit, and removes its worktree and branch. It
+#           does not run from a folder of that worktree.
 # status    prints the stage and the next step of each ticket.
 # brief     prints what an agent of the role needs to start.
 #
@@ -529,6 +530,9 @@ close() {
   local r wt out tb=$feature-$ticket no="Nothing changed."
   find_root branch
   local feature_root=$root
+  wt=$(listed "$tb")
+  # Else the shell of the lead stands in a folder that is gone.
+  [[ -z $wt || $(pwd -P)/ != "$wt"/* ]] || die 1 "close $ticket: this shell is in the worktree that close removes: run cd $feature_root first. $no"
   cd "$feature_root" || exit 1
   if [[ $stage == "done" ]]; then
     if [[ -z $(listed "$tb") ]] && ! exists "$feature_root" "$tb"; then
@@ -622,7 +626,9 @@ brief() {
       body="Write the design note: $run/design.md
 Write one file for each ticket: $run/tickets/<ticket>.md
 Add the paths of each ticket, where <repository> is . or the path of a submodule:
-  $(printf '%q %q' "$here/step.sh" "$run") add <ticket> <repository> path <prefix>..."
+  $(printf '%q %q' "$here/step.sh" "$run") add <ticket> <repository> path <prefix>...
+Add a command that a new worktree needs before the tests run:
+  $(printf '%q %q' "$here/step.sh" "$run") add branch . setup <command>"
       ;;
     *)
       if [[ $ticket != branch ]]; then

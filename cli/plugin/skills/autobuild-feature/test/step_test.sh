@@ -234,6 +234,9 @@ check "close refuses a commit that no guard saw" \
   '((code == 1)) && errs "run guard T1" && [[ -z $log && $(stage T1) == review && $(tip "$top") == "$base" ]]'
 step guard T1
 echo x >"$W/app/open.txt"
+from=$W/app step close T1
+check "close refuses to run from the worktree that it removes" \
+  '((code == 1)) && errs "run cd $top first" && [[ -z $log && -e $W/.git && $(stage T1) == review ]]'
 step close T1
 check "close refuses a worktree with a change that is not committed" '((code == 1)) && errs "app/open.txt" && [[ -z $log && -e $W/app/open.txt ]]'
 rm "$W/app/open.txt"
@@ -585,7 +588,8 @@ check "the brief of the product agent has worker.md first, and the ask" \
 step brief branch designer
 check "the brief of the designer has the ask, the criteria, and where to write" \
   'has "- $run/ask.md" && has "- $run/acceptance.md" && has "Write the design note: $run/design.md" &&
-   has "Write one file for each ticket: $run/tickets/<ticket>.md" && has "$S $run add <ticket> <repository> path <prefix>..."'
+   has "Write one file for each ticket: $run/tickets/<ticket>.md" && has "$S $run add <ticket> <repository> path <prefix>..." &&
+   has "$S $run add branch . setup <command>"'
 touch "$run/design.md" "$run/tickets/T1.md" "$run/tickets/T2.md"
 step add T2 . path docs/
 upto build
