@@ -1,11 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { ORG, PROJECT } from '../support/data'
 import { logCount, openLogs, streamRows } from '../support/logs'
-import { field, fixture, ingest, inspector, key, logsSince, postOtlp } from '../support/otlp'
+import { collectorLogs, field, ingest, inspector, key, logsSince, postOtlp } from '../support/otlp'
 import { watchErrors } from '../support/screens'
 
-const protobuf = fixture('collector.pb')
-const json = fixture('collector.json')
+const { protobuf, json } = collectorLogs()
 const LOGS_PER_REQUEST = 3
 
 const checkoutLogs = () => logsSince('2026-11-22', `['${PROJECT}']\n| where service == "checkout"`)
