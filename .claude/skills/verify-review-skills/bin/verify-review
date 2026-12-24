@@ -554,6 +554,10 @@ def cli_cases(cli, repo, base, head, env):
 
     def run_case(body, cwd=repo):
         r = subprocess.run([str(cli), "review", "block"], cwd=cwd, env=env, input=body, capture_output=True, text=True)
+        printed = "".join(FENCE.findall(r.stdout))
+        names = re.findall(r'"(?:base|head|commit)":\s*"([^"]*)"|covered by ([^"]*)"', printed)
+        if r.returncode == 0 and not all(re.fullmatch(r"[0-9a-f]{40}", a or b) for a, b in names):
+            return -1, f"it printed a commit that is not a full hash: {names}"
         return r.returncode, (r.stderr.strip().splitlines() or [""])[0][:140]
 
     out = []
@@ -575,11 +579,11 @@ def cli_cases(cli, repo, base, head, env):
             ("base $(git rev-parse main)", block(b="$(git rev-parse main)"), 1, None),
             ("base padded with zeros", block(b=base[:8] + "0" * 32), 1, None),
             ("base made up (40 hex)", block(b="4299fe5b05c3d6b8d0f3e6b1e2f5a4c3b2a1d0e9"), 1, None),
-            ("base main (a branch name)", block(b="main"), 1, None),
-            ("head short (8 hex)", block(h=head[:8]), 1, None),
+            ("base main (a branch name), printed as its full hash", block(b="main"), 0, None),
+            ("head short (8 hex), printed as its full hash", block(h=head[:8]), 0, None),
             ("head empty", block(h=""), 1, None),
             ("base not an ancestor of head", block(b=head, h=base), 1, None),
-            ("covered by a short hash", block(skipped=f"covered by {head[:8]}"), 1, None),
+            ("covered by a short hash, printed as its full hash", block(skipped=f"covered by {head[:8]}"), 0, None),
             ("fix commit padded with zeros", update(base[:8] + "0" * 32), 1, None),
             ("fix commit $C", update("$C"), 1, None),
             ("control outside a repository", block(), 1, norepo),

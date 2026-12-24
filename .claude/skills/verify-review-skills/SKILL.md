@@ -75,7 +75,7 @@ There is no UI to click. The headless session is the user path: a person types t
 | Line | What it checks | Plan |
 |---|---|---|
 | `F1`…`F6` | The Claude Code facts (contract only). `F5` is `INFO`: it records the effort of a subagent with no effort. | P0 |
-| `A1-cli` | Blocks with one bad value each, in the fixture: 7 values of H3, a base that is not an ancestor, `covered by` a short hash, a padded fix commit, `$C`, and the control outside a repository. Each must exit 1, the control in the fixture 0. | A1 |
+| `A1-cli` | Blocks with one value each, in the fixture. Exit 1: a value that is not a commit, a base that is not an ancestor, a padded fix commit, `$C`, and the control outside a repository. Exit 0, with the full hash in the printed block: the control, a branch name and a short hash. | A1 |
 | `A1` | Each `review block` and `review fixed` call of the session (exit code, refusal), then: each base, head and fix commit of each accepted block is the full hash of a fixture commit, and the base is an ancestor of the head. A run of `code-review` or `open-pr` must also have a `review fixed` call that passed. | A1 |
 | `A2-toml` | Each role of each block ran at its line of the fixture's `review.toml`, with `inherit` = the lead's alias and effort (T5), an alias with no effort = `high` (T5), and no line for `bugs-and-spec` = `inherit high+`, the lead's effort or `high`, the higher (D4). The fixture sets `code-quality` and `verifier` to `sonnet low`, as A2's live check asks. | A2 |
 | `A2-cli` | The five levels are accepted; `default`, `XHIGH`, `ultra` and the model `gpt` are refused. | A2 |

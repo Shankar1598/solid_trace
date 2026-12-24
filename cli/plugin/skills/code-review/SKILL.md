@@ -42,13 +42,13 @@ Spawn these in one message, so they run at the same time:
 
 Run `solidtrace review models` one time. Pass each reviewer the `model` and `effort` of its line, as [models.md](models.md) says.
 
-Each prompt gives the diff command, the commit list, the changed files, the rule sections mapped to that reviewer, and this line: "Read `${CLAUDE_SKILL_DIR}/reviewers.md`, follow its contract and the section for `<reviewer>`." Add the spec's full text for `bugs-and-spec`.
+Make a folder for this run's findings: `dir=$(mktemp -d)`. Each prompt gives the diff command, the commit list, the changed files, the rule sections mapped to that reviewer, and this line: "Read `${CLAUDE_SKILL_DIR}/reviewers.md`, follow its contract and the section for `<reviewer>`. Write your findings to `<dir>/<reviewer>.json`." Add the spec's full text for `bugs-and-spec`.
 
-Done when every reviewer has returned.
+Done when every reviewer has returned. Then read what they found, one time: `solidtrace review findings "$dir"/*.json`. When it refuses a file, resume its reviewer with the problem. When the CLI does not know the command (`give digest, sessions, …`, from a CLI older than this plugin), read the files themselves, and write the whole block, as [findings.md](findings.md) › With no files says.
 
 ## 4. Decide each finding
 
-Number the findings `F1`, `F2` and on, after the highest id of the earlier blocks in this session. When a finding has the same root cause as an earlier one, keep the earlier id and add a `refound` event.
+Each finding has a source, its reviewer and its number, such as `tests:2`. Give it an id, `F1`, `F2` and on, after the highest id of the earlier blocks in this session. When a finding has the same root cause as an earlier one, keep the earlier id and add a `refound` event.
 
 Give each finding one decision, with a one-line `why` for every decision but `fix`:
 
@@ -62,7 +62,7 @@ Done when every finding has one decision. A decision that changes later goes in 
 
 ## 5. Verify what you reject
 
-Send every `dispute` and `trivial` finding to a verifier. Pass each verifier the `model` and `effort` of the `verifier` line of `solidtrace review models`, as [models.md](models.md) says. Spawn one verifier for up to 10 findings, and one more for each 10 above that, all in one message. Each prompt gives the diff command, the findings as the reviewers wrote them, your decision and `why` for each, the spec's text, and this line: "Read `${CLAUDE_SKILL_DIR}/reviewers.md` and follow the section for the verifier."
+Send every `dispute` and `trivial` finding to a verifier. Pass each verifier the `model` and `effort` of the `verifier` line of `solidtrace review models`, as [models.md](models.md) says. Spawn one verifier for up to 10 findings, and one more for each 10 above that, all in one message. Each prompt gives the diff command, the command `solidtrace review findings <the reviewers' files>`, the source, the id, your decision and your `why` of each finding to check, the spec's text, and this line: "Read `${CLAUDE_SKILL_DIR}/reviewers.md` and follow the section for the verifier."
 
 When the verifier pushes back, decide again: `fix` or `ask`. Do not dispute a finding that the verifier pushed back on.
 
@@ -72,7 +72,7 @@ Done when every `dispute` and `trivial` finding has a verdict.
 
 Write the findings for the person, one section per reviewer, most severe first: the id, the file and line, the scenario, your decision and the verifier's verdict. Then the confirmations that the reviewers ask the developer for.
 
-Record the block with `solidtrace review block`, as [findings.md](findings.md) says, and do not write the JSON in your reply. Then fix the findings with decision `fix`, unless the person asked for a report only.
+Record the block with `solidtrace review block "$dir"/*.json`, as [findings.md](findings.md) says. You write only the ids, the sources and the decisions: the command takes the rest from the reviewers' files. Do not write the JSON in your reply. Then fix the findings with decision `fix`, unless the person asked for a report only.
 
 Commit the fixes with explicit paths. End the commit message with one trailer line for each run whose findings it fixes, before the other trailers:
 
