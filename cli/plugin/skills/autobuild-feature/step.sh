@@ -1,46 +1,66 @@
 #!/usr/bin/env bash
-# Run the guard or the red check of a build in each of its repositories, from the facts of the build.
-# Run it from the folder that the repository paths start from, the superproject's root or the repository,
-# in the checkout to test: the ticket's worktree during a ticket, and the feature branch's after it.
+# Run the life of a Build ticket: its worktree, its red check, its guard, its stage and its end.
 #
-#   step.sh <run dir> add <ticket> <repository> <kind> <value>
-#   step.sh <run dir> guard <ticket>
-#   step.sh <run dir> guard branch
-#   step.sh <run dir> red <ticket>
-#   step.sh <run dir> fail <ticket> <agent> sonnet|opus red|guard|verify
+#   step.sh init <feature branch>
+#   step.sh <run> add <ticket> <repository> <kind> <value>...
+#   step.sh <run> open <ticket>
+#   step.sh <run> red <ticket|branch>
+#   step.sh <run> guard <ticket|branch>
+#   step.sh <run> verified <ticket>
+#   step.sh <run> fix <ticket>
+#   step.sh <run> fail <ticket|branch> <agent> sonnet|opus red|guard|verify
+#   step.sh <run> close <ticket>
+#   step.sh <run> drop <ticket>
+#   step.sh <run> status
+#   step.sh <run> brief <ticket|branch> <role> [findings file]
 #
-# add    appends one fact to <run dir>/steps.tsv. The kinds:
-#          start     the ticket's start SHA in that repository; with the ticket "branch", the feature start
-#          path      a path prefix that the ticket may change
-#          test      a command that runs contract tests, relative to the repository's root: the same command
-#                    runs in the ticket's worktree and on the feature branch. It may not name a worktree.
-#          contract  a contract commit; it counts for every ticket of the build
-#          trunk     with the ticket "branch", the ref that the feature branch merged, such as origin/main
-#        The repository is its path from the current folder, "." for the current one.
-# guard  runs guard.sh in each repository with a start of the ticket: that start, each contract commit of
-#        the repository, and the ticket's paths and tests. "branch" runs it from the feature start, with
-#        each contract commit and each test of the repository, no path limit, and merges of the trunk allowed.
-#        In a factory Run, "branch" runs each test with 'solidtrace check', so that the PR shows its result.
-# red    runs each test command of the ticket. A test command that passes is not red.
-# fail   adds a fail of an agent's work to <run dir>/fails.tsv, and prints what comes next. The count is that
-#        of the agent with that model in that ticket. <agent> is its role, with a number for a later agent
-#        of the role in the ticket, such as fixer-2. An Opus agent that takes over keeps the name.
+# <run> is <git common dir>/solidtrace-autobuild/<feature branch>. init prints it. The script finds the checkouts
+# from it, so each verb but init runs from any folder. The feature checkout is the worktree that has the feature
+# branch. A ticket's worktree has the branch <feature branch>-<ticket>. "branch" is the whole feature branch: the
+# work after the last ticket. It has no stage and no record.
 #
-# It records the stages with the solidtrace CLI: "add branch <repository> start" records the Run stage criteria,
-# a red check where each command is red records "ticket <ticket> red", and a "guard <ticket>" that passes records
-# "ticket <ticket> guard", and "fail" records "ticket <ticket> fail". A check that fails records nothing: the
-# lead decides if it is a fail of an agent. The ticket "branch" records nothing more, because the Dispatcher has
-# no such ticket. It also takes no fail of a contract writer.
-# A record never changes the exit code or the stdout. Its output goes to stderr. With no solidtrace, or one
-# that has no such command, it is one note line at most.
+# init      runs in the repository's checkout, for submodules the superproject's. It switches to the feature branch,
+#           and makes it when it does not exist. It makes <run> and saves the text of the person's command in ask.md.
+# add       appends facts to <run>/steps.tsv. A repository is "." or the path of a submodule. The kinds:
+#             path      a path prefix that the ticket may change
+#             test      a command that runs contract tests, relative to the repository's root
+#             contract  a contract commit; it counts for every ticket
+#             start     the commit that the ticket starts from; with "branch", the feature start. The last one wins.
+#             trunk     with "branch", the ref that the feature branch merged, such as origin/main. The last one wins.
+#             setup     with "branch" and ".", a command that makes a new worktree ready
+#             stage     with ".", the stage of the ticket, to correct it by hand. The last one wins.
+#           The script also writes "guarded": the HEAD that the last guard passed on, or "none" when it failed.
+# open      makes the ticket's branch and worktree from the tip of the feature branch, then runs the setup commands.
+# red       takes the commits at the tip with the trailer "Contract: <ticket>" or "Contract: <ticket> review", and runs
+#           their "Contract-Test: <command>" trailers. When each command fails, it adds the commits and commands as facts.
+# guard     runs guard.sh in each repository with a start of the ticket. "branch" checks from the feature start, with
+#           each contract and test of the build, no path limit, and merges of the trunk allowed. In a factory Run,
+#           "branch" runs each test with 'solidtrace check', so that the PR shows its result.
+# fail      adds a fail of an agent's work to <run>/fails.tsv, and prints what comes next. The count is that of the
+#           agent with that model in that ticket. <agent> is its role, with a number for a later agent of the role.
+# close     moves the feature branch forward to the ticket's last commit, and removes its worktree and branch.
+# status    prints the stage and the next step of each ticket.
+# brief     prints what an agent of the role needs to start.
 #
-# It exits 1 when a guard check fails or a test command is not red, and 2 on a usage error.
+# The function "move" has the stages, and the solidtrace record of each step. A verb that is not legal in the stage
+# changes nothing. The script writes the new stage, then records it. init and "add branch <repository>
+# start" record the Run stage criteria. A record never changes the exit code or the
+# stdout: with no solidtrace, or one that has no such command, it is one note line on stderr at most.
+#
+# It exits 1 when a check fails, a command is not red, or a verb is not legal now, and 2 on a usage error or a
+# missing fact.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 usage() {
-  sed -n '6,10p' "$0" | sed 's/^# *//' >&2
+  sed -n 's/^#   \(step\.sh .*\)/\1/p' "$0" >&2
   exit 2
+}
+die() {
+  local rc=$1
+  shift
+  printf 'step.sh: %s\n' "$*" >&2
+  exit "$rc"
 }
 record() {
   command -v solidtrace >/dev/null 2>&1 || return 0
@@ -54,29 +74,441 @@ record() {
   return 0
 }
 
-(($# >= 3)) || usage
-run=$1 verb=$2 ticket=$3
-facts=$run/steps.tsv
+# move <stage> <verb>: sets the new stage and the event to record, or fails when the verb is not legal.
+# It is the ticketTable of factory/dispatcher/stages.go, so that the Dispatcher accepts each record.
+to="" event=""
+move() {
+  case $1:$2 in
+    none:open | contract:open) to=contract event="" ;;
+    contract:red) to=build event=red ;;
+    build:guard) to=verify event=guard ;;
+    verify:verified) to=clean_up event=verified ;;
+    clean_up:guard) to=review event=cleaned ;;
+    review:guard) to=review event=guard ;;
+    review:fix) to=fixing event=fix ;;
+    fixing:red) to=fixing event=red ;;
+    fixing:guard) to=review event=fixed ;;
+    review:close | "done:close") to="done" event="done" ;;
+    build:fail | verify:fail | clean_up:fail) to=build event=fail ;;
+    fixing:fail) to=fixing event=fail ;;
+    "done:drop" | dropped:drop) return 1 ;;
+    *:drop) to=dropped event=drop ;;
+    *) return 1 ;;
+  esac
+}
+# next_of <ticket> <stage>: the next step of an open ticket.
+next_of() {
+  case $2 in
+    none) echo "open $1" ;;
+    contract) echo "spawn the contract-writer, then red $1" ;;
+    build) echo "spawn the implementer, or resume the agent that failed, then guard $1" ;;
+    verify) echo "spawn the verifier, then verified $1" ;;
+    clean_up) echo "spawn the clean-up agent, then guard $1" ;;
+    review) echo "run solidtrace:code-review one time, then fix $1 or close $1" ;;
+    fixing) echo "spawn the review-test-writer for the bugs, then red $1. Then spawn the fixer, then guard $1" ;;
+  esac
+}
 
-if [[ $verb == add ]]; then
-  (($# == 6)) || usage
-  case $5 in start | path | test | contract | trunk) ;; *) usage ;; esac
-  [[ $6 == *$'\n'* || $3$4 == *$'\t'* ]] && usage
-  if [[ $5 == test && $6 == *.claude/worktrees/* ]]; then
-    echo "step.sh: a test command must be relative to the repository, not name a worktree: on the feature branch it would test the old code of the ticket" >&2
-    exit 2
+add_fact() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >>"$facts" || exit 2; }
+last() { awk -F'\t' -v t="$1" -v r="$2" -v k="$3" '$1 == t && $2 == r && $3 == k { v = $4 } END { print v }' "$facts"; }
+# values <ticket|*> <repository> <kind>: the values in order, without repeats and without those of a dropped ticket.
+values() {
+  awk -F'\t' -v t="$1" -v r="$2" -v k="$3" '
+    NR == FNR { if ($3 == "stage") stage[$1] = $4; next }
+    ($1 == t || (t == "*" && stage[$1] != "dropped")) && $2 == r && $3 == k {
+      v = $0; sub(/^[^\t]*\t[^\t]*\t[^\t]*\t/, "", v)
+      if (!(v in seen)) { seen[v] = 1; print v }
+    }' "$facts" "$facts"
+}
+add_once() { grep -qxF -- "$4" <<<"$(values "$1" "$2" "$3")" || add_fact "$@"; }
+repos_with() { awk -F'\t' -v t="$1" -v k="$2" '$1 == t && $3 == k && !(s[$2]++) { print $2 }' "$facts"; }
+tickets() { awk -F'\t' '$1 != "branch" && !(s[$1]++) { print $1 }' "$facts"; }
+stage_of() {
+  local s
+  s=$(last "$1" . stage)
+  echo "${s:-none}"
+}
+ended() { [[ $1 == "done" || $1 == dropped ]]; }
+
+exists() { git -C "$1" rev-parse -q --verify "refs/heads/$2" >/dev/null; }
+head_of() { git -C "$1" rev-parse HEAD; }
+on_branch() { [[ $(git -C "$1" symbolic-ref -q --short HEAD) == "$2" ]]; }
+# listed <branch>: the folder that git has for the worktree with the branch, also when the folder is gone.
+listed() {
+  git --git-dir="$common" worktree list --porcelain |
+    awk -v b="branch refs/heads/$1" '/^worktree / { p = substr($0, 10) } $0 == b { print p }'
+}
+# A folder with no .git is not a checkout: git would answer for the repository around it.
+checkout_of() {
+  local p
+  p=$(listed "$1")
+  [[ -n $p && (-e $p/.git || -f $p/HEAD) ]] && git -C "$p" rev-parse --show-toplevel
+}
+# at <root> <repository>: sets dir to the checkout of the repository.
+at() {
+  dir=$1
+  [[ $2 == . ]] && return 0
+  dir=$1/$2
+  [[ -e $dir/.git ]] || die 2 "$dir has no checkout of the submodule $2"
+}
+# find_root: sets root to the feature checkout, or to the worktree of the ticket.
+find_root() {
+  local b=$feature
+  [[ $1 == branch ]] || b=$feature-$1
+  root=$(checkout_of "$b")
+  [[ -n $root ]] || die 2 "no worktree has the branch $b checked out"
+}
+# find_repos: sets repos to the repositories with a start of the ticket.
+find_repos() {
+  local r
+  repos=$(repos_with "$1" start)
+  [[ -n $repos ]] || die 2 "no repository has a start for $1"
+  while IFS= read -r r; do
+    [[ -z $r || -n $(last "$1" "$r" start) ]] ||
+      die 2 "$1 has a path in $r, but no start there. Add the stage contract to $1, run open $1 again, then add the stage that it had"
+  done <<<"$(repos_with "$1" path)"
+}
+# unclean <root>: what is not committed in the root, without the submodules of $repos: they have their own check.
+unclean() {
+  local r skip=()
+  while IFS= read -r r; do [[ $r == . ]] || skip+=(":(exclude)$r"); done <<<"$repos"
+  git -C "$1" status --porcelain -- . ${skip[@]+"${skip[@]}"}
+}
+# stray <root>: changes outside the repositories of the ticket. They would be lost with the worktree.
+stray() {
+  unclean "$1"
+  grep -qxF . <<<"$repos" || git -C "$1" log --format='commit %h %s' "refs/heads/$feature..HEAD"
+}
+
+# branch_next: sets line to the state of the feature branch, and next to its next step.
+branch_next() {
+  local r root dir
+  line="the last guard passed on the present HEAD" next="solidtrace:open-pr"
+  root=$(checkout_of "$feature")
+  while IFS= read -r r; do
+    dir=$root/$r
+    if [[ -z $root || ! -e $dir/.git || $(last branch "$r" guarded) != "$(head_of "$dir")" ]]; then
+      line="no guard passed on the present HEAD" next="guard branch"
+      return 0
+    fi
+  done <<<"$(repos_with branch start)"
+}
+# print_next [ticket]: the next step of the ticket, or of the first open one, or of the feature branch.
+print_next() {
+  local t s line next
+  for t in ${1:-$(tickets)}; do
+    s=$(stage_of "$t")
+    if ! ended "$s"; then
+      echo "next: $(next_of "$t" "$s")"
+      return 0
+    fi
+  done
+  branch_next
+  echo "next: $next"
+}
+legal() {
+  stage=$(stage_of "$ticket")
+  move "$stage" "$verb" && return 0
+  echo "step.sh: $verb is not legal for $ticket: its stage is $stage. Nothing changed." >&2
+  if ended "$stage"; then print_next >&2; else print_next "$ticket" >&2; fi
+  exit 1
+}
+# advance [record]: writes the new stage, then gives the other record, then that of the event.
+advance() {
+  [[ $stage == "$to" ]] || add_fact "$ticket" . stage "$to"
+  (($# == 0)) || record ticket "$ticket" "$@"
+  [[ -z $event ]] || record ticket "$ticket" "$event"
+}
+
+check_test() {
+  [[ $1 != *.claude/worktrees/* ]] ||
+    die 2 "a test command must be relative to the repository, not name a worktree: on the feature branch it would test the old code of the ticket"
+}
+
+init() {
+  local ask f file="" text why
+  git check-ref-format "refs/heads/$feature" || die 2 "$feature is not a branch name"
+  if ! root=$(git rev-parse --show-toplevel) || ! git rev-parse -q --verify HEAD >/dev/null; then
+    die 2 "run init in a checkout that has a commit"
   fi
-  mkdir -p "$run" && printf '%s\t%s\t%s\t%s\n' "$3" "$4" "$5" "$6" >>"$facts" || exit 2
-  [[ $3 == branch && $5 == start ]] && record stage criteria
-  exit 0
-fi
-if [[ $verb == fail ]]; then
-  (($# == 6)) || usage
-  agent=$4 model=$5
+  common=$(git rev-parse --path-format=absolute --git-common-dir)
+  if ! on_branch "$root" "$feature"; then
+    if exists "$root" "$feature"; then git switch -q "$feature"; else git switch -q -c "$feature"; fi || exit 1
+  fi
+  run=$common/solidtrace-autobuild/$feature
+  facts=$run/steps.tsv ask=$run/ask.md
+  mkdir -p "$run" && touch "$facts" || exit 2
+  if [[ -z $(last branch . start) ]]; then
+    add_fact branch . start "$(head_of "$root")"
+    record stage criteria
+  fi
+  echo "run=$run"
+  if [[ ! -s $ask ]]; then
+    text=""
+    for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"${CLAUDE_CODE_SESSION_ID:-none}".jsonl; do
+      [[ ! -f $f ]] || file=$f
+    done
+    if ! command -v jq >/dev/null 2>&1; then
+      why="there is no jq"
+    elif [[ -z $file ]]; then
+      why="there is no transcript of this session"
+    else
+      why="the command has no arguments in the transcript"
+      text=$(jq -nRr 'last(inputs | fromjson? | select(.type? == "user" and .isSidechain != true) | .message.content?
+        | if type == "array" then .[] | .text? else . end | strings
+        | capture("\\A\\s*(<command-message>[^<]*</command-message>\\s*)?<command-name>/solidtrace:autobuild-feature</command-name>\\s*(<command-message>[^<]*</command-message>\\s*)?<command-args>(?<args>[\\s\\S]*)</command-args>\\s*\\z")
+        | .args) // empty' "$file" 2>/dev/null)
+    fi
+    if [[ $text != *[![:space:]]* ]]; then
+      echo "no ask: $why. Write the person's ask in $ask"
+      return 0
+    fi
+    printf '%s\n' "$text" >"$ask.new" && mv "$ask.new" "$ask" || exit 2
+  fi
+  echo "ask=$ask"
+}
+
+add() {
+  local repo=$1 kind=$2 v
+  shift 2
+  [[ -n $repo && $repo != *[$'\t\n']* && $repo != /* && $repo != */ && /$repo/ != */../* ]] || die 2 "a repository is . or the path of a submodule, not $repo"
+  case $kind in
+    path | test | contract) ;;
+    start) (($# == 1)) || usage ;;
+    trunk) [[ $# == 1 && $ticket == branch ]] || usage ;;
+    setup) [[ $ticket == branch && $repo == . ]] || usage ;;
+    stage)
+      [[ $# == 1 && $ticket != branch && $repo == . ]] || usage
+      case $1 in contract | build | verify | clean_up | review | fixing | done | dropped) ;; *) usage ;; esac
+      ;;
+    *) usage ;;
+  esac
+  for v in "$@"; do
+    [[ -n $v && $v != *$'\n'* ]] || die 2 "a value is one line of text"
+    [[ $kind == test ]] && check_test "$v"
+  done
+  mkdir -p "$run" || exit 2
+  for v in "$@"; do add_fact "$ticket" "$repo" "$kind" "$v"; done
+  if [[ $ticket == branch && $kind == start ]]; then record stage criteria; fi
+}
+
+open() {
+  local t s r tip out wt path admin tb=$feature-$ticket fresh=0 started
+  for t in $(tickets); do
+    s=$(stage_of "$t")
+    [[ $t == "$ticket" ]] || ended "$s" || [[ $s == none && -z $(repos_with "$t" start) ]] || {
+      echo "step.sh: $t is open: only one ticket is open at a time. Nothing changed." >&2
+      print_next "$t" >&2
+      exit 1
+    }
+  done
+  repos=$(repos_with "$ticket" path)
+  [[ -n $repos ]] || die 2 "$ticket has no path fact: add the paths that it may change"
+  find_root branch
+  while IFS= read -r r; do
+    [[ $r == . || $(git -C "$root" ls-files -s -- "$r") == "160000 "*$'\t'"$r" ]] ||
+      die 2 "$r is not a submodule of $root"
+  done <<<"$repos"
+
+  started=$(repos_with "$ticket" start)
+  [[ -n $started ]] || ! exists "$root" "$tb" ||
+    die 1 "the branch $tb exists, but this build did not make it: delete it, or use another ticket id"
+  wt=$(checkout_of "$tb")
+  # A killed "git worktree add" leaves this lock on a folder that has only a part of the files.
+  if [[ -n $wt ]]; then
+    admin=$(git -C "$wt" rev-parse --absolute-git-dir)
+    if grep -qs '^initializing' "$admin/locked"; then
+      git -C "$root" worktree remove -f -f "$wt" || exit 1
+      wt=""
+    fi
+  fi
+
+  while IFS= read -r r; do
+    if [[ $r != . && ! -e $root/$r/.git ]]; then git -C "$root" submodule -q update --init -- "$r" || exit 1; fi
+    at "$root" "$r"
+    if [[ -z $(last branch "$r" start) ]]; then
+      if ! on_branch "$dir" "$feature"; then
+        if exists "$dir" "$feature"; then git -C "$dir" switch -q "$feature"; else git -C "$dir" switch -q -c "$feature"; fi || exit 1
+      fi
+      add_fact branch "$r" start "$(head_of "$dir")"
+    fi
+    tip=$(git -C "$dir" rev-parse -q --verify "refs/heads/$feature") || die 1 "$dir has no branch $feature"
+    if [[ $r != . ]]; then dir=$wt/$r; fi
+    if [[ -z $(last "$ticket" "$r" start) || ($r != . && (-z $wt || ! -e $dir/.git)) ]] || ! exists "$dir" "$tb"; then
+      [[ $(last "$ticket" "$r" start) == "$tip" ]] || add_fact "$ticket" "$r" start "$tip"
+    fi
+  done <<<"$repos"
+
+  if [[ -z $wt ]]; then
+    fresh=1
+    path=$root/.claude/worktrees/${tb//\//-}
+    # Else the worktree is an untracked file of the feature checkout, and guard branch fails on it.
+    git -C "$root" check-ignore -q "$path" || {
+      mkdir -p "$common/info" && echo "/.claude/worktrees/" >>"$common/info/exclude" || exit 1
+    }
+    [[ -e $path ]] || git -C "$root" worktree remove --force "$path" 2>/dev/null
+    if exists "$root" "$tb"; then
+      git -C "$root" worktree add -q "$path" "$tb"
+    else
+      git -C "$root" worktree add -q -b "$tb" "$path" "refs/heads/$feature"
+    fi || exit 1
+    wt=$(checkout_of "$tb")
+  fi
+  while IFS= read -r r; do
+    [[ $r != . ]] || continue
+    dir=$wt/$r
+    if [[ ! -e $dir/.git ]]; then
+      # It also fails when the superproject names a commit that is not pushed. The clone is then there.
+      out=$(git -C "$wt" submodule -q update --init 2>&1) ||
+        echo "step.sh: git submodule update --init did not finish: $(tail -1 <<<"$out")" >&2
+      [[ -e $dir/.git ]] || die 1 "$dir has no checkout of the submodule $r"
+    fi
+    on_branch "$dir" "$tb" && continue
+    if exists "$dir" "$tb"; then
+      git -C "$dir" switch -q "$tb"
+    else
+      git -C "$dir" fetch -q "$root/$r" "refs/heads/$feature" &&
+        git -C "$dir" switch -q --no-track -c "$tb" "$(last "$ticket" "$r" start)"
+    fi || exit 1
+  done <<<"$repos"
+
+  if ((fresh)) || [[ $stage == none ]]; then
+    while IFS= read -r t; do
+      [[ -n $t ]] || continue
+      out=$(cd "$wt" && bash -c "$t" 2>&1 </dev/null) || {
+        echo "step.sh: the setup command failed: $t" >&2
+        tail -15 <<<"$out" | sed 's/^/      | /' >&2
+        die 1 "repair the cause, then run open $ticket again"
+      }
+    done <<<"$(values branch . setup)"
+  fi
+  advance
+  echo "worktree: $wt"
+  print_next "$ticket"
+}
+
+# trailer <key> <commit>: the values of the trailer in the commit of $dir, one on each line.
+trailer() { git -C "$dir" show -s --format="%(trailers:key=$1,valueonly,unfold)" "$2"; }
+red() {
+  local r c cmd out i failed=0 own commits=() tests=() call=()
+  find_root "$ticket"
+  find_repos "$ticket"
+  while IFS= read -r r; do
+    at "$root" "$r"
+    c=$(head_of "$dir") own=()
+    # Only from the tip down: a commit of an implementer with a forged trailer is below another commit.
+    while [[ $c != "$(last "$ticket" "$r" start)" ]]; do
+      grep -qxF -e "$ticket" -e "$ticket review" <<<"$(trailer Contract "$c")" || break
+      own=("$r"$'\t'"$c" ${own[@]+"${own[@]}"})
+      c=$(git -C "$dir" rev-parse -q --verify "$c^") || break
+    done
+    for i in ${own[@]+"${own[@]}"}; do
+      commits+=("$i")
+      while IFS= read -r cmd; do
+        [[ -n $cmd ]] || continue
+        check_test "$cmd"
+        grep -qxF -- "$r"$'\t'"$cmd" <<<"$(printf '%s\n' ${tests[@]+"${tests[@]}"})" || tests+=("$r"$'\t'"$cmd")
+      done <<<"$(trailer Contract-Test "${i#*$'\t'}")"
+    done
+  done <<<"$repos"
+  ((${#commits[@]})) || die 2 "no commit at the tip has the trailer \"Contract: $ticket\" or \"Contract: $ticket review\""
+  ((${#tests[@]})) || die 2 "no contract commit at the tip has a trailer \"Contract-Test: <command>\""
+
+  for i in "${tests[@]}"; do
+    r=${i%%$'\t'*} cmd=${i#*$'\t'}
+    at "$root" "$r"
+    echo "== $r: $cmd"
+    if out=$(cd "$dir" && bash -c "$cmd" 2>&1 </dev/null); then
+      echo "NOT RED  it passes"
+      failed=1
+    else
+      echo "red      it fails; check that it fails on an assertion, not on a load error"
+    fi
+    [[ -z $out ]] || tail -15 <<<"$out" | sed 's/^/      | /'
+  done
+  ((failed == 0)) || exit 1
+
+  # Facts only now: when the writer amends a commit that was not red, the old one must not stay a contract.
+  for i in "${commits[@]}"; do
+    add_once "$ticket" "${i%%$'\t'*}" contract "${i#*$'\t'}"
+    call+=(--contract "${i#*$'\t'}")
+  done
+  for i in "${tests[@]}"; do
+    add_once "$ticket" "${i%%$'\t'*}" test "${i#*$'\t'}"
+    call+=(--test "${i#*$'\t'}")
+  done
+  if [[ $ticket == branch ]]; then
+    echo "next: spawn the fixer, then guard branch"
+    return 0
+  fi
+  advance contract "${call[@]}"
+  print_next "$ticket"
+}
+
+# run_guard <repository> <guard.sh arguments>: a submodule that has the commits of the build is not a change of ".".
+run_guard() {
+  local r=$1 n=${GIT_CONFIG_COUNT:-0}
+  shift
+  cd "$dir" || return 1
+  if [[ $r == . && $repos == *$'\n'* && -z $(unclean "$root") ]]; then
+    export "GIT_CONFIG_COUNT=$((n + 1))" "GIT_CONFIG_KEY_$n=diff.ignoreSubmodules" "GIT_CONFIG_VALUE_$n=all"
+  fi
+  "$here/guard.sh" "$@" 2>&1 </dev/null
+}
+guard() {
+  local r v out sha trunk scope=$ticket failed=0 checks=0 args guarded=()
+  find_root "$ticket"
+  find_repos "$ticket"
+  [[ $ticket != branch ]] || scope='*'
+  while IFS= read -r r; do
+    at "$root" "$r"
+    sha=$(head_of "$dir")
+    args=(-b "$(last "$ticket" "$r" start)")
+    while IFS= read -r v; do [[ -z $v ]] || args+=(-c "$v"); done <<<"$(values '*' "$r" contract)"
+    while IFS= read -r v; do [[ -z $v ]] || args+=(-r "$v"); done <<<"$(values "$scope" "$r" test)"
+    if [[ $ticket == branch ]]; then
+      trunk=$(last branch "$r" trunk)
+      args+=(-k ${trunk:+-t "$trunk"})
+    else
+      while IFS= read -r v; do [[ -z $v ]] || args+=(-a "$v"); done <<<"$(values "$ticket" "$r" path)"
+    fi
+    if out=$(run_guard "$r" "${args[@]}"); then
+      checks=$((checks + $(grep -c '^ok    ' <<<"$out")))
+      guarded+=("$r"$'\t'"$sha")
+    else
+      failed=1
+      echo "== $r"
+      grep -v '^ok    ' <<<"$out"
+    fi
+  done <<<"$repos"
+  out=""
+  grep -qxF . <<<"$repos" || out=$(stray "$root")
+  if [[ -n $out ]]; then
+    failed=1
+    printf '== .\nFAIL  no change is outside the repositories of the ticket\n'
+    head -5 <<<"$out" | sed 's/^/      | /'
+  fi
+  if ((failed)); then
+    while IFS= read -r r; do add_fact "$ticket" "$r" guarded none; done <<<"$repos"
+    echo "guard $ticket: FAIL"
+    exit 1
+  fi
+  for v in "${guarded[@]}"; do add_fact "$ticket" "${v%%$'\t'*}" guarded "${v#*$'\t'}"; done
+  echo "guard $ticket: pass ($checks checks)"
+  if [[ $ticket == branch ]]; then
+    print_next
+  else
+    advance
+    print_next "$ticket"
+  fi
+}
+
+fail() {
+  local agent=$1 model=$2 count next
   [[ $model == sonnet || $model == opus ]] || usage
-  [[ $6 == red || $6 == guard || $6 == verify ]] || usage
-  [[ $ticket$agent == *[$'\t\n']* ]] && usage
-  printf '%s\t%s\t%s\t%s\n' "$ticket" "$agent" "$model" "$6" >>"$run/fails.tsv" || exit 2
+  [[ $3 == red || $3 == guard || $3 == verify ]] || usage
+  [[ -n $agent && $agent != *[$'\t\n']* ]] || usage
+  printf '%s\t%s\t%s\t%s\n' "$ticket" "$agent" "$model" "$3" >>"$run/fails.tsv" || exit 2
   count=$(awk -F'\t' -v t="$ticket" -v a="$agent" -v m="$model" '$1 == t && $2 == a && $3 == m { n++ } END { print n + 0 }' "$run/fails.tsv")
   if ((count == 1)); then
     next="resume it with the output of the check"
@@ -86,68 +518,199 @@ if [[ $verb == fail ]]; then
     next="stop the build. Read rare-cases.md, Opus failed, before you do anything else"
   fi
   echo "fail $count of $agent ($model) in $ticket: $next"
-  [[ $ticket == branch || $agent == contract-writer* ]] || record ticket "$ticket" fail
+  stage=$(stage_of "$ticket")
+  # The Dispatcher counts no fail of a contract writer.
+  [[ $ticket != branch && $agent != contract-writer* ]] && move "$stage" fail || return 0
+  advance
+  [[ $next == stop* ]] || print_next "$ticket"
+}
+
+close() {
+  local r wt out tb=$feature-$ticket no="Nothing changed."
+  find_root branch
+  local feature_root=$root
+  cd "$feature_root" || exit 1
+  if [[ $stage == "done" ]]; then
+    if [[ -z $(listed "$tb") ]] && ! exists "$feature_root" "$tb"; then
+      echo "close $ticket: it is closed"
+      print_next
+      return 0
+    fi
+    while IFS= read -r r; do
+      git -C "$feature_root/$r" merge-base --is-ancestor "$(last "$ticket" "$r" guarded)" "refs/heads/$feature" 2>/dev/null ||
+        die 1 "close $ticket: its stage is done, but $feature does not have its last commit in $r. $no"
+    done <<<"$(repos_with "$ticket" start)"
+  else
+    find_root "$ticket"
+    wt=$root
+    find_repos "$ticket"
+    while IFS= read -r r; do
+      at "$wt" "$r"
+      [[ $(last "$ticket" "$r" guarded) == "$(head_of "$dir")" ]] ||
+        die 1 "close $ticket: the last guard did not pass on the HEAD of $r: run guard $ticket. $no"
+      out=$dir
+      at "$feature_root" "$r"
+      on_branch "$dir" "$feature" || die 1 "close $ticket: $dir is not on the branch $feature. $no"
+      git -C "$out" merge-base --is-ancestor "$(head_of "$dir")" HEAD 2>/dev/null ||
+        die 1 "close $ticket: $feature in $dir has commits that the ticket does not have. $no"
+      [[ $r == . ]] || out=$(git -C "$out" status --porcelain)
+      [[ $r == . || -z $out ]] || die 1 "close $ticket: $r has changes that are not committed. $no"$'\n'"$out"
+    done <<<"$repos"
+    out=$(stray "$wt")
+    [[ -z $out ]] || die 1 "close $ticket: $wt has changes that are not committed, or are not in a repository of the ticket. $no"$'\n'"$out"
+    while IFS= read -r r; do
+      at "$feature_root" "$r"
+      out=$(last "$ticket" "$r" guarded)
+      [[ $r == . ]] || git -C "$dir" fetch -q "$wt/$r" "refs/heads/$tb" || exit 1
+      git -C "$dir" merge -q --ff-only "$out" || exit 1
+    done <<<"$repos"
+  fi
+  advance
+
+  wt=$(listed "$tb")
+  if [[ -n $wt ]]; then
+    if [[ $wt == */.claude/worktrees/* && -d $wt && ! -e $wt/.git ]]; then
+      # A remove that was killed. git does not remove a folder with no .git.
+      rm -rf "$wt" && git worktree prune || exit 1
+    else
+      git worktree remove --force "$wt" || exit 1
+    fi
+  fi
+  if exists "$feature_root" "$tb"; then git branch -q -d "$tb" || exit 1; fi
+  echo "close $ticket: $feature has its commits, and its worktree is gone"
+  print_next
+}
+
+status() {
+  local t s wt line next left=0
+  [[ -n $(tickets) ]] || echo "no ticket has a fact"
+  for t in $(tickets); do
+    s=$(stage_of "$t")
+    if ended "$s"; then
+      echo "$t: $s"
+      continue
+    fi
+    left=1
+    wt=$(checkout_of "$feature-$t")
+    [[ $s != none ]] || s="not open"
+    echo "$t: $s${wt:+, in $wt}. next: $(next_of "$t" "$(stage_of "$t")")"
+  done
+  if ((left == 0)) && [[ -n $(tickets) ]]; then
+    branch_next
+    echo "branch: $line. next: $next"
+  fi
+}
+
+brief() {
+  local role=$1 file=${2:-} found="" pstack r v start trunk scope=$ticket files=() flags=() body=""
+  [[ $role =~ ^[a-z][a-z-]*$ && $role != common && -f $here/briefs/$role.md ]] || die 2 "there is no role $role in $here/briefs"
+  if [[ -n $file ]]; then
+    [[ $role != review-test-writer ]] || flags=(--bugs)
+    found=$(solidtrace review findings "$file" ${flags[@]+"${flags[@]}"} </dev/null) || die 1 "solidtrace review findings $file failed"
+  fi
+  find_root "$ticket"
+  pstack=$("$here/../../bin/solidtrace-pstack" 2>/dev/null)
+  [[ -z $pstack ]] || files+=("$pstack/skills/poteto-mode/worker.md")
+  files+=("$here/briefs/common.md" "$here/briefs/$role.md")
+  case $role in
+    product)
+      files+=("$run/ask.md")
+      body="Write the criteria: $run/acceptance.md"
+      ;;
+    designer)
+      files+=("$run/ask.md" "$run/acceptance.md" "$run/design.md")
+      body="Write the design note: $run/design.md
+Write one file for each ticket: $run/tickets/<ticket>.md
+Add the paths of each ticket, where <repository> is . or the path of a submodule:
+  $(printf '%q %q' "$here/step.sh" "$run") add <ticket> <repository> path <prefix>..."
+      ;;
+    *)
+      if [[ $ticket != branch ]]; then
+        files+=("$run/tickets/$ticket.md")
+      else
+        scope='*'
+        for v in "$run"/tickets/*.md; do
+          r=${v##*/}
+          [[ $(stage_of "${r%.md}") == dropped ]] || files+=("$v")
+        done
+      fi
+      files+=("$run/design.md")
+      find_repos "$ticket"
+      ;;
+  esac
+  echo "Read these files first, in this order:"
+  for v in "${files[@]}"; do [[ ! -f $v ]] || echo "- $v"; done
+  echo
+  echo "Work in: $root"
+  [[ $role == product || $role == designer ]] || echo "Ticket: $ticket"
+  [[ -z $body ]] || printf '%s\n' "$body"
+  if [[ -n ${repos:-} ]]; then
+    local paths="" commands="" contracts="" diffs=""
+    while IFS= read -r r; do
+      at "$root" "$r"
+      if [[ $ticket != branch ]]; then
+        while IFS= read -r v; do [[ -z $v ]] || paths+="- $dir/$v"$'\n'; done <<<"$(values "$ticket" "$r" path)"
+      fi
+      while IFS= read -r v; do [[ -z $v ]] || commands+="- in $dir: $v"$'\n'; done <<<"$(values "$scope" "$r" test)"
+      while IFS= read -r v; do [[ -z $v ]] || contracts+="- $dir/$v"$'\n'; done <<<"$(
+        values '*' "$r" contract | while IFS= read -r v; do
+          git -C "$dir" diff-tree -r --no-renames --no-commit-id --name-only "$v" 2>/dev/null
+        done | sort -u
+      )"
+      start=$(last "$ticket" "$r" start) trunk=""
+      [[ $ticket != branch ]] || trunk=$(last branch "$r" trunk)
+      if [[ -n $trunk ]]; then v="$trunk...HEAD"; else v="$start HEAD"; fi
+      diffs+="- cd $(printf %q "$dir") && git diff $v"$'\n'
+    done <<<"$repos"
+    [[ -z $paths ]] || printf '\nPaths that the ticket may change:\n%s' "$paths"
+    [[ -z $commands ]] || printf '\nTest commands:\n%s' "$commands"
+    [[ -z $contracts ]] || printf '\nContract files. They must not change:\n%s' "$contracts"
+    printf '\nDiff commands:\n%s' "$diffs"
+  fi
+  [[ -z $found ]] || printf '\nFindings:\n%s\n' "$found"
+}
+
+if [[ ${1:-} == init ]]; then
+  (($# == 2)) || usage
+  feature=$2
+  init
   exit 0
 fi
-if [[ $verb != guard && $verb != red ]] || (($# != 3)); then usage; fi
-[[ -f $facts ]] || {
-  echo "step.sh: $facts has no facts: add them first" >&2
-  exit 2
-}
 
-# values <ticket|*> <repository|*> <kind>: the values of the matching facts, in order, without repeats.
-values() {
-  awk -F'\t' -v t="$1" -v r="$2" -v k="$3" '
-    ($1 == t || t == "*") && ($2 == r || r == "*") && $3 == k {
-      v = $0; sub(/^[^\t]*\t[^\t]*\t[^\t]*\t/, "", v)
-      if (!(v in seen)) { seen[v] = 1; print v }
-    }' "$facts"
-}
-repos_of() { awk -F'\t' -v t="$1" '$1 == t && $3 == "start" && !(s[$2]++) { print $2 }' "$facts"; }
-
-failed=0
-if [[ $verb == red ]]; then
-  found=0
-  while IFS=$'\t' read -r t repo kind cmd; do
-    [[ $t == "$ticket" && $kind == test ]] || continue
-    found=1
-    echo "== $repo: $cmd"
-    if out=$(cd "$repo" && bash -c "$cmd" 2>&1); then
-      echo "NOT RED  it passes"
-      failed=1
-    else
-      echo "red      it fails; check that it fails on an assertion, not on a load error"
-    fi
-    tail -15 <<<"$out" | sed 's/^/      | /'
-  done <"$facts"
-  ((found)) || {
-    echo "step.sh: the ticket $ticket has no test command" >&2
-    exit 2
-  }
-  [[ $ticket == branch ]] || ((failed)) || record ticket "$ticket" red
-  exit "$failed"
+(($# >= 2)) || usage
+run=${1%/} verb=$2 ticket=${3:-} root="" dir="" repos="" stage=""
+case $verb:$# in
+  status:2) ;;
+  open:3 | red:3 | guard:3 | verified:3 | fix:3 | close:3 | drop:3 | fail:6 | brief:4 | brief:5) ;;
+  add:*) (($# >= 6)) || usage ;;
+  *) usage ;;
+esac
+common=${run%/solidtrace-autobuild/*} feature=${run##*/solidtrace-autobuild/}
+if [[ $run != */solidtrace-autobuild/?* ]] || ! common=$(cd "$common" 2>/dev/null && pwd -P) ||
+  [[ $(git --git-dir="$common" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) != "$common" ]]; then
+  die 2 "$1 is not <git common dir>/solidtrace-autobuild/<feature branch>: init prints it"
 fi
+run=$common/solidtrace-autobuild/$feature
+facts=$run/steps.tsv
+[[ $verb == status || $ticket =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die 2 "a ticket id has letters, digits, '.', '_' and '-' only"
+[[ $verb == add || -f $facts ]] || die 2 "$facts has no facts: run init first"
 
-repos=$(repos_of "$ticket")
-[[ -n $repos ]] || {
-  echo "step.sh: no repository has a start for $ticket" >&2
-  exit 2
-}
-while IFS= read -r repo; do
-  args=(-b "$(values "$ticket" "$repo" start | tail -1)")
-  while IFS= read -r v; do [[ -n $v ]] && args+=(-c "$v"); done < <(values '*' "$repo" contract)
-  if [[ $ticket == branch ]]; then
-    args+=(-k)
-    tests=$(values '*' "$repo" test)
-    trunk=$(values branch "$repo" trunk | tail -1)
-    [[ -n $trunk ]] && args+=(-t "$trunk")
-  else
-    tests=$(values "$ticket" "$repo" test)
-    while IFS= read -r v; do [[ -n $v ]] && args+=(-a "$v"); done < <(values "$ticket" "$repo" path)
-  fi
-  while IFS= read -r v; do [[ -n $v ]] && args+=(-r "$v"); done <<<"$tests"
-  echo "== $repo"
-  (cd "$repo" && "$here/guard.sh" "${args[@]}") || failed=1
-done <<<"$repos"
-[[ $ticket == branch ]] || ((failed)) || record ticket "$ticket" guard
-exit "$failed"
+case $verb in
+  add | fail | brief) "$verb" "${@:4}" ;;
+  status) status ;;
+  *)
+    if [[ $ticket != branch ]]; then
+      grep -qxF -- "$ticket" <<<"$(tickets)" || die 2 "$ticket has no facts"
+      legal
+    elif [[ $verb != red && $verb != guard ]]; then
+      die 2 "branch is not a ticket: it has no $verb"
+    fi
+    case $verb in
+      open | red | guard | close) "$verb" ;;
+      verified | fix | drop)
+        advance
+        if [[ $verb == drop ]]; then print_next; else print_next "$ticket"; fi
+        ;;
+    esac
+    ;;
+esac
