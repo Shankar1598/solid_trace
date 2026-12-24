@@ -174,7 +174,13 @@ func writeWhole(projectFolder, path string, data []byte) error {
 	if err := makeFolders(projectFolder, filepath.Dir(path)); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(projectFolder, ".solidtrace-*")
+	return writeThenRename(projectFolder, path, data)
+}
+
+// writeThenRename writes data to a temporary file in folder, and renames it
+// to path. The two are on one file system.
+func writeThenRename(folder, path string, data []byte) error {
+	tmp, err := os.CreateTemp(folder, ".solidtrace-*")
 	if err != nil {
 		return err
 	}

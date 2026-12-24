@@ -14,13 +14,13 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-func runBlockCommand(t *testing.T, dir, stdin string) (int, string, string) {
+func runBlockCommand(t *testing.T, dir, stdin string, args ...string) (int, string, string) {
 	t.Helper()
 	if base, head, err := blockCommits(dir); err == nil {
 		stdin = strings.NewReplacer(hashA, base, hashB, head).Replace(stdin)
 	}
 	var stdout, stderr bytes.Buffer
-	code := command.Run(context.Background(), []string{"review", "block"},
+	code := command.Run(context.Background(), append([]string{"review", "block"}, args...),
 		command.Env{Dir: dir, Stdin: strings.NewReader(stdin), Stdout: &stdout, Stderr: &stderr})
 	return code, stdout.String(), stderr.String()
 }
@@ -332,14 +332,53 @@ func TestReviewBlockRefusesInputThatIsNotOneObject(t *testing.T) {
 			}
 		})
 	}
-	var stdout, stderr bytes.Buffer
-	if code := command.Run(context.Background(), []string{"review", "block", "x.json"},
-		command.Env{Stdin: strings.NewReader(validUpdateBlock), Stdout: &stdout, Stderr: &stderr}); code != 2 {
-		t.Fatalf("an argument: exit %d", code)
+}
+
+func TestReviewBlockPrintsTheFullHashOfEachCommitName(t *testing.T) {
+	repo := blockRepository(t)
+	base, head, _ := blockCommits(repo)
+	git(t, repo, "tag", "-a", "-m", "t", "v1", head)
+	run := func(base, head string) func(b map[string]any) {
+		return func(b map[string]any) { b["base"], b["head"] = base, head }
+	}
+	fix := func(commit string) func(b map[string]any) {
+		return func(b map[string]any) { blockEvent(b, 0, 1)["commit"] = commit }
+	}
+	covered := func(commit string) func(b map[string]any) {
+		return func(b map[string]any) { b["skipped"] = "covered by " + commit }
+	}
+	cases := []struct {
+		name  string
+		block string
+		given func(b map[string]any)
+		want  func(b map[string]any)
+	}{
+		{"short hashes", validRunBlock, run(base[:7], head[:8]), run(base, head)},
+		{"HEAD and a branch", validRunBlock, run("HEAD~1", "main"), run(base, head)},
+		{"an annotated tag", validRunBlock, run(base, "v1"), run(base, head)},
+		{"covered by a short hash", validRunBlock, covered(head[:8]), covered(head)},
+		{"a fix commit HEAD", validUpdateBlock, fix("HEAD"), fix(head)},
+		{"a short fix commit", validUpdateBlock, fix(head[:7]), fix(head)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			code, out, stderr := runBlockCommand(t, repo, spoilBlock(t, c.block, c.given))
+
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d: %s", code, stderr)
+			}
+			_, want, _ := runBlockCommand(t, repo, spoilBlock(t, c.block, c.want))
+			if got := fixedBlocks(t, out); !reflect.DeepEqual(got, fixedBlocks(t, want)) {
+				t.Fatalf("block:\n%s\nwant:\n%s", out, want)
+			}
+			if c.block == validRunBlock && !strings.Contains(out, `"No <cap> & no back-off"`) {
+				t.Fatalf("the block does not keep its text:\n%s", out)
+			}
+		})
 	}
 }
 
-func TestReviewBlockRefusesACommitValueThatIsNotTheFullHashOfACommit(t *testing.T) {
+func TestReviewBlockRefusesACommitValueThatGitDoesNotResolve(t *testing.T) {
 	repo := blockRepository(t)
 	base, head, _ := blockCommits(repo)
 	side := git(t, repo, "rev-parse", "side")
@@ -351,24 +390,21 @@ func TestReviewBlockRefusesACommitValueThatIsNotTheFullHashOfACommit(t *testing.
 		return func(b map[string]any) { blockEvent(b, 0, 1)["commit"] = commit }
 	}
 	cases := []struct {
-		name     string
-		block    string
-		spoil    func(b map[string]any)
-		path     string
-		fullHash string
+		name  string
+		block string
+		spoil func(b map[string]any)
+		path  string
 	}{
-		{"a base that is a shell variable", validRunBlock, run("$B", head), "base", ""},
-		{"a base that is a command", validRunBlock, run("$(git rev-parse main)", head), "base", ""},
-		{"a base padded with zeros", validRunBlock, run(padded(base), head), "base", ""},
-		{"a made-up base", validRunBlock, run("4299fe5b05c3d6b8d0f3e6b1e2f5a4c3b2a1d0e9", head), "base", ""},
-		{"a base that is a branch", validRunBlock, run("main", head), "base", head},
-		{"a short head", validRunBlock, run(base, head[:8]), "head", head},
-		{"an empty head", validRunBlock, run(base, ""), "head", ""},
-		{"a base that is not an ancestor of head", validRunBlock, run(side, head), "base", ""},
-		{"a covered by that is not a commit", validRunBlock, func(b map[string]any) { b["skipped"] = "covered by HEAD~5" }, "skipped", ""},
-		{"a fix commit padded with zeros", validUpdateBlock, fix(padded(head)), "findings[0].events[1].commit", ""},
-		{"a fix commit that is a shell variable", validUpdateBlock, fix("$C"), "findings[0].events[1].commit", ""},
-		{"a short fix commit", validUpdateBlock, fix(head[:7]), "findings[0].events[1].commit", head},
+		{"a base that is a shell variable", validRunBlock, run("$B", head), "base"},
+		{"a base that is a command", validRunBlock, run("$(git rev-parse main)", head), "base"},
+		{"a base padded with zeros", validRunBlock, run(padded(base), head), "base"},
+		{"a made-up base", validRunBlock, run("4299fe5b05c3d6b8d0f3e6b1e2f5a4c3b2a1d0e9", head), "base"},
+		{"an empty head", validRunBlock, run(base, ""), "head"},
+		{"a base that is not an ancestor of head", validRunBlock, run(side, head), "base"},
+		{"a base with a name that is not an ancestor of head", validRunBlock, run("side", "HEAD"), "base"},
+		{"a covered by that is not a commit", validRunBlock, func(b map[string]any) { b["skipped"] = "covered by HEAD~5" }, "skipped"},
+		{"a fix commit padded with zeros", validUpdateBlock, fix(padded(head)), "findings[0].events[1].commit"},
+		{"a fix commit that is a shell variable", validUpdateBlock, fix("$C"), "findings[0].events[1].commit"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -376,9 +412,6 @@ func TestReviewBlockRefusesACommitValueThatIsNotTheFullHashOfACommit(t *testing.
 
 			if code != 1 || out != "" || !strings.Contains(stderr, "solidtrace review block: "+c.path+": ") {
 				t.Fatalf("exit %d, want 1 and a line for %s\nstdout: %s\nstderr: %s", code, c.path, out, stderr)
-			}
-			if c.fullHash != "" && !strings.Contains(stderr, c.fullHash) {
-				t.Fatalf("the line does not give the full hash %s:\n%s", c.fullHash, stderr)
 			}
 		})
 	}

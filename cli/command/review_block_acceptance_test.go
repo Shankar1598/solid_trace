@@ -45,9 +45,10 @@ func TestReviewBlockTakesADecisionBlockAndAnAcceptanceRun(t *testing.T) {
 			t.Errorf("%s: exit %d\n%s%s", name, code, out, stderr)
 		}
 	}
+	_, head, _ := blockCommits(repo)
 	block := strings.Replace(validAcceptanceRun, hashB, "main", 1)
-	if code, _, stderr := runBlockCommand(t, repo, block); code != 1 || !strings.Contains(stderr, `head: "main" is not the full hash of a commit`) {
-		t.Errorf("a head of main: exit %d\n%s", code, stderr)
+	if code, out, stderr := runBlockCommand(t, repo, block); code != 0 || !strings.Contains(out, `"head":"`+head+`"`) {
+		t.Errorf("a head of main: exit %d\n%s%s", code, out, stderr)
 	}
 }
 

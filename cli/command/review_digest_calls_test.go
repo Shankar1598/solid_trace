@@ -210,6 +210,52 @@ func TestReviewDigestTakesTheBlockOfAReviewBlockCallFromItsStdin(t *testing.T) {
 	}
 }
 
+func TestReviewDigestTakesTheBlockOfACallWithFilesOnlyFromItsOutput(t *testing.T) {
+	const partial = `{"version":3,"run":1,"findings":[{"id":"F1","from":"tests:1","decision":"fix"}]}`
+	const noFence, noBlock = "the solidtrace-findings block has no closing ```", "the output of the solidtrace review command has no solidtrace-findings block"
+	heredoc := " <<'EOF'\n" + partial + "\nEOF"
+	cut := persisted("```solidtrace-findings\n{\"ver")
+	cases := []struct {
+		name, command, output string
+		block, err            string
+	}{
+		{"whole", "solidtrace review block tests.json" + heredoc, fenced(callRunBlock), callRunBlock, ""},
+		{"cut", "solidtrace review block tests.json" + heredoc, cut, "", noFence},
+		{"a file after --save", `solidtrace review block --save "$run/f.json" "$run/tests.json"` + heredoc, cut, "", noFence},
+		{"a file before --save", "solidtrace review block tests.json --save=f.json" + heredoc, cut, "", noFence},
+		{"a file after the heredoc", "solidtrace review block <<'EOF' tests.json\n" + partial + "\nEOF", cut, "", noFence},
+		{"a file after --", "solidtrace review block -- -tests.json" + heredoc, cut, "", noFence},
+		{"refused in a pipe", "solidtrace review block tests.json <<'EOF' | tail -3\n" + partial + "\nEOF", "solidtrace review block: tests:2 has no decision", "", noBlock},
+		{"only --save", "solidtrace review block --save f.json <<'EOF'\n" + callRunBlock + "\nEOF", cut, callRunBlock, ""},
+		{"only --save=", "solidtrace review block --save=f.json <<'EOF'\n" + callRunBlock + "\nEOF", cut, callRunBlock, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path := transcript(t,
+				userLine("u-task", "Build the parser."),
+				assistantLine("a-block", bash("t-block", c.command)),
+				userLine("u-block", []map[string]any{toolResult("t-block", c.output, false)}),
+			)
+
+			code, stdout, stderr := runDigest(t, command.Env{}, "--file", path)
+
+			d := decodeDigest(t, stdout)
+			if want := []step{{"u-task", "task", ""}, {"u-block", "findings", ""}}; code != 0 || !reflect.DeepEqual(steps(d), want) {
+				t.Fatalf("exit %d, events: %v\n%s", code, steps(d), stderr)
+			}
+			var want, wantErr any
+			if c.block != "" {
+				json.Unmarshal([]byte(c.block), &want)
+			} else {
+				wantErr = c.err
+			}
+			if e := d.Events[1]; !reflect.DeepEqual(e["findings"], want) || e["error"] != wantErr {
+				t.Fatalf("event: %v", e)
+			}
+		})
+	}
+}
+
 func TestReviewDigestTakesOnlyTheBlockCallsOfASubagentThatDidNotFail(t *testing.T) {
 	projects := t.TempDir()
 	folder := filepath.Join(projects, "-work")

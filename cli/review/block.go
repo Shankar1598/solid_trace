@@ -39,18 +39,33 @@ var (
 	criterionID    = regexp.MustCompile(`^AC[1-9][0-9]*$`)
 )
 
-func CheckBlock(data []byte) (json.RawMessage, []string) {
+func oneJSON(data []byte) (v any, problem string) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	var v any
 	if err := dec.Decode(&v); err != nil {
 		if err == io.EOF {
-			return nil, []string{"no JSON"}
+			return nil, "no JSON"
 		}
-		return nil, []string{"not valid JSON: " + err.Error()}
+		return nil, "not valid JSON: " + err.Error()
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return nil, []string{"text after the JSON"}
+		return nil, "text after the JSON"
+	}
+	return v, ""
+}
+
+func compactJSON(v any) []byte {
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	return bytes.TrimSpace(out.Bytes())
+}
+
+func CheckBlock(data []byte) (json.RawMessage, []string) {
+	v, problem := oneJSON(data)
+	if problem != "" {
+		return nil, []string{problem}
 	}
 	c := blockChecker{}
 	c.block(v)
@@ -67,28 +82,47 @@ type BlockCommit struct {
 }
 
 func BlockCommits(block json.RawMessage) []BlockCommit {
-	var b struct {
-		Base, Head, Skipped string
-		Findings            []struct {
-			Events []struct{ Type, Commit string }
+	var commits []BlockCommit
+	v, _ := oneJSON(block)
+	eachCommit(v, func(path, value string) string {
+		commits = append(commits, BlockCommit{path, value})
+		return value
+	})
+	return commits
+}
+
+// WithFullHashes is the block with each commit name replaced by its full
+// hash. hashes has the full hash of each name.
+func WithFullHashes(block json.RawMessage, hashes map[string]string) json.RawMessage {
+	v, _ := oneJSON(block)
+	eachCommit(v, func(_, value string) string { return hashes[value] })
+	return compactJSON(v)
+}
+
+const coveredBy = "covered by "
+
+func eachCommit(block any, full func(path, value string) string) {
+	b, _ := block.(map[string]any)
+	for _, k := range []string{"base", "head"} {
+		if name, ok := b[k].(string); ok {
+			b[k] = full(k, name)
 		}
 	}
-	_ = json.Unmarshal(block, &b)
-	var commits []BlockCommit
-	if b.Base != "" {
-		commits = append(commits, BlockCommit{"base", b.Base}, BlockCommit{"head", b.Head})
+	skipped, _ := b["skipped"].(string)
+	if name, ok := strings.CutPrefix(skipped, coveredBy); ok {
+		b["skipped"] = coveredBy + full("skipped", name)
 	}
-	if commit, ok := strings.CutPrefix(b.Skipped, "covered by "); ok {
-		commits = append(commits, BlockCommit{"skipped", commit})
-	}
-	for i, f := range b.Findings {
-		for j, e := range f.Events {
-			if e.Type == "fix" {
-				commits = append(commits, BlockCommit{fmt.Sprintf("findings[%d].events[%d].commit", i, j), e.Commit})
+	findings, _ := b["findings"].([]any)
+	for i, f := range findings {
+		f, _ := f.(map[string]any)
+		events, _ := f["events"].([]any)
+		for j, e := range events {
+			e, _ := e.(map[string]any)
+			if name, ok := e["commit"].(string); ok && e["type"] == "fix" {
+				e["commit"] = full(fmt.Sprintf("findings[%d].events[%d].commit", i, j), name)
 			}
 		}
 	}
-	return commits
 }
 
 func FenceBlock(compact []byte) string {
@@ -102,8 +136,10 @@ func FenceBlock(compact []byte) string {
 // heredoc or a here-string and no review fixed is in it: Claude Code keeps
 // only the start of a long output. A review command whose output goes to
 // a pipe or a file, and that gives no block on stdin, is not a call: the
-// tool result does not hold what it printed. block is true when the
-// command runs review block, which always gives a block.
+// tool result does not hold what it printed. With the files of the
+// reviewers, the stdin is only a part of the block, so there are no bodies.
+// block is true when the command runs review block, which always gives a
+// block.
 func blockCommand(command string) (bodies []string, ok, block bool) {
 	fromStdin := true
 	for _, c := range shellCommands(command) {
@@ -114,6 +150,7 @@ func blockCommand(command string) (bodies []string, ok, block bool) {
 		switch {
 		case w[2] == "block" && len(c.stdin) > 0:
 			ok, block = true, true
+			fromStdin = fromStdin && !namesFile(w[3:])
 			// As in Bash, the last of more redirections is the stdin.
 			bodies = append(bodies, c.stdin[len(c.stdin)-1])
 		case (w[2] == "block" || w[2] == "fixed") && !c.outputAway:
@@ -125,6 +162,20 @@ func blockCommand(command string) (bodies []string, ok, block bool) {
 		bodies = nil
 	}
 	return bodies, ok, block
+}
+
+func namesFile(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--":
+			return i+1 < len(args)
+		case a == "--save" || a == "-save":
+			i++
+		case a == "-" || !strings.HasPrefix(a, "-"):
+			return true
+		}
+	}
+	return false
 }
 
 type blockChecker struct {
@@ -286,7 +337,7 @@ func (c *blockChecker) runBlock(v map[string]any) {
 	}
 	if skipped, ok := m["skipped"]; ok {
 		s, _ := skipped.(string)
-		if s != "no code" && s != "person" && !strings.HasPrefix(s, "covered by ") {
+		if s != "no code" && s != "person" && !strings.HasPrefix(s, coveredBy) {
 			c.problem("skipped", "%s is not \"no code\", \"person\" or \"covered by <head>\"", show(skipped))
 		}
 	}
@@ -542,13 +593,7 @@ func (c *blockChecker) finding(path string, v any, seen map[string]bool) {
 	if c.acceptance && m["reviewer"] != "acceptance" {
 		c.problem(path+"reviewer", "%s is not acceptance: each finding of an acceptance run is a criterion that the checker did not prove", show(m["reviewer"]))
 	}
-	c.oneOf(m, path, "kind", findingKinds)
-	c.oneOf(m, path, "severity", severities)
-	c.oneOf(m, path, "category", categories)
-	c.text(m, path, "file", true)
-	c.integer(m, path, "line", 1, true)
-	c.text(m, path, "title", false)
-	c.text(m, path, "scenario", false)
+	c.whatWasFound(m, path)
 	c.texts(m, path, "also")
 	if fb, ok := m["found_by"]; ok {
 		r, _ := c.object(path+"found_by", fb, []string{"kind", "name"}, []string{"access", "self", "ref"})
@@ -564,6 +609,16 @@ func (c *blockChecker) finding(path string, v any, seen map[string]bool) {
 			c.problem(path+"events[0]", "is %s: the first event of a finding is found or refound", show(e["type"]))
 		}
 	}
+}
+
+func (c *blockChecker) whatWasFound(m map[string]any, path string) {
+	c.oneOf(m, path, "kind", findingKinds)
+	c.oneOf(m, path, "severity", severities)
+	c.oneOf(m, path, "category", categories)
+	c.text(m, path, "file", true)
+	c.integer(m, path, "line", 1, true)
+	c.text(m, path, "title", false)
+	c.text(m, path, "scenario", false)
 }
 
 func (c *blockChecker) events(m map[string]any, path string, types []string) []any {
