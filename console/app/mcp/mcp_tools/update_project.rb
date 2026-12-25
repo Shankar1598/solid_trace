@@ -32,7 +32,7 @@ module McpTools
       authorize!(project, :update?, "change a Project's settings")
       project.assign_attributes(arguments.slice(:description, :log_retention_days, :trace_retention_days, :artifact_retention_days))
       # Console's values are checked first and saved last, so that a wrong value or a Dispatcher error changes nothing.
-      raise ActiveRecord::RecordInvalid, project unless project.valid?
+      project.validate!
 
       mode = arguments[:pr_gate]
       save_pr_gate(mode) if mode

@@ -76,8 +76,8 @@ module McpTools
       passed, exit_status, started_at, head_commit and clean; null when there is none) and its own not_applied: the
       changes that the Dispatcher did not apply, each with ticket, event, from, to, reason, actor and at. The not_applied
       of board holds the not-applied changes of the Run stage (an empty ticket) and of a ticket that does not exist, with
-      the same keys. would_refuse lists the last 20 rows of the Project's PR gate, one for
-      a pr call, oldest first: execution_id, head_commit (empty when the gate refused a call with no head commit),
+      the same keys. would_refuse lists the last 20 rows of the PR gate for the Run, each of one pr call, oldest
+      first: execution_id, head_commit (empty when the gate refused a call with no head commit),
       open_tickets (each with id and stage), no_check_passed (true when no clean check passed at head_commit), missing
       (each missing item with item, text and repair; item is no_head, no_record, no_review, record_commit, undecided,
       no_check or open_tickets), refuses (true when missing is not empty) and refused (true when the gate opened no PR

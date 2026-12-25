@@ -921,7 +921,7 @@ The Run page shows it, and `get_run` gives it in the event's details.
 
 When the CLI cannot read `record.json`, it gives a warning and makes the call without these facts. A `pr` call with no `--record` sends none.
 
-At each `pr` call with a pushed commit, the Dispatcher records a would-refuse row: what is missing before a PR. The row lists each missing item, with a text and a repair:
+At each `pr` call with a pushed commit, and at each call that it refuses, the Dispatcher records a would-refuse row: what is missing before a PR. The row lists each missing item, with a text and a repair:
 
 | Item | The row lists it when |
 | --- | --- |
@@ -941,7 +941,7 @@ The Project's [mode of the PR gate](factory.md#the-pr-gate) at the time of the c
 - **`enforce`**, for a Run with no PR: the Dispatcher opens no PR. It answers with the status 422, and one line for each missing item with its name, its text and its repair. The pushed branch stays. After the repairs, the same `pr` call opens the PR. When the Dispatcher cannot read the facts, it also opens no PR, answers with the status 503 and says why.
 - **`enforce`**, for a Run that has a PR: the call is never refused.
 
-The Run stage moves to `pr` only when the Run has a PR: after the PR opens, or at a later `pr` call. A refused call, and an error of the forge, do not move it.
+The Run stage moves to `pr` only when the Run has a PR: after the PR opens, or at a later `pr` call. A refused call, and an error of the forge when it opens the PR, do not move it.
 
 When the Dispatcher answers a call with a 400, the wrapper sends it again without the facts of the record, then also without the commit. An older Dispatcher thus still opens the PR. A refusal of the gate has another status, so the wrapper sends it one time, and the agent gets its text. An older agent VM image drops the facts of the record, so the row lists `no_record`, and an image that is older still sends no commit: with `enforce`, such a call is refused. Bake the image again.
 

@@ -48,7 +48,6 @@ func projects(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 2
 	}
-	// --pr-gate with no other value flag changes only the mode.
 	modeOnly := save.PRGate != nil
 	flags.Visit(func(f *flag.Flag) {
 		modeOnly = modeOnly && (f.Name == "pr-gate" || f.Name == "dispatcher")

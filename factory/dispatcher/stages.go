@@ -448,12 +448,9 @@ func (s *store) movePRStage(runID, executionID string, at time.Time) error {
 	return tx.Commit()
 }
 
-// recordWouldRefuse writes the would-refuse row of a pr call and gives what
-// the PR gate misses. gates is true when a missing item refuses the call. A
-// call with no head commit writes a row only when the gate refuses it.
-func (s *store) recordWouldRefuse(runID, executionID, head string, review *dispatcherapi.ReviewFacts, gates bool,
+func (s *store) recordWouldRefuse(runID, executionID, head string, review *dispatcherapi.ReviewFacts, canRefuse bool,
 	at time.Time) ([]dispatcherapi.GateItem, error) {
-	if head == "" && !gates {
+	if head == "" && !canRefuse {
 		return nil, nil
 	}
 	tx, err := s.db.Begin()
@@ -492,7 +489,7 @@ func (s *store) recordWouldRefuse(runID, executionID, head string, review *dispa
 		true)
 	if _, err = tx.Exec(`INSERT INTO would_refuse (run_id, execution_id, head_commit, open_tickets, no_check_passed,
 		review, refused, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, runID, executionID, head, list, !passed, string(facts),
-		gates && len(missing) > 0, at.UnixMicro()); err != nil {
+		canRefuse && len(missing) > 0, at.UnixMicro()); err != nil {
 		return nil, err
 	}
 	if _, err = tx.Exec(`DELETE FROM would_refuse WHERE run_id = ? AND seq <= (

@@ -578,11 +578,11 @@ solidtrace schedules delete ID
     dropped. The answer names each missing item and its repair. The
     branch stays pushed: do the repairs, then run the same pr again.
     --record DIR, the folder of review record start, also sends what
-    the PR gate needs from DIR/record.json: its head commit, the number of its review runs that were not skipped, and
-    the id and title of each finding that is open and whose last
-    decision is not ask. No other part of the record goes. When
-    record.json cannot be read, pr warns and makes the call without
-    these facts.
+    the PR gate needs from DIR/record.json: its head commit, the
+    number of its review runs that were not skipped, and the id and
+    title of each finding that is open and whose last decision is not
+    ask. No other part of the record goes. When record.json cannot be
+    read, pr warns and makes the call without these facts.
 `,
 		},
 		{

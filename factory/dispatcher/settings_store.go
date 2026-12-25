@@ -22,8 +22,8 @@ const settingsFrom = ` FROM factory_settings s LEFT JOIN connections c ON c.id =
 func scanSettings(row interface{ Scan(...any) error }) (storedSettings, error) {
 	var s storedSettings
 	var updated int64
-	err := row.Scan(&s.projectID, &s.Project, &s.Repository, &s.Folder, &s.BaseBranch, &s.Connection, &s.TaskList, &s.PRGate, &s.Orphaned,
-		&updated, &s.UpdatedBy.ID, &s.UpdatedBy.Name)
+	err := row.Scan(&s.projectID, &s.Project, &s.Repository, &s.Folder, &s.BaseBranch, &s.Connection, &s.TaskList,
+		&s.PRGate, &s.Orphaned, &updated, &s.UpdatedBy.ID, &s.UpdatedBy.Name)
 	s.UpdatedAt = time.UnixMicro(updated).UTC()
 	return s, err
 }

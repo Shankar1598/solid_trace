@@ -52,17 +52,17 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 		d.serverError(w, "read the Factory settings", err)
 		return
 	}
-	gates := settings.PRGate == dispatcherapi.PRGateEnforce && target.prID == 0
-	missing, err := d.store.recordWouldRefuse(e.runID, e.id, text.HeadCommit, text.Review, gates, d.now().UTC())
+	canRefuse := settings.PRGate == dispatcherapi.PRGateEnforce && target.prID == 0
+	missing, err := d.store.recordWouldRefuse(e.runID, e.id, text.HeadCommit, text.Review, canRefuse, d.now().UTC())
 	if err != nil {
 		d.log.Error("could not record the pr call's would-refuse row", "run", e.runID, "error", err)
-		if gates {
+		if canRefuse {
 			writeProblem(w, http.StatusServiceUnavailable, "the PR gate could not read its facts ("+err.Error()+
 				"), so no PR opened. Run the same solidtrace pr call again.")
 			return
 		}
 	}
-	if gates && len(missing) > 0 {
+	if canRefuse && len(missing) > 0 {
 		writeProblem(w, http.StatusUnprocessableEntity, refusalText(settings.Project, missing))
 		return
 	}
@@ -112,7 +112,7 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 	writeJSON(w, http.StatusOK, dispatcherapi.PR{ID: got.ID, URL: got.Link, Opened: true})
 }
 
-// moveToPRStage is only for a Run that has an open PR. The stage is a record:
+// moveToPRStage is only for a Run that has a PR. The stage is a record:
 // an error does not fail the pr call.
 func (d *Dispatcher) moveToPRStage(e storedExecution) {
 	if err := d.store.movePRStage(e.runID, e.id, d.now().UTC()); err != nil {

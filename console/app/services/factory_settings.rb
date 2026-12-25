@@ -36,7 +36,6 @@ class FactorySettings
     put(body)
   end
 
-  # nil when the Project has no Factory settings, or Console cannot read them.
   def pr_gate
     current&.fetch("pr_gate", nil)
   rescue Dispatcher::Unavailable, Dispatcher::Refused

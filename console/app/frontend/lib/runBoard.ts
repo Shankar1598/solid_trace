@@ -90,7 +90,6 @@ export interface RunBoardCard {
 }
 
 export interface RunBoardView {
-  // False for a board that has only the rows of the PR gate.
   hasTickets: boolean
   stage: string
   stages: { stage: string; label: string; current: boolean }[]
