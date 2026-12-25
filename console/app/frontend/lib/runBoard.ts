@@ -34,7 +34,9 @@ export interface RunBoardRefusal {
   head_commit: string
   open_tickets: { id: string; stage: string }[]
   no_check_passed: boolean
+  missing: { item: string; text: string; repair: string }[]
   refuses: boolean
+  refused: boolean
   at: string
 }
 
@@ -88,6 +90,8 @@ export interface RunBoardCard {
 }
 
 export interface RunBoardView {
+  // False for a board that has only the rows of the PR gate.
+  hasTickets: boolean
   stage: string
   stages: { stage: string; label: string; current: boolean }[]
   columns: { stage: string; label: string; cards: RunBoardCard[] }[]
@@ -105,18 +109,16 @@ function checkText(check: RunBoardCheck | null, head: string): string {
 }
 
 function wouldRefuseText(row: RunBoardRefusal): string {
-  const at = `the PR at ${shortCommit(row.head_commit)}`
+  const at = `the PR ${row.head_commit ? `at ${shortCommit(row.head_commit)}` : 'with no head commit'}`
   if (!row.refuses) return `Would not refuse ${at}`
-  const reasons = [
-    row.open_tickets.length > 0 ? `open tickets ${row.open_tickets.map(t => `${t.id} (${t.stage})`).join(', ')}` : null,
-    row.no_check_passed ? 'no clean check passed' : null,
-  ].filter(Boolean)
-  return `Would refuse ${at}${reasons.length > 0 ? `: ${reasons.join('; ')}` : ''}`
+  const reasons = row.missing.map(m => m.text).join('; ')
+  return `${row.refused ? 'Refused' : 'Would refuse'} ${at}${reasons && `: ${reasons}`}`
 }
 
 export function runBoardView(board: RunBoard | null | undefined): RunBoardView | null {
-  if (!board || board.tickets.length === 0) return null
+  if (!board || (board.tickets.length === 0 && board.would_refuse.length === 0)) return null
   return {
+    hasTickets: board.tickets.length > 0,
     stage: board.stage,
     stages: RUN_STAGES.map(s => ({ ...s, current: s.stage === board.stage })),
     columns: TICKET_STAGES.map(column => ({

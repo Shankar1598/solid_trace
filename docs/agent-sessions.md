@@ -700,7 +700,7 @@ An agent can run the same Queries over MCP, with `query_logs` on the Agent Proje
 
 ## Set a Project's Factory settings
 
-A Project's page has a **Factory** section when an Instance admin set a Dispatcher URL for its Organization in Settings → Instance. It shows the Project's **Factory settings**, which the Dispatcher keeps: the repository (host/workspace/name, or a clone URL), the folder in the repository (empty is the root), the default base branch (empty is the repository's default branch), and the **Agent task list**. When the Agent task list is on, the agents of the Project's Runs are told to keep a list of their Agent tasks ([Tell the agents to keep the list](#tell-the-agents-to-keep-the-list)). It is off by default, and a change applies to the Runs that start after the save. Each member reads them; only an Admin of the Organization saves them. A save keeps the forge connection that `solidtrace projects set` gave, and `solidtrace projects set` keeps the Agent task list. No MCP tool reads or sets a Project's Factory settings, so no MCP tool sets this switch. Console reads and saves them at the Dispatcher as you, with a factory token that lasts 5 minutes.
+A Project's page has a **Factory** section when an Instance admin set a Dispatcher URL for its Organization in Settings → Instance. It shows the Project's **Factory settings**, which the Dispatcher keeps: the repository (host/workspace/name, or a clone URL), the folder in the repository (empty is the root), the default base branch (empty is the repository's default branch), the **Agent task list**, and the **PR gate**. When the Agent task list is on, the agents of the Project's Runs are told to keep a list of their Agent tasks ([Tell the agents to keep the list](#tell-the-agents-to-keep-the-list)). It is off by default, and a change applies to the Runs that start after the save. The **PR gate** is `record` or `enforce` ([the PR gate](factory.md#the-pr-gate)). `record` is the default, and the mode at the time of each `pr` call applies. The section shows it after the first save of the settings, with a Dispatcher of this release or later. Each member reads the settings; only an Admin of the Organization saves them. A save keeps the forge connection that `solidtrace projects set` gave, and `solidtrace projects set` keeps the Agent task list and the mode of the PR gate, unless you give `--pr-gate`. Over MCP, an Admin sets the mode with `update_project` (`pr_gate`) and each member reads it with `get_project_setup`. No MCP tool reads or sets the other Factory settings, so no MCP tool sets the Agent task list. Console reads and saves them at the Dispatcher as you, with a factory token that lasts 5 minutes.
 
 The section also shows the Project's tracker routes and schedules:
 
@@ -896,27 +896,6 @@ Wrong arguments exit 2.
 
 The wrapper stamps each `solidtrace check` with two values. One is the head commit of the work tree when the check starts. The other is a flag that tells if the tree was clean. The wrapper sends the check, with no output, to the Dispatcher before it answers the agent. At `solidtrace pr`, the wrapper adds the commit that it pushed.
 
-`solidtrace pr --record DIR` takes the folder of `solidtrace review record start`. The CLI reads `record.json` there, and sends only what a gate on `pr` needs:
-
-- the `head` of the record,
-- the number of its review runs that were not skipped, and
-- the id and title of each undecided finding. A finding is undecided when its outcome is `open` and its last decision is not `ask`. A title goes as one line. A title of more than 200 characters is cut there, with an ellipsis.
-
-When the CLI cannot read `record.json`, it gives a warning and makes the call without these facts. A `pr` call with no `--record` sends none.
-
-At each `pr` call with a pushed commit, the Dispatcher records a would-refuse row: what a gate on `pr` would refuse. The row lists each missing item, with a text and a repair:
-
-| Item | The row lists it when |
-| --- | --- |
-| `no_record` | No Review record came with the call. The row then does not list `no_review`, `record_commit` or `undecided`. |
-| `no_review` | The record has no review run that was not skipped. |
-| `record_commit` | The `head` of the record is not the pushed commit, or the record has no `head`. |
-| `undecided` | A finding is undecided. The text has the id and title of each, for at most 100 findings. |
-| `no_check` | No clean check passed at the pushed commit. |
-| `open_tickets` | A Build ticket is not done or dropped. A Run with no Build tickets passes. |
-
-A row from before the Dispatcher kept the facts of the record lists only `no_check` and `open_tickets`. No gate refuses a call: the PR opens also when items are missing. When the Dispatcher answers a call with a 400, the wrapper sends it again without the facts of the record, then also without the commit. An older Dispatcher thus still opens the PR. A wrapper from an older agent VM image drops the facts of the record, so the row lists `no_record`: bake the image again.
-
 When the Project's **Agent task list** is on, the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list) comes after the commands. Claude Code keeps the system prompt of the first request of the conversation. A resume uses it again until a compaction.
 
 The first message is the Run's prompt as it is. So a slash command at the start of the prompt runs as when a person types it, for example `/solidtrace:autobuild-feature <spec>`. This is also true for a skill that only a person can start. An Issue or a Monitor Run gets its standing task before the prompt. After a lost machine or a take-over, the factory's note comes after the prompt. A wrapper from before v0.33.0 put the commands, then "The task:", at the start of the first message. The title of such an Agent session still shows only the task.
@@ -931,6 +910,40 @@ The model and the effort of the agent are the choice that the person gave when t
 - the names of the skills and the agents.
 
 The Run page shows it, and `get_run` gives it in the event's details.
+
+### The PR gate
+
+`solidtrace pr --record DIR` takes the folder of `solidtrace review record start`. The CLI reads `record.json` there, and sends only what the PR gate needs:
+
+- the `head` of the record,
+- the number of its review runs that were not skipped, and
+- the id and title of each undecided finding. A finding is undecided when its outcome is `open` and its last decision is not `ask`. A title goes as one line. A title of more than 200 characters is cut there, with an ellipsis.
+
+When the CLI cannot read `record.json`, it gives a warning and makes the call without these facts. A `pr` call with no `--record` sends none.
+
+At each `pr` call with a pushed commit, the Dispatcher records a would-refuse row: what is missing before a PR. The row lists each missing item, with a text and a repair:
+
+| Item | The row lists it when |
+| --- | --- |
+| `no_head` | The call has no head commit. Only a refused call writes such a row, and it does not list `record_commit` or `no_check`. |
+| `no_record` | No Review record came with the call. The row then does not list `no_review`, `record_commit` or `undecided`. |
+| `no_review` | The record has no review run that was not skipped. |
+| `record_commit` | The `head` of the record is not the pushed commit, or the record has no `head`. |
+| `undecided` | A finding is undecided. The text has the id and title of each, for at most 100 findings. |
+| `no_check` | No clean check passed at the pushed commit. |
+| `open_tickets` | A Build ticket is not done or dropped. A Run with no Build tickets passes. |
+
+A row from before the Dispatcher kept the facts of the record lists only `no_check` and `open_tickets`.
+
+The Project's [mode of the PR gate](factory.md#the-pr-gate) at the time of the call says what a missing item does:
+
+- **`record`**, the default: the PR opens or changes, also when items are missing, and also when the Dispatcher cannot write the row.
+- **`enforce`**, for a Run with no PR: the Dispatcher opens no PR. It answers with the status 422, and one line for each missing item with its name, its text and its repair. The pushed branch stays. After the repairs, the same `pr` call opens the PR. When the Dispatcher cannot read the facts, it also opens no PR, answers with the status 503 and says why.
+- **`enforce`**, for a Run that has a PR: the call is never refused.
+
+The Run stage moves to `pr` only when the Run has a PR: after the PR opens, or at a later `pr` call. A refused call, and an error of the forge, do not move it.
+
+When the Dispatcher answers a call with a 400, the wrapper sends it again without the facts of the record, then also without the commit. An older Dispatcher thus still opens the PR. A refusal of the gate has another status, so the wrapper sends it one time, and the agent gets its text. An older agent VM image drops the facts of the record, so the row lists `no_record`, and an image that is older still sends no commit: with `enforce`, such a call is refused. Bake the image again.
 
 ## When a Run's agent stops
 
@@ -982,7 +995,7 @@ A Run from before the Dispatcher's upgrade to v0.36.0 does not have each fact:
 The page shows:
 
 - The state and its reason, the trigger and who started the Run, the Project, the repository, the folder, the base branch, for a task Run the model and the effort that the person selected (or "From the factory file"), and the PR with its outcome.
-- For a task Run with Build tickets, a **Build tickets** board at the top of the page. A strip shows the Run stage (Criteria, Design, Build, Final review or PR), with the current stage lit. Under it, a column for each ticket stage (Contract, Build, Verify, Clean up, Review, Fixing, Done, Dropped) holds a card for each Build ticket. A card shows the id, the title, the fail count, the last check of one of the ticket's test commands at the head commit (Pass or Fail, with "not clean" when the work tree had a change, or "No check at" the commit), and the changes that the Dispatcher did not apply to the ticket. The changes of the Run stage, and of a ticket that does not exist, show under the columns, with a line for each would-refuse row: what a gate on the PR would refuse at that head commit. The line names the open Build tickets and a missing clean check. It does not name the items about the Review record. The gate refuses nothing. While the Run is active and the tab is visible, the board reads the Dispatcher again every 5 seconds, and the cards move with no page reload. A Run with no Build tickets shows no board.
+- For a task Run with Build tickets or with a row of the [PR gate](#the-pr-gate), a board at the top of the page. For a Run with Build tickets, it is the **Build tickets** board. A strip shows the Run stage (Criteria, Design, Build, Final review or PR), with the current stage lit. Under it, a column for each ticket stage (Contract, Build, Verify, Clean up, Review, Fixing, Done, Dropped) holds a card for each Build ticket. A card shows the id, the title, the fail count, the last check of one of the ticket's test commands at the head commit (Pass or Fail, with "not clean" when the work tree had a change, or "No check at" the commit), and the changes that the Dispatcher did not apply to the ticket. The changes of the Run stage, and of a ticket that does not exist, show under the columns, with a line for each row of the PR gate: **Refused the PR**, **Would refuse the PR** or **Would not refuse the PR**, at its head commit or "with no head commit", with the text of each missing item. For a Run with no Build tickets, the board is **PR gate**: it has only these lines, and no strip and no columns. While the Run is active and the tab is visible, the board reads the Dispatcher again every 5 seconds, and the cards move with no page reload. A Run with no Build tickets and no row shows no board.
 - The **Executions**: for each, its start, its end, its duration, why it ended, the subscription account, the VM, and its form (headless, or take-over). An Execution that has not ended shows "Live".
 - While the Run is taken over: who took it over, the VM, and the command that attaches to its terminal there.
 - For a [dev environment](#work-in-a-dev-environment), in place of the take-over: the machine kind, the VM, the command that attaches to its shell, its data disk, and its start steps. It has no PR, report, Artifacts, Agent sessions or memory part.

@@ -298,12 +298,12 @@ type PRText struct {
 	// HeadCommit is the commit that the wrapper pushed. Only the wrapper
 	// sets it: the wrapper drops what the agent sends in it.
 	HeadCommit string `json:"head_commit,omitempty"`
-	// Review is what a gate on the PR needs of the Review record (nil: the
+	// Review is what the PR gate needs of the Review record (nil: the
 	// call came with no record).
 	Review *ReviewFacts `json:"review,omitempty"`
 }
 
-// ReviewFacts is what a gate on the PR needs of a Review record.
+// ReviewFacts is what the PR gate needs of a Review record.
 type ReviewFacts struct {
 	// HeadCommit is the head of the record, "" when it has none.
 	HeadCommit string `json:"head_commit"`
@@ -1380,6 +1380,9 @@ type FactorySettings struct {
 	// list of their Agent tasks (CommandsNote). A Run keeps the value of
 	// its start.
 	TaskList bool `json:"task_list"`
+	// PRGate is PRGateRecord or PRGateEnforce ("" from a Dispatcher that is
+	// older than the PR gate).
+	PRGate string `json:"pr_gate"`
 	// Orphaned is true when the Dispatcher found that SolidTrace no longer has
 	// the Project.
 	Orphaned  bool      `json:"orphaned"`
@@ -1387,10 +1390,19 @@ type FactorySettings struct {
 	UpdatedBy Person    `json:"updated_by"`
 }
 
+// The modes of a Project's PR gate. With PRGateRecord, the Dispatcher only
+// records what each pr call misses. With PRGateEnforce, it also opens no PR
+// while something is missing.
+const (
+	PRGateRecord  = "record"
+	PRGateEnforce = "enforce"
+)
+
 // SaveFactorySettings is the body of a save of a Project's Factory
 // settings. It replaces each value. Routes nil keeps the Project's routes;
 // an empty list removes them. TaskList nil keeps the Project's value (off
-// for a Project with no settings).
+// for a Project with no settings). PRGate nil keeps the Project's mode
+// (PRGateRecord for a Project with no settings).
 type SaveFactorySettings struct {
 	Repository string   `json:"repository"`
 	Folder     string   `json:"folder"`
@@ -1398,6 +1410,7 @@ type SaveFactorySettings struct {
 	Connection string   `json:"connection"`
 	Routes     *[]Route `json:"routes,omitempty"`
 	TaskList   *bool    `json:"task_list,omitempty"`
+	PRGate     *string  `json:"pr_gate,omitempty"`
 }
 
 // Route sends the ready tickets of a tracker connection to a Project:
@@ -2692,6 +2705,7 @@ type TicketStage struct {
 
 // The items of a GateItem, in the order of a list of them.
 const (
+	GateNoHead       = "no_head"
 	GateNoRecord     = "no_record"
 	GateNoReview     = "no_review"
 	GateRecordCommit = "record_commit"
@@ -2700,14 +2714,15 @@ const (
 	GateOpenTickets  = "open_tickets"
 )
 
-// GateItem is one thing that a gate on pr misses, and its repair.
+// GateItem is one thing that the PR gate misses, and its repair.
 type GateItem struct {
 	Item   string `json:"item"`
 	Text   string `json:"text"`
 	Repair string `json:"repair"`
 }
 
-// WouldRefuse is what a gate on pr would refuse. It refuses nothing.
+// WouldRefuse is what the PR gate misses at one pr call. The call was
+// refused only when Refused is true.
 type WouldRefuse struct {
 	ExecutionID string `json:"execution_id"`
 	HeadCommit  string `json:"head_commit"`
@@ -2718,6 +2733,8 @@ type WouldRefuse struct {
 	// Missing is what the gate misses, empty when it misses nothing.
 	Missing []GateItem `json:"missing"`
 	// Refuses is true when Missing is not empty.
-	Refuses bool      `json:"refuses"`
+	Refuses bool `json:"refuses"`
+	// Refused is true when the Dispatcher opened no PR because of Missing.
+	Refused bool      `json:"refused"`
 	At      time.Time `json:"at"`
 }

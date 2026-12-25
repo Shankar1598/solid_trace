@@ -233,6 +233,23 @@ solidtrace start --project my-project "Add a test for the date parser"
 
 The command prints the Run's id and its link in Console. On the Run's page, the state goes from queued to running. The Dispatcher starts a Nomad job. Nomad places it on an agent VM, and the wrapper starts the agent. When the agent is done, the Run shows its PR and its Run artifacts. If the Run stays queued, look at its reason on the Run's page, and at `docker compose logs dispatcher`.
 
+## The PR gate
+
+At each `solidtrace pr` call of a Run, the Dispatcher looks for what is missing before a PR: a Review record at the pushed commit with a review run and no undecided finding, a clean check that passed at that commit, and the end of each Build ticket. [Agent sessions](agent-sessions.md#the-pr-gate) has each item. It records the result on the Run, and the Run page shows it. Each Project has a mode:
+
+- `record`, the default: the PR opens also when items are missing.
+- `enforce`: the first PR of a Run does not open while an item is missing. The agent gets each missing item with its repair, does the repairs and runs the same `pr` call again. The pushed branch stays. A call for a Run that already has a PR is never refused.
+
+An Admin sets the mode in the Project's **Factory** section in Console, with the MCP tool `update_project` (`pr_gate`), or with the CLI:
+
+```sh
+solidtrace projects set my-project --pr-gate enforce
+```
+
+With only `--pr-gate`, the other settings stay. The mode at the time of the `pr` call applies, also to the Runs that already run. Each member reads it in Console, with `solidtrace projects get`, and with the MCP tool `get_project_setup`.
+
+Before you set `enforce`, bake the agent VM image of this release, and let some Runs open their PR in `record`. Look at what their Run pages say that the gate would refuse. An agent VM image that is older than the PR gate does not send these facts, so it cannot pass `enforce`: each first `pr` call of its Runs is refused. The agent of a task Run decides what its VM sends, so the gate is a check of the factory's process, not a security boundary. To stop a merge, use the branch rules of the forge.
+
 ## MCP servers in Runs
 
 The agent of a task Run can use remote MCP servers, such as Linear's or Notion's. It uses a token that an Admin keeps for the Project. For example, a person puts a plan in a Linear issue or a Notion page, and starts a Run that reads it. The agent then updates the issue or the page as it works.
@@ -953,6 +970,7 @@ To check the second factory, start a Run of the Project (`solidtrace start --pro
   For the release with [Run Logs](#run-logs), bake the agent VM image again after you upgrade the Dispatcher: the image installs Vector, and the Run Logs of an older wrapper are not sent (a `logs_not_sent` event says why). Add `[logs]` to a Factory file only after the Dispatcher runs that release: an older Dispatcher refuses the unknown key `logs`, and then each Run of that repository fails at its start.
   For v0.36.0, upgrade each Dispatcher first, then SolidTrace. From v0.36.0, the Runs page, the Run page and the MCP tools `list_runs` and `get_run` read the Runs from the Dispatcher. With an older Dispatcher, they show no Run and say that the Dispatcher needs an upgrade. Runs continue. The older SolidTrace works with the new Dispatcher. The Dispatcher changes its database at its first start, and an older Dispatcher cannot use the new database: [back it up](#operate) first.
   For the release with the [Machines page](#machines), upgrade each Dispatcher first, then SolidTrace. With an older Dispatcher, the page and the MCP tool `list_machines` show no VM and say that the Dispatcher needs an upgrade. The Dispatcher's Nomad token needs no new permission.
+  For the release with [the PR gate](#the-pr-gate), [back up](#operate) the Dispatcher's database, then upgrade the Dispatcher, then SolidTrace, then bake the agent VM image again. The Dispatcher changes its database at its first start, and an older Dispatcher cannot use the new database. Each Project starts in the mode `record`, so Runs open their PR as before, also on an older image. Set `enforce` only after you bake the image: an older image cannot pass it.
   For the release with [Artifacts from a task Run](agent-sessions.md#artifacts-from-a-task-run), upgrade the Dispatcher, then bake the agent VM image again. The new wrapper sends the `solidtrace artifact` calls of a Run, and `solidtrace review final` prints the `link:` line of the Review record there. Until you bake the image, those calls fail in a Run and there is no `link:` line, but the Run continues and opens its PR.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.

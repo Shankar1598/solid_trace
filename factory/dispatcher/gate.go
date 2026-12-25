@@ -39,6 +39,12 @@ func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts,
 	}
 	const makeRecord = "solidtrace review record start DIR, then solidtrace review record finish DIR, " +
 		"and give --record DIR to solidtrace pr"
+	// A check and a record are of a commit: with none, only no_head says so.
+	hasHead := row.HeadCommit != ""
+	if !hasHead {
+		miss(dispatcherapi.GateNoHead, "the pr call has no head commit: the agent VM image is older than the PR gate",
+			"bake the agent VM image again")
+	}
 	switch {
 	case !reviewKept:
 	case review == nil:
@@ -49,7 +55,7 @@ func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts,
 			miss(dispatcherapi.GateNoReview, "the Review record has no review run that was not skipped",
 				"run a review, such as solidtrace:code-review, then make the Review record again")
 		}
-		if review.HeadCommit != row.HeadCommit {
+		if hasHead && review.HeadCommit != row.HeadCommit {
 			text := "the Review record has no head commit"
 			if review.HeadCommit != "" {
 				text = fmt.Sprintf("the Review record is of commit %s, and the pushed commit is %s", review.HeadCommit,
@@ -63,7 +69,7 @@ func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts,
 					"then make the Review record again")
 		}
 	}
-	if row.NoCheckPassed {
+	if hasHead && row.NoCheckPassed {
 		miss(dispatcherapi.GateNoCheck, "no clean check passed at commit "+row.HeadCommit,
 			"commit your work, then run solidtrace check COMMAND with a clean work tree")
 	}
@@ -76,6 +82,17 @@ func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts,
 			"end or drop each one with solidtrace ticket ID EVENT")
 	}
 	return items
+}
+
+// The item at the start of each line is stable: open-pr counts it.
+func refusalText(project string, missing []dispatcherapi.GateItem) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "the PR gate of the Project %s refused this call, so no PR opened. The branch is pushed. "+
+		"Do each repair, then run the same solidtrace pr call again.", project)
+	for _, m := range missing {
+		fmt.Fprintf(&b, "\n- %s: %s. Repair: %s", m.Item, m.Text, m.Repair)
+	}
+	return b.String()
 }
 
 func undecidedText(findings []dispatcherapi.UndecidedFinding) string {

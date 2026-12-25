@@ -396,16 +396,28 @@ solidtrace runs get [--dispatcher URL] RUN_ID
 			help: `solidtrace projects list [--dispatcher URL]
     List the Factory settings of your Organization's Projects. The
     folder / is the root. An empty base_branch is the repository's
-    default branch, and an empty connection is no connection.
+    default branch, and an empty connection is no connection. pr_gate
+    is record or enforce, and empty from a Dispatcher that is older
+    than the PR gate.
 solidtrace projects get [--dispatcher URL] PROJECT
     Show a Project's Factory settings and the names of its Run secrets.
 solidtrace projects set PROJECT --repository REPOSITORY [--folder FOLDER]
-        [--base-branch BRANCH] [--connection NAME] [--dispatcher URL]
+        [--base-branch BRANCH] [--connection NAME]
+        [--pr-gate record|enforce] [--dispatcher URL]
     Save a Project's Factory settings (an Admin only). REPOSITORY is
     host/workspace/name or its clone URL. Several Projects can name one
     repository, each with its folder. Each value that you do not give
     is cleared: no folder is the root, and no base branch is the
-    repository's default branch.
+    repository's default branch. The PR gate is not: a save keeps the
+    mode when you do not give --pr-gate.
+    --pr-gate is the Project's PR gate, which looks at what each pr call
+    of a Run misses (see solidtrace pr --help). record, the default,
+    only records it on the Run. enforce also opens no PR while something
+    is missing, so give it only when the Project's agent VM image is
+    new enough to send these facts. The mode at the time of the pr call
+    applies. To change only the mode, give --pr-gate with no
+    --repository and no other value:
+    solidtrace projects set PROJECT --pr-gate record|enforce
 solidtrace projects secrets list [--dispatcher URL] PROJECT
     List the Project's Run secrets: each name, who set it and when,
     never the value.
@@ -559,9 +571,14 @@ solidtrace schedules delete ID
     Inside a Run only: push the Run's branch, and open its PR to the
     base branch. Each later pr updates the title and description of
     the same PR (a flag that you do not give stays as it is). pr never
-    merges. --record DIR, the folder of review record start, also
-    sends what a gate on the PR needs from DIR/record.json: its head
-    commit, the number of its review runs that were not skipped, and
+    merges. With the Project's PR gate at enforce, the first pr of a
+    Run opens no PR while something is missing: a Review record at the
+    pushed commit with a review run and no undecided finding, a clean
+    check that passed at that commit, and each Build ticket done or
+    dropped. The answer names each missing item and its repair. The
+    branch stays pushed: do the repairs, then run the same pr again.
+    --record DIR, the folder of review record start, also sends what
+    the PR gate needs from DIR/record.json: its head commit, the number of its review runs that were not skipped, and
     the id and title of each finding that is open and whose last
     decision is not ask. No other part of the record goes. When
     record.json cannot be read, pr warns and makes the call without

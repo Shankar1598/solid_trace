@@ -20,7 +20,7 @@ import (
 
 func projects(ctx context.Context, args []string, env Env) int {
 	const use = "solidtrace projects: give list, get PROJECT, set PROJECT --repository REPOSITORY, " +
-		"or secrets list|set|delete PROJECT [NAME]"
+		"set PROJECT --pr-gate record|enforce, or secrets list|set|delete PROJECT [NAME]"
 	if len(args) > 0 && args[0] == "secrets" {
 		return projectSecrets(ctx, args[1:], env)
 	}
@@ -38,12 +38,23 @@ func projects(ctx context.Context, args []string, env Env) int {
 		flags.StringVar(&save.Folder, "folder", "", "the Project's folder in the repository (none is the root)")
 		flags.StringVar(&save.BaseBranch, "base-branch", "", "the branch that Runs start from (none is the repository's default branch)")
 		flags.StringVar(&save.Connection, "connection", "", "the forge connection that the Project's Runs use")
+		flags.Func("pr-gate", "record or enforce: whether pr opens no PR while something is missing "+
+			"(a save without this flag keeps it)", func(mode string) error {
+			save.PRGate = &mode
+			return nil
+		})
 	}
 	positional, ok := parseInterspersed(flags, args[1:])
 	if !ok {
 		return 2
 	}
-	if (verb == "list") != (len(positional) == 0) || len(positional) > 1 || (verb == "set" && save.Repository == "") {
+	// --pr-gate with no other value flag changes only the mode.
+	modeOnly := save.PRGate != nil
+	flags.Visit(func(f *flag.Flag) {
+		modeOnly = modeOnly && (f.Name == "pr-gate" || f.Name == "dispatcher")
+	})
+	if (verb == "list") != (len(positional) == 0) || len(positional) > 1 ||
+		(verb == "set" && save.Repository == "" && !modeOnly) {
 		fmt.Fprintln(env.Stderr, use)
 		return 2
 	}
@@ -56,6 +67,16 @@ func projects(ctx context.Context, args []string, env Env) int {
 	case "get":
 		return getProject(ctx, client, positional[0], env)
 	case "set":
+		if modeOnly {
+			current, err := client.Settings(ctx, positional[0])
+			if err != nil {
+				fmt.Fprintf(env.Stderr, "solidtrace projects set: %v\n", err)
+				return 1
+			}
+			// The save replaces these values. It keeps the task list and the routes.
+			save = dispatcherapi.SaveFactorySettings{Repository: current.Repository, Folder: current.Folder,
+				BaseBranch: current.BaseBranch, Connection: current.Connection, PRGate: save.PRGate}
+		}
 		settings, err := client.SaveSettings(ctx, positional[0], save)
 		if err != nil {
 			fmt.Fprintf(env.Stderr, "solidtrace projects set: %v\n", err)
@@ -197,6 +218,7 @@ func printSettings(out io.Writer, s dispatcherapi.FactorySettings) {
 	fmt.Fprintf(tw, "Folder:\t%s\n", orText(s.Folder, "the root"))
 	fmt.Fprintf(tw, "Base branch:\t%s\n", orText(s.BaseBranch, "the repository's default branch"))
 	fmt.Fprintf(tw, "Connection:\t%s\n", orText(s.Connection, "none"))
+	fmt.Fprintf(tw, "PR gate:\t%s\n", orText(s.PRGate, "unknown, the Dispatcher is older than the PR gate"))
 	fmt.Fprintf(tw, "Saved:\t%s by %s\n", s.UpdatedAt.UTC().Format(timeFormat), s.UpdatedBy.Name)
 	tw.Flush()
 	if s.Orphaned {
@@ -211,9 +233,9 @@ func printProjects(out io.Writer, list []dispatcherapi.FactorySettings) {
 		if s.Orphaned {
 			project += " (orphaned)"
 		}
-		rows[i] = []string{project, s.Repository, orText(s.Folder, "/"), s.BaseBranch, s.Connection}
+		rows[i] = []string{project, s.Repository, orText(s.Folder, "/"), s.BaseBranch, s.Connection, s.PRGate}
 	}
-	axi.Table(out, "projects", []string{"project", "repository", "folder", "base_branch", "connection"}, rows)
+	axi.Table(out, "projects", []string{"project", "repository", "folder", "base_branch", "connection", "pr_gate"}, rows)
 }
 
 func orText(value, none string) string {

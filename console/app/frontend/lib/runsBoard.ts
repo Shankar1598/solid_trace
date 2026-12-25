@@ -42,7 +42,8 @@ export function runColumn(run: Pick<RunRow, 'state' | 'pr' | 'stage'>): RunColum
 function columnOfWork(run: Pick<RunRow, 'state' | 'pr' | 'stage'>): RunColumn {
   // A queued Run waits for a machine, also when it has an open PR.
   if (run.state === 'queued') return 'queued'
-  // The stage moves to `pr` before the forge gives the PR.
+  // The stage is `pr` only when the Run has a PR. An older Dispatcher moved it at the `pr` call,
+  // also when the forge then gave no PR.
   if ((run.pr.url && !run.pr.outcome) || run.stage === 'pr') return 'pr_open'
   return RUN_STAGES.some(s => s.stage === run.stage) ? (run.stage as RunColumn) : 'no_stages'
 }

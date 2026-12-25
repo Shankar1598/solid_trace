@@ -6,19 +6,20 @@ class FactorySettings
   ID = /\A[A-Za-z0-9_-]{1,64}\z/
 
   class NoSettings < StandardError
-    def initialize
-      super("Save the Factory settings before you add a route.")
+    def initialize(message = "Save the Factory settings before you add a route.")
+      super
     end
   end
 
-  def initialize(user:, project:)
+  def initialize(user:, project:, limits: {})
     @project = project
-    @dispatcher = Dispatcher.new(user: user, organization: project.organization)
+    @dispatcher = Dispatcher.new(user: user, organization: project.organization, limits: limits)
   end
 
   def section(admin: false)
     found = current
-    settings = found&.slice(*FIELDS, "task_list")
+    # An older Dispatcher gives no pr_gate and refuses one, so the page has none then.
+    settings = found&.slice(*FIELDS, "task_list", "pr_gate")
     section = { settings: settings, routes: routes_of(found), schedules: schedules }
     section[:tracker_connections] = tracker_connections if admin
     section
@@ -31,7 +32,25 @@ class FactorySettings
     body = FIELDS.index_with { |name| values[name].to_s.strip }
     body["connection"] = found&.fetch("connection", "").to_s
     body["task_list"] = ActiveModel::Type::Boolean.new.cast(values["task_list"]) == true if values.key?("task_list")
+    body["pr_gate"] = values["pr_gate"].to_s if values.key?("pr_gate")
     put(body)
+  end
+
+  # nil when the Project has no Factory settings, or Console cannot read them.
+  def pr_gate
+    current&.fetch("pr_gate", nil)
+  rescue Dispatcher::Unavailable, Dispatcher::Refused
+    nil
+  end
+
+  def save_pr_gate(mode)
+    found = current
+    unless found
+      raise NoSettings, "This Project has no Factory settings, so it has no PR gate. An Organization admin saves " \
+                        "them in the Factory section of the Project's page first."
+    end
+
+    put(saved_values(found).merge("pr_gate" => mode))
   end
 
   def add_route(connection, match)
@@ -62,9 +81,14 @@ class FactorySettings
     found = current
     raise NoSettings unless found
 
-    body = (FIELDS + [ "connection" ]).index_with { |name| found[name].to_s }
+    body = saved_values(found)
     body["routes"] = yield(routes_of(found))
     put(body)
+  end
+
+  # The values that each save replaces. A save keeps the others when it does not send them.
+  def saved_values(found)
+    (FIELDS + [ "connection" ]).index_with { |name| found[name].to_s }
   end
 
   def current

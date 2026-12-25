@@ -22,6 +22,8 @@ export interface FactorySettingsValues {
   folder: string
   base_branch: string
   task_list: boolean
+  /** Not there with a Dispatcher that is older than the PR gate. */
+  pr_gate?: string
 }
 
 export interface FactoryRoute {

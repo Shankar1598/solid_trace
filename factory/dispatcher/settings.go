@@ -286,6 +286,10 @@ func cleanSettings(s *dispatcherapi.SaveFactorySettings) (forgeKind, string) {
 	}
 	s.BaseBranch = branch
 	s.Connection = strings.TrimSpace(s.Connection)
+	if g := s.PRGate; g != nil && *g != dispatcherapi.PRGateRecord && *g != dispatcherapi.PRGateEnforce {
+		return forgeKind{}, "the PR gate is " + dispatcherapi.PRGateRecord + " or " + dispatcherapi.PRGateEnforce +
+			", not " + quote(*g)
+	}
 	if s.Routes != nil {
 		seen := map[dispatcherapi.Route]bool{}
 		for i, r := range *s.Routes {

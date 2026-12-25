@@ -6,6 +6,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { FactoryRoutes, FactorySchedules } from '@/components/FactoryRoutesAndSchedules'
 import { factorySectionShown } from '@/lib/dispatcher'
@@ -90,13 +91,15 @@ function RunsLink({ paths }: { paths: FactorySectionPaths }) {
   )
 }
 
-type TextField = Exclude<keyof FactorySettingsValues, 'task_list'>
+type TextField = Exclude<keyof FactorySettingsValues, 'task_list' | 'pr_gate'>
 
 const FIELDS: { name: TextField; label: string; placeholder: string; hint: string }[] = [
   { name: 'repository', label: 'Repository', placeholder: 'bitbucket.org/workspace/name', hint: 'host/workspace/name, or a clone URL.' },
   { name: 'folder', label: 'Folder', placeholder: 'The root of the repository', hint: "The Project's folder in the repository." },
   { name: 'base_branch', label: 'Default base branch', placeholder: "The repository's default branch", hint: 'The branch that a Run starts from when it names none.' },
 ]
+
+const PR_GATE_MODES: Record<string, string> = { record: 'Record', enforce: 'Enforce' }
 
 function FactoryForm({ paths, canEdit, settings }: {
   paths: FactorySectionPaths
@@ -108,9 +111,12 @@ function FactoryForm({ paths, canEdit, settings }: {
     folder: settings?.folder ?? '',
     base_branch: settings?.base_branch ?? '',
     task_list: settings?.task_list ?? false,
+    pr_gate: settings?.pr_gate,
   })
-  form.transform(({ repository, folder, base_branch, task_list }) => ({
-    factory: settings ? { repository, folder, base_branch, task_list } : { repository, folder, base_branch },
+  form.transform(({ repository, folder, base_branch, task_list, pr_gate }) => ({
+    factory: settings
+      ? { repository, folder, base_branch, task_list, ...(settings.pr_gate && { pr_gate }) }
+      : { repository, folder, base_branch },
   }))
 
   const submit: React.FormEventHandler = (e) => {
@@ -156,6 +162,26 @@ function FactoryForm({ paths, canEdit, settings }: {
                 read over MCP. A change applies to the Runs that start after the save.
               </p>
             </div>
+          </div>
+        )}
+        {settings?.pr_gate && (
+          <div className="space-y-2">
+            <Label htmlFor="factory-pr_gate">PR gate</Label>
+            <Select
+              value={form.data.pr_gate}
+              items={PR_GATE_MODES}
+              onValueChange={(mode) => mode && form.setData('pr_gate', mode)}
+              disabled={!canEdit}
+            >
+              <SelectTrigger id="factory-pr_gate"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(PR_GATE_MODES).map(([mode, label]) => <SelectItem key={mode} value={mode}>{label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Record keeps what each PR call of a Run misses, such as a passed check. Enforce also opens no PR while
+              something is missing.
+            </p>
           </div>
         )}
         {form.errors.factory && (

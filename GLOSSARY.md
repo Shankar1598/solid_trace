@@ -425,7 +425,7 @@ A pattern of a credential that the server removes from each **Agent session** be
 _Avoid_: scrub rule, secret filter
 
 **Factory settings**:
-A **Project**'s settings for the **Factory**: its repository and folder, the branch its Runs start from when none is given, which tracker tickets go to it, and the Agent task list. When the Agent task list is on, the agents of its Runs are told to keep a list of their **Agent tasks**. It is off by default. A **Run** keeps the values of its start.
+A **Project**'s settings for the **Factory**: its repository and folder, the branch its Runs start from when none is given, which tracker tickets go to it, the Agent task list, and the mode of the **PR gate**. When the Agent task list is on, the agents of its Runs are told to keep a list of their **Agent tasks**. It is off by default. A **Run** keeps the values of its start, but not the mode of the PR gate: the mode at the time of each `solidtrace pr` call applies.
 _Avoid_: factory config, factory.yaml
 
 **Factory file**:
@@ -483,6 +483,10 @@ _Avoid_: step (alone), phase, status
 **Build ticket**:
 One small part of a build with the `autobuild-feature` or `autobuild-feature-beta` skill, with its own contract tests. Its stage is contract, build, verify, clean_up, review, fixing, done or dropped. `step.sh` keeps its stage and allows only the legal changes. In a **Run**, it also records each change with `solidtrace ticket`, and the Run page shows each ticket as a card. It is not a **Tracker ticket** (an item of the team's issue tracker) or an **Agent task** (a step in an agent's own list). The CLI command keeps the short name `ticket`.
 _Avoid_: ticket (alone), task
+
+**PR gate**:
+The check of the **Dispatcher** at each `solidtrace pr` call of a **Run**: what is missing before its PR, such as a **Review record** at the pushed commit, a decision on each of its findings, a passed check, or the end of each **Build ticket**. A **Project** has a mode. In `record`, the default, the gate only records what is missing, and the PR opens. In `enforce`, the Run's first PR does not open while something is missing, and the answer names each repair. It never refuses a call for a Run that has a PR. It reads facts that the agent's VM sends, and runs no check itself. Only an Admin sets the mode.
+_Avoid_: would-refuse gate, merge gate, branch protection
 
 **Hand-back**:
 The end of a **Take-over** in which the person gives the **Run** back to the agent, with a message or none. The work that the person did not commit is saved, and a headless **Execution** continues the same **Agent session** with that work and the message, to its report and PR. Only the person who took the Run over, or an Admin, can hand it back. A take-over that is idle for the idle limit, and has no report, also ends as a hand-back, with the message that the person left.

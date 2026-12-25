@@ -79,7 +79,9 @@ class RunView
 
   def self.board_refusal(row)
     { execution_id: row["execution_id"], head_commit: row["head_commit"], open_tickets: Array(row["open_tickets"]),
-      no_check_passed: row["no_check_passed"] == true, refuses: row["refuses"] == true, at: row["at"] }
+      no_check_passed: row["no_check_passed"] == true,
+      missing: Array(row["missing"]).map { |item| item.slice("item", "text", "repair") },
+      refuses: row["refuses"] == true, refused: row["refused"] == true, at: row["at"] }
   end
 
   # answer is the Dispatcher's Run with its detail. With none, the view is of a Run of which Console knows the id only.

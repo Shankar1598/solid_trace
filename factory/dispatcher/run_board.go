@@ -90,7 +90,8 @@ func notAppliedIn(q rowReader, runID string) ([]dispatcherapi.StageChange, error
 }
 
 func wouldRefuseIn(q rowReader, runID string) ([]dispatcherapi.WouldRefuse, error) {
-	rows, err := q.Query(`SELECT execution_id, head_commit, open_tickets, no_check_passed, review, at FROM would_refuse
+	rows, err := q.Query(`SELECT execution_id, head_commit, open_tickets, no_check_passed, review, refused, at
+		FROM would_refuse
 		WHERE run_id = ? ORDER BY seq DESC LIMIT ?`, runID, boardWouldRefuse)
 	if err != nil {
 		return nil, err
@@ -102,7 +103,7 @@ func wouldRefuseIn(q rowReader, runID string) ([]dispatcherapi.WouldRefuse, erro
 		var open string
 		var review sql.NullString
 		var at int64
-		if err := rows.Scan(&w.ExecutionID, &w.HeadCommit, &open, &w.NoCheckPassed, &review, &at); err != nil {
+		if err := rows.Scan(&w.ExecutionID, &w.HeadCommit, &open, &w.NoCheckPassed, &review, &w.Refused, &at); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(open), &w.OpenTickets); err != nil {
