@@ -173,6 +173,13 @@
           }
         ],
         "no_check_passed": false,
+        "missing": [
+          {
+            "item": "open_tickets",
+            "text": "Build tickets are not done or dropped: T2 (build)",
+            "repair": "solidtrace ticket T2 EVENT"
+          }
+        ],
         "refuses": true,
         "at": "2026-12-22T09:44:30Z"
       }
