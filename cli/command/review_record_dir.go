@@ -206,7 +206,7 @@ func finishedRecord(env Env, dir, sessionID string, noNotes bool) (review.Record
 			fmt.Fprintf(env.Stderr, "solidtrace review record finish: warning: the transcript of the %s %s does not give its model and its effort: notes_by is null\n", recordWriter, agent)
 		}
 	}
-	if opts.Round, opts.Head, err = startOf(filepath.Join(dir, record0File)); err != nil {
+	if opts.Round, opts.Head, err = roundAndHeadOf(filepath.Join(dir, record0File)); err != nil {
 		return review.Record{}, nil, err
 	}
 	digest, err := os.ReadFile(filepath.Join(dir, digestFile))
@@ -249,9 +249,7 @@ func keptRecord(path string, answered time.Time) (review.Record, bool) {
 	return record, json.Unmarshal(data, &record) == nil
 }
 
-// startOf gives what review record finish takes from the record of the start:
-// the digest does not have it.
-func startOf(path string) (round int, head string, err error) {
+func roundAndHeadOf(path string) (round int, head string, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 0, "", err

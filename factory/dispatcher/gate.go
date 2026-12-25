@@ -8,13 +8,10 @@ import (
 )
 
 const (
-	maxUndecidedKept  = 100
-	maxGateTitleRunes = 100
+	maxUndecidedKept   = 100
+	maxShownTitleRunes = 100
 )
 
-// gateItems lists what a gate on the PR misses at the pr call of row. review
-// is nil when no record came with the call. reviewKept is false for a row from
-// before the Dispatcher kept the review facts: nothing is known of its record.
 func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts, reviewKept bool) []dispatcherapi.GateItem {
 	items := []dispatcherapi.GateItem{}
 	miss := func(item, text, repair string) {
@@ -66,8 +63,8 @@ func undecidedText(findings []dispatcherapi.UndecidedFinding) string {
 	for i, f := range findings {
 		texts[i] = f.ID
 		title := []rune(f.Title)
-		if len(title) > maxGateTitleRunes {
-			title = append(title[:maxGateTitleRunes], '…')
+		if len(title) > maxShownTitleRunes {
+			title = append(title[:maxShownTitleRunes], '…')
 		}
 		if len(title) > 0 {
 			texts[i] += " (" + string(title) + ")"

@@ -711,19 +711,7 @@ func (e *execution) pr(w http.ResponseWriter, r *http.Request, environ []string)
 		return
 	}
 	text.HeadCommit = tip
-	a, err := e.client.callPR(ctx, text)
-	// Any 400 goes again with less: first without review, then also without
-	// head_commit. An older Dispatcher that refuses a field then still opens
-	// the PR, and keeps head_commit when it knows it. A 400 for another
-	// reason (a bad title) comes back to the agent from the last call.
-	if err == nil && a.status == http.StatusBadRequest && text.Review != nil {
-		text.Review = nil
-		a, err = e.client.callPR(ctx, text)
-	}
-	if err == nil && a.status == http.StatusBadRequest {
-		text.HeadCommit = ""
-		a, err = e.client.callPR(ctx, text)
-	}
+	a, err := e.client.callPRDroppingFieldsAfter400(ctx, text)
 	if err != nil && e.isMarked() {
 		writeProblem(w, http.StatusConflict, errMarked.Error()+": the pr call stopped")
 		return

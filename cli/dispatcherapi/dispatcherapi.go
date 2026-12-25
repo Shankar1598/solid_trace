@@ -314,7 +314,7 @@ type ReviewFacts struct {
 	Undecided []UndecidedFinding `json:"undecided"`
 }
 
-// UndecidedFinding is a finding of a Review record that has no decision yet.
+// UndecidedFinding is one entry of ReviewFacts.Undecided.
 type UndecidedFinding struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`

@@ -476,7 +476,6 @@ func writeWouldRefuse(tx *sql.Tx, runID, executionID, head string, review *dispa
 	if review != nil {
 		review.Undecided = review.Undecided[:min(len(review.Undecided), maxUndecidedKept)]
 	}
-	// No record is the JSON null. The column is NULL only in an older row.
 	facts, err := json.Marshal(review)
 	if err != nil {
 		return err

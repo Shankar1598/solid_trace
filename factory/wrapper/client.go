@@ -41,6 +41,19 @@ func (c *client) callPR(ctx context.Context, text dispatcherapi.PRText) (answer,
 	return c.send(ctx, c.prHTTP, "pr", text, maxAnswer)
 }
 
+func (c *client) callPRDroppingFieldsAfter400(ctx context.Context, text dispatcherapi.PRText) (answer, error) {
+	a, err := c.callPR(ctx, text)
+	if err == nil && a.status == http.StatusBadRequest && text.Review != nil {
+		text.Review = nil
+		a, err = c.callPR(ctx, text)
+	}
+	if err == nil && a.status == http.StatusBadRequest {
+		text.HeadCommit = ""
+		a, err = c.callPR(ctx, text)
+	}
+	return a, err
+}
+
 func (c *client) send(ctx context.Context, h *http.Client, verb string, body any, limit int64) (answer, error) {
 	identity, err := os.ReadFile(c.identityFile)
 	if err != nil {

@@ -900,7 +900,7 @@ The wrapper stamps each `solidtrace check` with two values. One is the head comm
 
 - the `head` of the record,
 - the number of its review runs that were not skipped, and
-- the id and title of each undecided finding. A finding is undecided when its outcome is `open` and its last decision is not `ask`. A title goes as one line of at most 200 characters.
+- the id and title of each undecided finding. A finding is undecided when its outcome is `open` and its last decision is not `ask`. A title goes as one line. A title of more than 200 characters is cut there, with an ellipsis.
 
 When the CLI cannot read `record.json`, it gives a warning and makes the call without these facts. A `pr` call with no `--record` sends none.
 
