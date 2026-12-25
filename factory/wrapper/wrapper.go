@@ -579,11 +579,14 @@ func (e *execution) serveSocket(environ []string) (*http.Server, error) {
 	mux.HandleFunc("POST "+agentsocket.TicketPath, e.relayStageCall("ticket", "ticket",
 		"the body must be a JSON object with ticket and event", func() any { return new(dispatcherapi.TicketEvent) }))
 	mux.HandleFunc("POST "+agentsocket.StatusPath, e.relayStageCall("stages", "status", "", nil))
+	takeSubagent, stopSubagents := e.startSubagentQueue()
+	mux.HandleFunc("POST "+agentsocket.SubagentPath, takeSubagent)
 	e.relayArtifacts(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "the agent's socket has no "+r.Method+" "+r.URL.Path)
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	server.RegisterOnShutdown(stopSubagents)
 	go server.Serve(listener)
 	return server, nil
 }

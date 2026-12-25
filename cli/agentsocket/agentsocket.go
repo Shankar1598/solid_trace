@@ -1,7 +1,8 @@
 // Package agentsocket is the agent's socket: the Unix socket on which the
 // wrapper of an Execution serves 'solidtrace check', 'solidtrace report',
 // 'solidtrace pr', 'solidtrace stage', 'solidtrace ticket',
-// 'solidtrace status' and 'solidtrace artifact'. The agent holds no
+// 'solidtrace status' and 'solidtrace artifact', and takes the events of the
+// hooks of the harness's subagents. The agent holds no
 // credential for the Dispatcher: the wrapper adds its own Run and Execution,
 // and sends the call with its own identity. The wrapper sends the Artifact
 // calls to SolidTrace with the token of the Execution, which the agent does
@@ -59,6 +60,9 @@ const TicketPath = "/ticket"
 
 // StatusPath is the path of a status call on the socket.
 const StatusPath = "/status"
+
+// SubagentPath is the path of the event of a subagent's hook on the socket.
+const SubagentPath = "/subagent"
 
 // The Artifact calls on the socket, as patterns of http.ServeMux. They are
 // the calls of the agent ingest API, at the same paths.
@@ -145,6 +149,12 @@ func Status(ctx context.Context, path string) (dispatcherapi.Stages, error) {
 	var stages dispatcherapi.Stages
 	err := call(ctx, Client(path), path, StatusPath, struct{}{}, &stages)
 	return stages, err
+}
+
+// Subagent gives the event of a subagent's hook to the wrapper on the socket
+// at path. The wrapper answers at once, and sends it to the Dispatcher later.
+func Subagent(ctx context.Context, path string, event dispatcherapi.SubagentEvent) error {
+	return call(ctx, Client(path), path, SubagentPath, event, nil)
 }
 
 // Artifacts returns a client of the agent ingest API that makes the Artifact

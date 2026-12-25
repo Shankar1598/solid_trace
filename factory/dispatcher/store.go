@@ -590,6 +590,24 @@ var migrations = []string{
 
 	`ALTER TABLE would_refuse ADD COLUMN refused INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE factory_settings ADD COLUMN pr_gate TEXT NOT NULL DEFAULT 'record';`,
+	`CREATE TABLE subagents (
+		id INTEGER PRIMARY KEY,
+		run_id TEXT NOT NULL REFERENCES runs (id),
+		execution_id TEXT NOT NULL,
+		tool_use_id TEXT,
+		agent_id TEXT,
+		description TEXT NOT NULL,
+		agent_type TEXT NOT NULL,
+		asked_model TEXT NOT NULL,
+		model TEXT NOT NULL,
+		ticket_id TEXT NOT NULL,
+		role TEXT NOT NULL,
+		first_at INTEGER NOT NULL,
+		last_start_at INTEGER,
+		last_stop_at INTEGER,
+		UNIQUE (run_id, tool_use_id),
+		UNIQUE (run_id, agent_id)
+	);`,
 }
 
 type store struct {

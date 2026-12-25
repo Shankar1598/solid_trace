@@ -211,6 +211,7 @@ func (e *execution) installStopHook() error {
 	}
 	hooks := map[string]any{"Stop": []any{map[string]any{"hooks": []any{map[string]any{"type": "command",
 		"command": shellQuote(program) + " " + StopHookCommand, "timeout": stopHookTimeout}}}}}
+	addSubagentHooks(hooks, program)
 	if err := e.writeSettings(hooks); err != nil {
 		return err
 	}

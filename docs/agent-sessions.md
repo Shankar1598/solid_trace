@@ -955,6 +955,25 @@ The wrapper's Stop hook checks each stop of a headless Run's agent:
 - **Subagents run in the background, and the agent owes a report:** the stop is a wait. The agent owes a report when it has not reported, or when a message came after its last report. The hook allows the stop, and it is not a refusal. This applies while the agent's subagents run. When a subagent ends, Claude Code starts a turn with its result, and the Execution continues. When the subagents have all ended and no turn starts in 10 seconds, the Execution ends: with no report, the Run fails with the reason "no report"; after a report, the last report counts. The Execution's time limits apply also while the agent waits.
 - **A command that a subagent started** can run after the subagent ends, such as a dev server. It is a background task, as a command that the agent starts is: the hook refuses one stop for it, and the Run does not wait for it.
 
+## What the wrapper records of a Run's subagents
+
+Beside its Stop hook, the wrapper adds hooks that record each subagent that the agent of a headless Run starts. The Dispatcher keeps one row for each subagent, with:
+
+- the Execution,
+- the description and the agent type,
+- the model: the one that ran, else the one that the agent asked for,
+- the start and the end, and
+- the Build ticket and the role. They come from a description that starts with `<ticket> <role>: `, such as `T2 verifier: check the cart`. The ticket is a Build ticket of the Run, or `branch`. A subagent with another description has no ticket.
+
+The prompt and the answer of a subagent do not go to the Dispatcher through these hooks.
+
+- A resumed subagent works again, in the same row.
+- A subagent that still works when the Execution ends gets the end of the Execution as its end.
+- A text is cut to its first line, and to at most 200 characters.
+- A Run keeps at most 1,000 rows. The oldest rows of subagents that do not work go first.
+
+The record stops no spawn and no Run. A hook writes nothing that the agent reads, exits 0 and ends in less than 5 seconds. The wrapper takes the event at once, and sends it to the Dispatcher later. While the Dispatcher does not answer, the wrapper keeps at most 1,000 events and tries again. Events that are not sent when the Execution ends are lost. A Dispatcher that is older than the record gets no events. A take-over and a dev environment have no such hooks.
+
 ## Read the Runs
 
 Each member opens **Kitchen** → **Runs**. The page reads the Runs from the Organization's Dispatcher. It has two views, **Board** and **List**, and the URL keeps the view (`view=board` or `view=list`), so a link opens the same view.

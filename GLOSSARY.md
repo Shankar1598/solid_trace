@@ -484,6 +484,10 @@ _Avoid_: step (alone), phase, status
 One small part of a build with the `autobuild-feature` or `autobuild-feature-beta` skill, with its own contract tests. Its stage is contract, build, verify, clean_up, review, fixing, done or dropped. `step.sh` keeps its stage and allows only the legal changes. In a **Run**, it also records each change with `solidtrace ticket`, and the Run page shows each ticket as a card. It is not a **Tracker ticket** (an item of the team's issue tracker) or an **Agent task** (a step in an agent's own list). The CLI command keeps the short name `ticket`.
 _Avoid_: ticket (alone), task
 
+**Subagent record**:
+What the **Dispatcher** keeps of one subagent that the agent of a **Run** starts: its description, agent type and model, its start and end, and the **Build ticket** and role that its description names. The wrapper's hooks send these facts, and no prompt and no answer. It is not a part of the **Agent session**'s transcript.
+_Avoid_: subagent log, agent record, worker
+
 **PR gate**:
 The check of the **Dispatcher** at each `solidtrace pr` call of a **Run**: what is missing before its PR, such as a **Review record** at the pushed commit, a decision on each of its findings, a passed check, or the end of each **Build ticket**. A **Project** has a mode. In `record`, the default, the gate only records what is missing, and the PR opens. In `enforce`, the Run's first PR does not open while something is missing, and the answer names each repair. It never refuses a call for a Run that has a PR. It reads facts that the agent's VM sends, and runs no check itself. Only an Admin sets the mode.
 _Avoid_: would-refuse gate, merge gate, branch protection

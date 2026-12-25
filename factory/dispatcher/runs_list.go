@@ -134,7 +134,23 @@ func queryRunRows(ctx context.Context, q contextQuerier, from, where string, arg
 		}
 		list.Runs = append(list.Runs, r)
 	}
-	return list, rows.Err()
+	if err := rows.Err(); err != nil {
+		return list, err
+	}
+	rows.Close() // q can be one connection, and the next read is on it
+	ids := make([]any, len(list.Runs))
+	for i, r := range list.Runs {
+		ids[i] = r.ID
+	}
+	working, err := subagentsIn(ctx, q, `s.run_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)
+		AND `+subagentWorksSQL, ids...)
+	if err != nil {
+		return dispatcherapi.RunRows{}, err
+	}
+	for i := range list.Runs {
+		list.Runs[i].Subagents = working[list.Runs[i].ID]
+	}
+	return list, nil
 }
 
 func scanRunRow(row interface{ Scan(...any) error }) (dispatcherapi.RunRow, error) {

@@ -230,6 +230,9 @@ type Run struct {
 	// HeadCommit is the head commit of the board: the head commit of the
 	// newest check or would-refuse row of the Run.
 	HeadCommit string `json:"head_commit,omitempty"`
+	// Subagents are the subagents that the Run's agent started, oldest
+	// first.
+	Subagents []Subagent `json:"subagents,omitempty"`
 	// Active is true while the Run is an Active Run (as the glossary says,
 	// with a Run that a person took over).
 	Active bool `json:"active,omitempty"`
@@ -1983,7 +1986,52 @@ type RunRow struct {
 	Stage       string `json:"stage"`
 	TicketCount int    `json:"ticket_count"`
 	TicketsDone int    `json:"tickets_done"`
-	URL         string `json:"url"`
+	// Subagents are the subagents that work now, oldest first.
+	Subagents []Subagent `json:"subagents,omitempty"`
+	URL       string     `json:"url"`
+}
+
+// The kinds of a SubagentEvent.
+const (
+	SubagentStart = "start"
+	// SubagentLink gives the two ids of a subagent, and changes no time.
+	SubagentLink = "link"
+	SubagentStop = "stop"
+)
+
+// SubagentEvent is what one hook of the harness tells about one subagent. The
+// hooks send it to the wrapper on the agent's socket, and the wrapper sends it
+// to the Dispatcher. It has at least one of the two ids, and no prompt and no
+// answer of the subagent.
+type SubagentEvent struct {
+	Kind string `json:"kind"`
+	// ToolUseID is the id of the Agent tool call that started the subagent.
+	ToolUseID   string `json:"tool_use_id,omitempty"`
+	AgentID     string `json:"agent_id,omitempty"`
+	Description string `json:"description,omitempty"`
+	AgentType   string `json:"agent_type,omitempty"`
+	// AskedModel is the model that the agent asked for, and Model the one
+	// that ran.
+	AskedModel string `json:"asked_model,omitempty"`
+	Model      string `json:"model,omitempty"`
+	// At is the start of the hook's process, on the clock of the VM.
+	At time.Time `json:"at"`
+}
+
+// Subagent is one subagent that a Run's agent started.
+type Subagent struct {
+	ExecutionID string `json:"execution_id"`
+	Description string `json:"description"`
+	AgentType   string `json:"agent_type"`
+	Model       string `json:"model"`
+	// Ticket is a Build ticket of the Run or "branch", and Role the role
+	// in it. Both are "" when the description gives none.
+	Ticket    string    `json:"ticket"`
+	Role      string    `json:"role"`
+	StartedAt time.Time `json:"started_at"`
+	// EndedAt is nil while the subagent works.
+	EndedAt *time.Time `json:"ended_at"`
+	Working bool       `json:"working"`
 }
 
 // RunRows is the answer of GET /runs with a RunFilter: the Active Runs

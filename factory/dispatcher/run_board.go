@@ -42,6 +42,11 @@ func boardIn(ctx context.Context, conn connReader, r *dispatcherapi.Run) error {
 			return err
 		}
 	}
+	subagents, err := subagentsIn(ctx, conn.conn, `s.run_id = ?`, r.ID)
+	if err != nil {
+		return err
+	}
+	r.Subagents = subagents[r.ID]
 	return conn.conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND `+
 		activeRunSQL(dispatcherapi.StateTakenOver)+`)`,
 		slices.Concat([]any{r.ID}, activeRunArgs(dispatcherapi.StateTakenOver))...).Scan(&r.Active)

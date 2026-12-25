@@ -49,6 +49,10 @@ func MainIfAsked() {
 		if len(os.Args) > 1 && os.Args[1] == wrapper.StopHookCommand {
 			os.Exit(wrapper.StopHook(os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 		}
+		if len(os.Args) > 1 && os.Args[1] == wrapper.SubagentHookCommand {
+			wrapper.SubagentHook(os.Stdin, os.Getenv)
+			os.Exit(0)
+		}
 		if len(os.Args) > 1 && os.Args[1] == wrapper.HarnessEnvCommand {
 			os.Exit(wrapper.HarnessEnv(os.Args[2:], os.Environ(), os.Stderr))
 		}
