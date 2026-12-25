@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -648,4 +649,58 @@ func TestAStopHookThatFailsAllowsTheStop(t *testing.T) {
 		}
 	}
 	s.end()
+}
+
+func TestTheHookStepRunsTheHooksOfOneEventAsForASubagent(t *testing.T) {
+	dir := t.TempDir()
+	keep := func(name string) map[string]any {
+		return map[string]any{"type": "command", "command": "cat >> " + filepath.Join(dir, name) + "; echo >> " +
+			filepath.Join(dir, name)}
+	}
+	settings, _ := json.Marshal(map[string]any{"hooks": map[string]any{
+		"PreToolUse": []any{
+			map[string]any{"matcher": "Agent", "hooks": []any{keep("agent")}},
+			map[string]any{"matcher": "Bash", "hooks": []any{keep("bash")}}},
+		"SubagentStart": []any{map[string]any{"hooks": []any{keep("start"),
+			map[string]any{"type": "command", "command": "echo broken >&2; exit 1"}}}},
+	}})
+	path, script := filepath.Join(dir, "settings.json"), filepath.Join(dir, "script.jsonl")
+	lines := []string{`{"fake":"await_message"}`,
+		`{"fake":"hook","event":"PreToolUse","input":{"tool_name":"Agent","tool_use_id":"toolu_1","tool_input":{"description":"T2 verifier: x"}}}`,
+		`{"fake":"hook","event":"SubagentStart","input":{"agent_id":"a1","agent_type":"general-purpose"}}`,
+		`{"fake":"hook","event":"SubagentStop","input":{"agent_id":"a1"}}`, successResult}
+	for file, text := range map[string]string{path: string(settings), script: strings.Join(lines, "\n") + "\n"} {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("FAKE_HARNESS_SCRIPT", script)
+	s := start(t, "", t.TempDir(), "--session-id", sessionID, "--settings", path)
+	s.message(first, "Fix it.")
+	s.until(is("result", ""))
+	if code := s.end(); code != 0 {
+		t.Fatalf("exit %d; stderr %q", code, s.stderr.String())
+	}
+
+	for name, want := range map[string]map[string]any{
+		"agent": {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "toolu_1",
+			"tool_input": map[string]any{"description": "T2 verifier: x"}},
+		"start": {"hook_event_name": "SubagentStart", "agent_id": "a1", "agent_type": "general-purpose"},
+	} {
+		b, _ := os.ReadFile(filepath.Join(dir, name))
+		var got map[string]any
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Errorf("the hook %s got the input %q, want one JSON object", name, b)
+			continue
+		}
+		want["session_id"] = sessionID
+		for key, value := range want {
+			if !reflect.DeepEqual(got[key], value) {
+				t.Errorf("the hook %s got %s %v, want %v", name, key, got[key], value)
+			}
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "bash")); err == nil {
+		t.Errorf("the hook with the matcher Bash ran for the tool Agent: %s", b)
+	}
 }

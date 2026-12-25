@@ -187,6 +187,52 @@
     ],
     "head_commit": "3f1c2ab9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3",
     "active": true,
+    "subagents": [
+      {
+        "execution_id": "x1",
+        "description": "branch designer: the price rules",
+        "agent_type": "general-purpose",
+        "model": "claude-opus-5-5",
+        "ticket": "branch",
+        "role": "designer",
+        "started_at": "2026-12-22T09:02:00Z",
+        "ended_at": "2026-12-22T09:08:00Z",
+        "working": false
+      },
+      {
+        "execution_id": "x3",
+        "description": "T1 verifier: run the tests",
+        "agent_type": "general-purpose",
+        "model": "claude-opus-5-5",
+        "ticket": "T1",
+        "role": "verifier",
+        "started_at": "2026-12-22T09:41:00Z",
+        "ended_at": "2026-12-22T09:43:30Z",
+        "working": false
+      },
+      {
+        "execution_id": "x4",
+        "description": "T2 implementer: add the tax line",
+        "agent_type": "general-purpose",
+        "model": "opus",
+        "ticket": "T2",
+        "role": "implementer",
+        "started_at": "2026-12-22T09:52:00.25Z",
+        "ended_at": null,
+        "working": true
+      },
+      {
+        "execution_id": "x4",
+        "description": "Find the callers of the tax",
+        "agent_type": "Explore",
+        "model": "claude-haiku-5-5",
+        "ticket": "",
+        "role": "",
+        "started_at": "2026-12-22T09:53:00Z",
+        "ended_at": null,
+        "working": true
+      }
+    ],
     "url": "https://console.example.com/acme/runs/rundetail0000001",
     "detail": {
       "row": {
@@ -215,6 +261,30 @@
         "stage": "build",
         "ticket_count": 2,
         "tickets_done": 1,
+        "subagents": [
+          {
+            "execution_id": "x4",
+            "description": "T2 implementer: add the tax line",
+            "agent_type": "general-purpose",
+            "model": "opus",
+            "ticket": "T2",
+            "role": "implementer",
+            "started_at": "2026-12-22T09:52:00.25Z",
+            "ended_at": null,
+            "working": true
+          },
+          {
+            "execution_id": "x4",
+            "description": "Find the callers of the tax",
+            "agent_type": "Explore",
+            "model": "claude-haiku-5-5",
+            "ticket": "",
+            "role": "",
+            "started_at": "2026-12-22T09:53:00Z",
+            "ended_at": null,
+            "working": true
+          }
+        ],
         "url": "https://console.example.com/acme/runs/rundetail0000001"
       },
       "sessions": [

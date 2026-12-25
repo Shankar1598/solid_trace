@@ -28,6 +28,30 @@
       "stage": "build",
       "ticket_count": 6,
       "tickets_done": 2,
+      "subagents": [
+        {
+          "execution_id": "xwaits2",
+          "description": "T3 verifier: check the cart total",
+          "agent_type": "general-purpose",
+          "model": "claude-opus-5-5",
+          "ticket": "T3",
+          "role": "verifier",
+          "started_at": "2026-12-22T09:55:00Z",
+          "ended_at": null,
+          "working": true
+        },
+        {
+          "execution_id": "xwaits2",
+          "description": "Find the price rules",
+          "agent_type": "Explore",
+          "model": "claude-haiku-5-5",
+          "ticket": "",
+          "role": "",
+          "started_at": "2026-12-22T09:56:00.5Z",
+          "ended_at": null,
+          "working": true
+        }
+      ],
       "url": "https://console.example.com/acme/runs/runwaitsperson01"
     },
     {
