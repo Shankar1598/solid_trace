@@ -568,7 +568,7 @@ solidtrace schedules delete ID
 			run:      stage,
 			help: `solidtrace stage STAGE
     Inside a Run only: record the Run stage (criteria, design or
-    build) of an autobuild Run. The Dispatcher keeps each call. A move
+    build) of an autobuild-feature Run. The Dispatcher keeps each call. A move
     that the Dispatcher does not allow, such as a move back, changes
     nothing: the command prints "not applied" and the reason. The
     command always exits 0 when it cannot record, so a Run goes on.

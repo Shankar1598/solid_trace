@@ -3,12 +3,14 @@
 module McpTools
   class StartRun < Base
     description <<~TEXT.squish
-      Starts a Run. Before you start a prompt that runs /solidtrace:autobuild-feature, look for acceptance criteria in
-      the task, its ticket and its design doc. When there are none, and the person did not choose yet, ask the person to
-      choose. (1) Recommended: write the criteria now, in this session, for the person's approval, and put them in the
-      prompt. (2) The prompt "/solidtrace:autobuild-feature wait for approval <task>": the Run writes them and waits for
-      the approval. (3) The prompt "/solidtrace:autobuild-feature unattended <task>": the Run writes them and continues,
-      and its PR lists them as not approved. kind task (the default): an agent of the factory works on prompt with the
+      Starts a Run. Before you start a prompt that runs /solidtrace:autobuild-feature or
+      /solidtrace:autobuild-feature-beta, look for acceptance criteria in the task, its ticket and its design doc. When
+      there are none, and the person did not choose yet, ask the person to choose. (1) Recommended: write the criteria
+      now, in this session, for the person's approval, and put them in the prompt. (2) The Run writes them and waits for
+      the approval: the prompt "/solidtrace:autobuild-feature <task>", or
+      "/solidtrace:autobuild-feature-beta wait for approval <task>". (3) The Run writes them and continues, and its PR
+      lists them as not approved: the prompt "/solidtrace:autobuild-feature-beta unattended <task>". Only the beta can do
+      this. kind task (the default): an agent of the factory works on prompt with the
       Project's Factory settings. kind environment: a dev environment, the shell of the owner of the token on a new VM of the
       environment machine kind machine_kind, with the Project's repository on a branch from branch, and no agent,
       prompt, report or PR. The owner of the token starts the Run. The answer is the queued Run, with its id, state

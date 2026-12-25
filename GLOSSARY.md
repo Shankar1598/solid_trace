@@ -477,11 +477,11 @@ One step of the start of a **Run**'s terminal, from the ask for the start until 
 _Avoid_: step (alone), stage, phase
 
 **Run stage**:
-Where a whole **Run** is in a build with the `autobuild-feature` skill: criteria, design, build, final_review or pr. The skill records the first three through the wrapper (`solidtrace stage`); the **Dispatcher** moves the Run to final_review when each **Build ticket** is done or dropped, and to pr when the Run opens its PR. A Run that does not use `autobuild-feature` has none. It is not a **Start step**, which is only the start of a terminal.
+Where a whole **Run** is in a build with the `autobuild-feature` or `autobuild-feature-beta` skill: criteria, design, build, final_review or pr. The skill records the first three through the wrapper (`solidtrace stage`); the **Dispatcher** moves the Run to final_review when each **Build ticket** is done or dropped, and to pr when the Run opens its PR. A Run that uses neither has none. It is not a **Start step**, which is only the start of a terminal.
 _Avoid_: step (alone), phase, status
 
 **Build ticket**:
-One small part of an `autobuild-feature` build, with its own contract tests. Its stage is contract, build, verify, clean_up, review, fixing, done or dropped. `step.sh` keeps its stage and allows only the legal changes. In a **Run**, it also records each change with `solidtrace ticket`, and the Run page shows each ticket as a card. It is not a **Tracker ticket** (an item of the team's issue tracker) or an **Agent task** (a step in an agent's own list). The CLI command keeps the short name `ticket`.
+One small part of a build with the `autobuild-feature` or `autobuild-feature-beta` skill, with its own contract tests. Its stage is contract, build, verify, clean_up, review, fixing, done or dropped. `step.sh` keeps its stage and allows only the legal changes. In a **Run**, it also records each change with `solidtrace ticket`, and the Run page shows each ticket as a card. It is not a **Tracker ticket** (an item of the team's issue tracker) or an **Agent task** (a step in an agent's own list). The CLI command keeps the short name `ticket`.
 _Avoid_: ticket (alone), task
 
 **Hand-back**:
@@ -538,7 +538,7 @@ _Avoid_: command, mention, slash command
 - A **Run** works in the repository that its **Project**'s **Factory settings** name, and its record is in the **Agent Project**
 - A **Run** that reports done shows its **Run artifacts**; with no check that passed, it shows the flag "no artifacts"
 - A **Run** has one or more **Executions**, and usually one **Agent session**, which each Execution continues
-- A **Run** that uses `autobuild-feature` has one **Run stage** and one or more **Build tickets**, each with its own stage; the Dispatcher keeps both, and the Run page shows them
+- A **Run** that uses `autobuild-feature` or `autobuild-feature-beta` has one **Run stage** and one or more **Build tickets**, each with its own stage; the Dispatcher keeps both, and the Run page shows them
 - A **Run** whose PR was merged or declined has one **Outcome row** in the Dispatcher; `get_run` gives it, and no page shows it
 - The **Dispatcher** starts each **Execution** of a **Run**; SolidTrace keeps the Run's record
 - A **Dev environment** has one **Execution**, a **Take-over** by the person who started it, on a VM of its own that no other Run uses; after a lost VM, a new Execution continues it on the same VM, or on a new VM of its own with the same **Data disk**

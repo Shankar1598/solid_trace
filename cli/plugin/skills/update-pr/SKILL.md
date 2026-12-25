@@ -1,6 +1,6 @@
 ---
 name: update-pr
-description: After the person reviews this branch's open PR, fix the issues that they name, record each issue and its fix in the Review record, then run open-pr again on the open PR, to review the new commits, write the next round of the record and change the PR body so that it shows the fixes after human review. Use when the person typed it after their review of a PR that open-pr or autobuild opened.
+description: After the person reviews this branch's open PR, fix the issues that they name, record each issue and its fix in the Review record, then run open-pr again on the open PR, to review the new commits, write the next round of the record and change the PR body so that it shows the fixes after human review. Use when the person typed it after their review of a PR that open-pr or autobuild-feature opened.
 disable-model-invocation: true
 ---
 

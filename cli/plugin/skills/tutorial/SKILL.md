@@ -1,6 +1,6 @@
 ---
 name: tutorial
-description: A short tutorial. Check that pstack is installed, plan a change, build it with /solidtrace:autobuild, see what it records and how it opens the PR, and ask /pstack:poteto-help a question. Use when the person is new to the plugin.
+description: A short tutorial. Check that pstack is installed, plan a change, build it with /solidtrace:autobuild-feature, see what it records and how it opens the PR, and ask /pstack:poteto-help a question. Use when the person is new to the plugin.
 disable-model-invocation: true
 ---
 
@@ -14,9 +14,9 @@ When the person typed a question after the command, answer it first in one or tw
 
 ---
 
-## Build your first change with autobuild
+## Build your first change with autobuild-feature
 
-In this tutorial, you check that pstack is installed, design a change, and let `/solidtrace:autobuild` build it and open its PR.
+In this tutorial, you check that pstack is installed, design a change, and let `/solidtrace:autobuild-feature` build it and open its PR.
 
 ### 1. Install pstack, one time
 
@@ -48,42 +48,37 @@ Architect traces each part of the system that the change touches. It sketches tw
 
 It writes the plan and does not build it.
 
-Read the design and the plan, and talk with the agent until you agree. You are ready when the agent can say what it will build, and how you will know that it works. Keep the same session for step 3, because autobuild builds the newest design or plan of the conversation.
+Read the design and the plan, and talk with the agent until you agree. You are ready when the agent can say what it will build, and how you will know that it works. Keep the same session for step 3, because autobuild-feature builds the newest design or plan of the conversation.
 
-### 3. Start autobuild
+### 3. Start autobuild-feature
 
 Type:
 
 ```
-/solidtrace:autobuild
+/solidtrace:autobuild-feature
 ```
 
-Autobuild builds the design or the plan from step 2. It asks you no questions. It splits the work into tickets, does a code review after each ticket, and fixes the findings. At the end, it does the final review and opens the PR.
+It builds the design or the plan from step 2. When the design has no acceptance criteria, it writes them and asks you to approve them. It asks you nothing else. It splits the work into tickets, does a code review after each ticket, and fixes the findings. At the end, it does the final review and opens the PR.
 
 When it is done, you see the PR link, the review result of each ticket, and the findings that it kept open for you.
 
-Autobuild expands your command into a pstack prompt. It runs as if you typed:
-
-```
-/pstack:poteto-mode <your design or plan> using autopilot full and verify your work
-```
-
-Then it adds these rules:
+It builds in this way:
 
 - It builds on one feature branch from your current branch, with each ticket in its own worktree. It pushes nothing before the PR, and it merges nothing. You merge.
-- After each ticket, it proves the ticket in the real app and runs `/solidtrace:code-review` on the ticket's commits.
+- For each ticket, one agent writes the tests first, and they fail. Another agent writes the code until the tests pass. A script checks that nobody changed the tests.
+- After each ticket, a third agent proves the ticket in the real app. Then `/solidtrace:code-review` runs on the ticket's commits.
 - At the end, it runs `/solidtrace:open-pr unattended`, or `/solidtrace:open-pr local unattended` for a local PR.
 
-### 4. What autobuild records, and the PR
+### 4. What it records, and the PR
 
 Each review writes its findings into your Agent session, with the decision on each finding: fix, dispute, defer, or ask you. The final review adds the fixes, and the problems that the reviews missed. Together, they make the **Review record** of the PR. The Agent session uploads to SolidTrace, and the Review record shows in Console.
 
-Autobuild then pushes the branch and opens the PR. The PR body tells the reviewer what changed and where to look. It links to the Review record, and to the screenshots and videos that prove the change.
+It then pushes the branch and opens the PR. The PR body tells the reviewer what changed and where to look. It links to the Review record, and to the screenshots and videos that prove the change.
 
 To keep the PR on your machine, type:
 
 ```
-/solidtrace:autobuild use local pr
+/solidtrace:autobuild-feature use local pr
 ```
 
 It pushes nothing. It writes the PR to `solidtrace-pr/<branch>.md` in the Git folder of the repository, so you can read it before it goes out.
@@ -95,10 +90,10 @@ The deep review is part of the final review. Many models try to break the full b
 For a small or simple change, skip it:
 
 ```
-/solidtrace:autobuild skip deep review
+/solidtrace:autobuild-feature skip deep review
 ```
 
-Skip it for a one-file fix, a text or style change, or a small config change. Keep it when the change touches many files, data, money, security, or code that runs at the same time as other code. Autobuild skips it by itself when the change has only docs or tests.
+Skip it for a one-file fix, a text or style change, or a small config change. Keep it when the change touches many files, data, money, security, or code that runs at the same time as other code. It is skipped by itself when the change has only docs or tests.
 
 ### 6. Close the PR
 

@@ -5,9 +5,9 @@
 #      repository enables, in the image's marketplace (/opt/solidtrace/marketplace);
 #   2. claude -p, with the wrapper's flags (--plugin-dir, --model, --effort,
 #      --append-system-prompt), gives a system/init event with the model, the
-#      plugin with its version, and the skill solidtrace:autobuild;
-#   3. a first message /solidtrace:autobuild expands as a person's slash command:
-#      the transcript has <command-name>/solidtrace:autobuild</command-name>, and
+#      plugin with its version, and the skill solidtrace:autobuild-feature;
+#   3. a first message /solidtrace:autobuild-feature expands as a person's slash command:
+#      the transcript has <command-name>/solidtrace:autobuild-feature</command-name>, and
 #      no user line has the note of --append-system-prompt.
 # The API call itself fails (no login): the check reads only what comes before it.
 #
@@ -36,7 +36,7 @@ args=()
 for d in $dirs; do args+=(--plugin-dir "$d"); done
 
 session=11111111-2222-4333-8444-555555555555
-printf '%s\n' '{"type":"user","message":{"role":"user","content":"/solidtrace:autobuild Check the init event"}}' |
+printf '%s\n' '{"type":"user","message":{"role":"user","content":"/solidtrace:autobuild-feature Check the init event"}}' |
   timeout 120 claude -p --input-format stream-json --output-format stream-json --verbose \
     --permission-mode bypassPermissions --model opus --effort high \
     --append-system-prompt "You work in a SolidTrace factory Run." "${args[@]}" --session-id "$session" \
@@ -48,15 +48,15 @@ echo "init model: $(printf '%s' "$init" | grep -o '"model":"[^"]*"')"
 echo "init plugins: $(printf '%s' "$init" | grep -o '"plugins":\[[^]]*\]')"
 printf '%s' "$init" | grep -q '"model":"claude-opus' || fail "the init model is not an Opus model"
 printf '%s' "$init" | grep -q '"name":"solidtrace"[^}]*"version":"' || fail "the init plugins have no solidtrace with a version"
-printf '%s' "$init" | grep -q '"solidtrace:autobuild"' || fail "the init skills have no solidtrace:autobuild"
+printf '%s' "$init" | grep -q '"solidtrace:autobuild-feature"' || fail "the init skills have no solidtrace:autobuild-feature"
 printf '%s' "$init" | grep -q '"agents":\[' || fail "the init event has no agents"
 
 transcript=$(find "$CLAUDE_CONFIG_DIR/projects" -name "$session.jsonl" 2>/dev/null | head -1 || true)
 [ -n "$transcript" ] || fail "no transcript"
-grep -q '<command-name>/solidtrace:autobuild</command-name>' "$transcript" ||
+grep -q '<command-name>/solidtrace:autobuild-feature</command-name>' "$transcript" ||
   fail "the first message did not expand as a slash command"
 # Claude Code records the system prompt in an attachment line: the note must not be in a user line.
 grep '"type":"user"' "$transcript" | grep -q 'You work in a SolidTrace factory Run' &&
   fail "the system prompt note is in a user message"
-echo "PASS: the init event has the model, the plugin and the skill, and /solidtrace:autobuild expands"
+echo "PASS: the init event has the model, the plugin and the skill, and /solidtrace:autobuild-feature expands"
 EOF
