@@ -17,8 +17,7 @@ import (
 const SubagentHookCommand = "subagent-hook"
 
 const (
-	// subagentHookTimeout is the timeout of the hooks in the harness's
-	// settings, in seconds. The hook's own limit is below it.
+	// In seconds. The limit of the hook, subagentHookWork, must be less.
 	subagentHookTimeout = 5
 	subagentHookWork    = 3 * time.Second
 	// A PostToolUse input has the whole answer of the subagent.
@@ -66,8 +65,6 @@ func SubagentHook(stdin io.Reader, getenv func(string) string) {
 	}
 }
 
-// subagentEvent takes from a hook's input only what the record keeps: no
-// prompt and no answer of the subagent.
 func subagentEvent(input []byte) (dispatcherapi.SubagentEvent, bool) {
 	var in struct {
 		Event     string `json:"hook_event_name"`
@@ -113,10 +110,9 @@ func subagentEvent(input []byte) (dispatcherapi.SubagentEvent, bool) {
 	return event, event.ToolUseID != "" || event.AgentID != ""
 }
 
-// startSubagentQueue gives the socket's handler of the events of subagents,
-// which answers at once, and starts the one goroutine that sends them to the
-// Dispatcher. The caller calls stop at the end of the Execution. It waits for
-// nothing: the events that are not sent are lost.
+// The agent waits for each hook, so the handler must not wait for the
+// Dispatcher. The end of the Execution must not wait either: stop loses the
+// events that are not sent.
 func (e *execution) startSubagentQueue() (handler http.HandlerFunc, stop context.CancelFunc) {
 	ctx, stop := context.WithCancel(e.marked)
 	events := make(chan dispatcherapi.SubagentEvent, subagentQueueSize)

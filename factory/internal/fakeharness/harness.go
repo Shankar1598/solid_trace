@@ -476,9 +476,9 @@ func (h *harness) stop(line map[string]any, stderr io.Writer) (int, bool) {
 	}
 }
 
-// runStopHooks runs the Stop hooks. A hook refuses the stop with the decision
-// block on stdout (exit code 0), or with exit code 2 (the reason on stderr).
-// Another exit code is an error that does not refuse.
+// A hook refuses the stop with the decision block on stdout (exit code 0), or
+// with exit code 2 (the reason on stderr). Another exit code is an error that
+// does not refuse.
 func (h *harness) runStopHooks(active bool, stderr io.Writer) (reason string, refused bool) {
 	var reasons []string
 	for _, ran := range h.runHooks("Stop", map[string]any{"stop_hook_active": active}, stderr) {
@@ -495,9 +495,6 @@ func (h *harness) runStopHooks(active bool, stderr io.Writer) (reason string, re
 	return strings.Join(reasons, "\n"), len(reasons) > 0
 }
 
-// hook is the step {"fake":"hook","event":E,"input":{...}}: it runs the hooks
-// of the event E with the input, as Claude Code does for the hooks of a
-// subagent. It takes no decision of a hook.
 func (h *harness) hook(line map[string]any, stderr io.Writer) {
 	event, _ := line["event"].(string)
 	input, _ := line["input"].(map[string]any)
@@ -515,9 +512,6 @@ type hookRun struct {
 	err    error
 }
 
-// runHooks runs each command of the --settings file for the event whose
-// matcher names the input's tool, with the hook input on stdin, as Claude Code
-// does.
 func (h *harness) runHooks(event string, extra map[string]any, stderr io.Writer) []hookRun {
 	if h.flags.settings == "" {
 		return nil

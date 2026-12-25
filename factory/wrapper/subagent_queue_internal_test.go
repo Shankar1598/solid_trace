@@ -39,8 +39,6 @@ func TestTheEndOfAnExecutionStopsTheSubagentQueueWithNoWait(t *testing.T) {
 	}
 	marker := func(_ *testing.T, e *execution, _ *http.Server) { e.setMarker(dispatcherapi.EndPreempted) }
 	for name, c := range map[string]struct {
-		// hangs is a Dispatcher that does not answer. Else it answers 500,
-		// and the queue waits for its next try.
 		hangs bool
 		end   func(*testing.T, *execution, *http.Server)
 	}{

@@ -142,8 +142,7 @@ func queryRunRows(ctx context.Context, q contextQuerier, from, where string, arg
 	for i, r := range list.Runs {
 		ids[i] = r.ID
 	}
-	working, err := subagentsIn(ctx, q, `s.run_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)
-		AND `+subagentWorksSQL, ids...)
+	working, err := subagentsIn(ctx, q, `s.run_id IN `+inList(len(ids))+` AND `+subagentWorksSQL, ids...)
 	if err != nil {
 		return dispatcherapi.RunRows{}, err
 	}

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,19 +16,15 @@ import (
 const (
 	maxSubagentText = 200
 	maxRunSubagents = 1000
-	// branchTicket is the ticket of a subagent that works on the whole
-	// branch.
-	branchTicket = "branch"
+	branchTicket    = "branch"
 )
 
 var subagentDescriptionRegex = regexp.MustCompile(`^(\S+) (\S+): `)
 
-// subagentWorksSQL is true for a subagent s of the Execution e that works now.
 // A resume is a later start of the same subagent.
 const subagentWorksSQL = `(s.last_start_at IS NOT NULL AND (s.last_stop_at IS NULL OR s.last_start_at > s.last_stop_at)
 	AND e.ended_at IS NULL)`
 
-// subagentRecord is one row of the table subagents. A time of 0 is not set.
 type subagentRecord struct {
 	id                                        int64
 	executionID, toolUseID, agentID           string
@@ -36,7 +33,6 @@ type subagentRecord struct {
 	firstAt, lastStartAt, lastStopAt          int64
 }
 
-// merge takes the facts of another row of the same subagent.
 func (r *subagentRecord) merge(o subagentRecord) {
 	r.toolUseID, r.agentID = cmp.Or(r.toolUseID, o.toolUseID), cmp.Or(r.agentID, o.agentID)
 	r.description, r.agentType = cmp.Or(r.description, o.description), cmp.Or(r.agentType, o.agentType)
@@ -46,8 +42,8 @@ func (r *subagentRecord) merge(o subagentRecord) {
 	r.lastStartAt, r.lastStopAt = max(r.lastStartAt, o.lastStartAt), max(r.lastStopAt, o.lastStopAt)
 }
 
-// apply takes the facts of one event. The hooks arrive in any order, and some
-// two times, so each fact is a minimum, a maximum, or the first or last text.
+// The hooks arrive in any order, and some arrive two times. So each fact is a
+// minimum, a maximum, or the first or last text.
 func (r *subagentRecord) apply(e dispatcherapi.SubagentEvent) {
 	at := e.At.UnixMicro()
 	switch e.Kind {
@@ -61,8 +57,7 @@ func (r *subagentRecord) apply(e dispatcherapi.SubagentEvent) {
 	r.askedModel, r.model = cmp.Or(r.askedModel, e.AskedModel), cmp.Or(e.Model, r.model)
 }
 
-// cutSubagentText gives the first line of text, at most maxSubagentText
-// characters of it. The Dispatcher cuts and never refuses: the wrapper drops an
+// The Dispatcher cuts a long text and does not refuse it: the wrapper drops an
 // event that gets a 400.
 func cutSubagentText(text string) string {
 	text = strings.TrimSpace(text)
@@ -82,13 +77,8 @@ func (d *Dispatcher) subagents(w http.ResponseWriter, r *http.Request, e storedE
 		&call.AskedModel, &call.Model} {
 		*text = cutSubagentText(*text)
 	}
-	switch call.Kind {
-	case dispatcherapi.SubagentStart, dispatcherapi.SubagentLink, dispatcherapi.SubagentStop:
-	default:
-		writeProblem(w, http.StatusBadRequest, shape)
-		return
-	}
-	if call.ToolUseID == "" && call.AgentID == "" {
+	kinds := []string{dispatcherapi.SubagentStart, dispatcherapi.SubagentLink, dispatcherapi.SubagentStop}
+	if !slices.Contains(kinds, call.Kind) || call.ToolUseID == "" && call.AgentID == "" {
 		writeProblem(w, http.StatusBadRequest, shape)
 		return
 	}
@@ -102,8 +92,6 @@ func (d *Dispatcher) subagents(w http.ResponseWriter, r *http.Request, e storedE
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 
-// saveSubagent applies one event to the row of its subagent. A Run keeps at
-// most maxRunSubagents rows: the oldest that do not work go first.
 func (s *store) saveSubagent(runID, executionID string, e dispatcherapi.SubagentEvent) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -196,10 +184,9 @@ func subagentRecordsOf(q rowReader, runID, toolUseID, agentID string) ([]subagen
 	return out, rows.Err()
 }
 
-// subagentsIn gives the subagents of each Run that match where, oldest first.
-// A row with no start is left out. A foreground subagent has two rows until it
-// ends: one of its spawn, with only a tool_use_id, and one of its start, with
-// only an agent_id. So the second kind is left out while the first one works.
+// A foreground subagent has two rows until it ends: one of its spawn, with only
+// a tool_use_id, and one of its start, with only an agent_id. So the second row
+// is left out while the first one works.
 func subagentsIn(ctx context.Context, q contextQuerier, where string,
 	args ...any) (map[string][]dispatcherapi.Subagent, error) {
 	rows, err := q.QueryContext(ctx, `SELECT s.run_id, s.execution_id, s.tool_use_id IS NULL, s.agent_id IS NULL,
