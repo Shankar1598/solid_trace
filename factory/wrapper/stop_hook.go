@@ -204,10 +204,12 @@ func StopHook(stdin io.Reader, stdout, stderr io.Writer, getenv func(string) str
 	return 0
 }
 
+// installStopHook writes the harness's settings with the Stop hook and the
+// hooks that record the subagents, and starts the run state of the Stop hook.
 func (e *execution) installStopHook() error {
 	program, err := ownProgram()
 	if err != nil {
-		return fmt.Errorf("find the wrapper's program for the Stop hook: %w", err)
+		return fmt.Errorf("find the wrapper's program for the Stop hook and the subagent hooks: %w", err)
 	}
 	hooks := map[string]any{"Stop": []any{map[string]any{"hooks": []any{map[string]any{"type": "command",
 		"command": shellQuote(program) + " " + StopHookCommand, "timeout": stopHookTimeout}}}}}

@@ -969,6 +969,8 @@ The prompt and the answer of a subagent do not go to the Dispatcher through thes
 
 - A resumed subagent works again, in the same row.
 - A subagent that still works when the Execution ends gets the end of the Execution as its end.
+- A foreground subagent sends no event with its two ids until it ends. Until then, the Dispatcher keeps two records of it: one from the spawn and one from the start. The read of the Run and the lists show the two as one row, with the description and the ticket of the spawn. This stays true after the end of the Execution and after a call that fails. The Dispatcher pairs the two records of one Execution by their order and their agent type. Thus, when such subagents of one type work at the same time, a row can show the end or the model of a different one.
+- A foreground subagent that never sent its two ids, and that a subsequent Execution resumes, shows as a second row with no description and no ticket.
 - A text is cut to its first line, and to at most 200 characters.
 - A Run keeps at most 1,000 rows. The oldest rows of subagents that do not work go first.
 

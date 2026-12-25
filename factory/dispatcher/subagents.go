@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -33,11 +32,16 @@ type subagentRecord struct {
 	firstAt, lastStartAt, lastStopAt          int64
 }
 
-func (r *subagentRecord) merge(o subagentRecord) {
+// fill gives r each text of o that r does not have.
+func (r *subagentRecord) fill(o subagentRecord) {
 	r.toolUseID, r.agentID = cmp.Or(r.toolUseID, o.toolUseID), cmp.Or(r.agentID, o.agentID)
 	r.description, r.agentType = cmp.Or(r.description, o.description), cmp.Or(r.agentType, o.agentType)
 	r.askedModel, r.model = cmp.Or(r.askedModel, o.askedModel), cmp.Or(r.model, o.model)
 	r.ticket, r.role = cmp.Or(r.ticket, o.ticket), cmp.Or(r.role, o.role)
+}
+
+func (r *subagentRecord) merge(o subagentRecord) {
+	r.fill(o)
 	r.firstAt = min(r.firstAt, o.firstAt)
 	r.lastStartAt, r.lastStopAt = max(r.lastStartAt, o.lastStartAt), max(r.lastStopAt, o.lastStopAt)
 }
@@ -52,19 +56,9 @@ func (r *subagentRecord) apply(e dispatcherapi.SubagentEvent) {
 	case dispatcherapi.SubagentStop:
 		r.lastStopAt = max(r.lastStopAt, at)
 	}
-	r.toolUseID, r.agentID = cmp.Or(r.toolUseID, e.ToolUseID), cmp.Or(r.agentID, e.AgentID)
-	r.description, r.agentType = cmp.Or(r.description, e.Description), cmp.Or(r.agentType, e.AgentType)
-	r.askedModel, r.model = cmp.Or(r.askedModel, e.AskedModel), cmp.Or(e.Model, r.model)
-}
-
-// The Dispatcher cuts a long text and does not refuse it: the wrapper drops an
-// event that gets a 400.
-func cutSubagentText(text string) string {
-	text = strings.TrimSpace(text)
-	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
-		text = strings.TrimSpace(text[:i])
-	}
-	return shorten(text, maxSubagentText)
+	r.fill(subagentRecord{toolUseID: e.ToolUseID, agentID: e.AgentID, description: e.Description,
+		agentType: e.AgentType, askedModel: e.AskedModel})
+	r.model = cmp.Or(e.Model, r.model)
 }
 
 func (d *Dispatcher) subagents(w http.ResponseWriter, r *http.Request, e storedExecution) {
@@ -73,9 +67,11 @@ func (d *Dispatcher) subagents(w http.ResponseWriter, r *http.Request, e storedE
 	if !decode(w, r, &call, shape) {
 		return
 	}
+	// The Dispatcher cuts a long text and does not refuse it: the wrapper drops an
+	// event that gets a 400.
 	for _, text := range []*string{&call.ToolUseID, &call.AgentID, &call.Description, &call.AgentType,
 		&call.AskedModel, &call.Model} {
-		*text = cutSubagentText(*text)
+		*text = firstLine(*text, maxSubagentText)
 	}
 	kinds := []string{dispatcherapi.SubagentStart, dispatcherapi.SubagentLink, dispatcherapi.SubagentStop}
 	if !slices.Contains(kinds, call.Kind) || call.ToolUseID == "" && call.AgentID == "" {
@@ -134,22 +130,21 @@ func (s *store) saveSubagent(runID, executionID string, e dispatcherapi.Subagent
 			row.ticket, row.role = m[1], m[2]
 		}
 	}
-	values := []any{row.executionID, row.toolUseID, row.agentID, row.description, row.agentType, row.askedModel,
-		row.model, row.ticket, row.role, row.firstAt, row.lastStartAt, row.lastStopAt}
-	if len(found) > 0 {
-		if _, err := tx.Exec(`UPDATE subagents SET execution_id = ?, tool_use_id = NULLIF(?, ''),
-			agent_id = NULLIF(?, ''), description = ?, agent_type = ?, asked_model = ?, model = ?, ticket_id = ?, role = ?,
-			first_at = ?, last_start_at = NULLIF(?, 0), last_stop_at = NULLIF(?, 0) WHERE id = ?`,
-			append(values, row.id)...); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
-	if _, err := tx.Exec(`INSERT INTO subagents (execution_id, tool_use_id, agent_id, description, agent_type,
-		asked_model, model, ticket_id, role, first_at, last_start_at, last_stop_at, run_id)
-		VALUES (?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0), ?)`,
-		append(values, runID)...); err != nil {
+	// A new row has the id 0, so SQLite gives it one.
+	if _, err := tx.Exec(`INSERT INTO subagents (id, run_id, execution_id, tool_use_id, agent_id, description,
+		agent_type, asked_model, model, ticket_id, role, first_at, last_start_at, last_stop_at)
+		VALUES (NULLIF(?, 0), ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0))
+		ON CONFLICT (id) DO UPDATE SET execution_id = excluded.execution_id, tool_use_id = excluded.tool_use_id,
+			agent_id = excluded.agent_id, description = excluded.description, agent_type = excluded.agent_type,
+			asked_model = excluded.asked_model, model = excluded.model, ticket_id = excluded.ticket_id,
+			role = excluded.role, first_at = excluded.first_at, last_start_at = excluded.last_start_at,
+			last_stop_at = excluded.last_stop_at`,
+		row.id, runID, row.executionID, row.toolUseID, row.agentID, row.description, row.agentType, row.askedModel,
+		row.model, row.ticket, row.role, row.firstAt, row.lastStartAt, row.lastStopAt); err != nil {
 		return err
+	}
+	if len(found) > 0 {
+		return tx.Commit()
 	}
 	// SQLite reads a negative LIMIT as no limit.
 	if _, err := tx.Exec(`DELETE FROM subagents WHERE id IN (
@@ -184,54 +179,92 @@ func subagentRecordsOf(q rowReader, runID, toolUseID, agentID string) ([]subagen
 	return out, rows.Err()
 }
 
-// A foreground subagent has two rows until it ends: one of its spawn, with only
-// a tool_use_id, and one of its start, with only an agent_id. So the second row
-// is left out while the first one works.
+type subagentRow struct {
+	dispatcherapi.Subagent
+	runID              string
+	noToolUse, noAgent bool
+	stoppedAt          int64 // 0: the row has no end of its own
+	executionEnd       sql.NullInt64
+	hidden             bool
+}
+
+// A foreground subagent has no event with its two ids until it ends, so it has
+// two rows: one of its spawn, with only a tool_use_id, and one of its start,
+// with only an agent_id. A call that fails, or an Execution that ends, leaves
+// the two for ever. No id tells which two rows are one subagent, so each spawn
+// row hides the first start row that can be its own.
+func hideSecondSubagentRows(rows []*subagentRow) {
+	starts := map[string][]*subagentRow{} // by Execution
+	for _, r := range rows {
+		if r.noToolUse {
+			starts[r.ExecutionID] = append(starts[r.ExecutionID], r)
+		}
+	}
+	for _, spawn := range rows {
+		if !spawn.noAgent {
+			continue
+		}
+		free := starts[spawn.ExecutionID]
+		i := slices.IndexFunc(free, func(start *subagentRow) bool {
+			return !start.StartedAt.Before(spawn.StartedAt) &&
+				(spawn.AgentType == "" || start.AgentType == "" || spawn.AgentType == start.AgentType)
+		})
+		if i < 0 {
+			continue
+		}
+		start := free[i]
+		starts[spawn.ExecutionID] = slices.Delete(free, i, i+1)
+		start.hidden = true
+		spawn.AgentType = cmp.Or(spawn.AgentType, start.AgentType)
+		spawn.Model = cmp.Or(spawn.Model, start.Model)
+		spawn.stoppedAt = cmp.Or(spawn.stoppedAt, start.stoppedAt)
+	}
+}
+
+// subagentsIn gives the subagents of each Run, in the order of their starts.
+// The rows that where selects must have each row of an Execution or none, else
+// a second row of a subagent can show.
 func subagentsIn(ctx context.Context, q contextQuerier, where string,
 	args ...any) (map[string][]dispatcherapi.Subagent, error) {
 	rows, err := q.QueryContext(ctx, `SELECT s.run_id, s.execution_id, s.tool_use_id IS NULL, s.agent_id IS NULL,
 		s.description, s.agent_type, COALESCE(NULLIF(s.model, ''), s.asked_model), s.ticket_id, s.role, s.first_at,
-		s.last_start_at, COALESCE(s.last_stop_at, 0), e.ended_at, `+subagentWorksSQL+`
+		s.last_start_at, COALESCE(s.last_stop_at, 0), e.ended_at
 		FROM subagents s JOIN executions e ON e.id = s.execution_id
 		WHERE `+where+` AND s.last_start_at IS NOT NULL ORDER BY s.first_at, s.id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	type read struct {
-		dispatcherapi.Subagent
-		runID              string
-		noToolUse, noAgent bool
-	}
-	var all []read
-	spawnWorks := map[string]bool{}
+	var all []*subagentRow
 	for rows.Next() {
-		var r read
+		r := &subagentRow{}
 		var firstAt, lastStartAt, lastStopAt int64
-		var executionEnd sql.NullInt64
 		if err := rows.Scan(&r.runID, &r.ExecutionID, &r.noToolUse, &r.noAgent, &r.Description, &r.AgentType, &r.Model,
-			&r.Ticket, &r.Role, &firstAt, &lastStartAt, &lastStopAt, &executionEnd, &r.Working); err != nil {
+			&r.Ticket, &r.Role, &firstAt, &lastStartAt, &lastStopAt, &r.executionEnd); err != nil {
 			return nil, err
 		}
 		r.StartedAt = time.UnixMicro(firstAt).UTC()
-		if !r.Working {
-			end := lastStopAt
-			if end < lastStartAt {
-				end = executionEnd.Int64
-			}
-			at := time.UnixMicro(end).UTC()
-			r.EndedAt = &at
-		}
-		if r.Working && r.noAgent {
-			spawnWorks[r.ExecutionID] = true
+		// A stop before the last start is from before a resume.
+		if lastStopAt >= lastStartAt {
+			r.stoppedAt = lastStopAt
 		}
 		all = append(all, r)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	hideSecondSubagentRows(all)
 	out := map[string][]dispatcherapi.Subagent{}
 	for _, r := range all {
-		if !r.noToolUse || !spawnWorks[r.ExecutionID] {
-			out[r.runID] = append(out[r.runID], r.Subagent)
+		if r.hidden {
+			continue
 		}
+		r.Working = r.stoppedAt == 0 && !r.executionEnd.Valid
+		if !r.Working {
+			at := time.UnixMicro(cmp.Or(r.stoppedAt, r.executionEnd.Int64)).UTC()
+			r.EndedAt = &at
+		}
+		out[r.runID] = append(out[r.runID], r.Subagent)
 	}
-	return out, rows.Err()
+	return out, nil
 }

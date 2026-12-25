@@ -142,12 +142,15 @@ func queryRunRows(ctx context.Context, q contextQuerier, from, where string, arg
 	for i, r := range list.Runs {
 		ids[i] = r.ID
 	}
-	working, err := subagentsIn(ctx, q, `s.run_id IN `+inList(len(ids))+` AND `+subagentWorksSQL, ids...)
+	// The pairs need the stopped rows also. Only an Execution that did not end has
+	// a subagent that works, and the pages read the lists often.
+	open, err := subagentsIn(ctx, q, `s.run_id IN `+inList(len(ids))+` AND e.ended_at IS NULL`, ids...)
 	if err != nil {
 		return dispatcherapi.RunRows{}, err
 	}
 	for i := range list.Runs {
-		list.Runs[i].Subagents = working[list.Runs[i].ID]
+		list.Runs[i].Subagents = slices.DeleteFunc(open[list.Runs[i].ID],
+			func(s dispatcherapi.Subagent) bool { return !s.Working })
 	}
 	return list, nil
 }
