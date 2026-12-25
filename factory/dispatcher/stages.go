@@ -428,7 +428,7 @@ func (s *store) saveCheck(runID, executionID string, c dispatcherapi.CheckResult
 	return tx.Commit()
 }
 
-func (s *store) recordPRCall(runID, executionID, head string, at time.Time) error {
+func (s *store) recordPRCall(runID, executionID, head string, review *dispatcherapi.ReviewFacts, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -445,14 +445,15 @@ func (s *store) recordPRCall(runID, executionID, head string, at time.Time) erro
 		}
 	}
 	if head != "" {
-		if err := writeWouldRefuse(tx, runID, executionID, head, at); err != nil {
+		if err := writeWouldRefuse(tx, runID, executionID, head, review, at); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-func writeWouldRefuse(tx *sql.Tx, runID, executionID, head string, at time.Time) error {
+func writeWouldRefuse(tx *sql.Tx, runID, executionID, head string, review *dispatcherapi.ReviewFacts,
+	at time.Time) error {
 	tickets, err := ticketsOf(tx, runID)
 	if err != nil {
 		return err
@@ -472,8 +473,17 @@ func writeWouldRefuse(tx *sql.Tx, runID, executionID, head string, at time.Time)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`INSERT INTO would_refuse (run_id, execution_id, head_commit, open_tickets, no_check_passed, at)
-		VALUES (?, ?, ?, ?, ?, ?)`, runID, executionID, head, list, !passed, at.UnixMicro()); err != nil {
+	if review != nil {
+		review.Undecided = review.Undecided[:min(len(review.Undecided), maxUndecidedKept)]
+	}
+	// No record is the JSON null. The column is NULL only in an older row.
+	facts, err := json.Marshal(review)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`INSERT INTO would_refuse (run_id, execution_id, head_commit, open_tickets, no_check_passed,
+		review, at) VALUES (?, ?, ?, ?, ?, ?, ?)`, runID, executionID, head, list, !passed, string(facts),
+		at.UnixMicro()); err != nil {
 		return err
 	}
 	_, err = tx.Exec(`DELETE FROM would_refuse WHERE run_id = ? AND seq <= (

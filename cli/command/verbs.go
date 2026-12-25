@@ -555,11 +555,17 @@ solidtrace schedules delete ID
 			name:     "pr",
 			synopsis: "pr --title TEXT  Inside a Run: push the Run's branch and open its PR",
 			run:      pr,
-			help: `solidtrace pr --title TEXT [--description TEXT]
+			help: `solidtrace pr --title TEXT [--description TEXT] [--record DIR]
     Inside a Run only: push the Run's branch, and open its PR to the
     base branch. Each later pr updates the title and description of
     the same PR (a flag that you do not give stays as it is). pr never
-    merges.
+    merges. --record DIR, the folder of review record start, also
+    sends what a gate on the PR needs from DIR/record.json: its head
+    commit, the number of its review runs that were not skipped, and
+    the id and title of each finding that is open and whose last
+    decision is not ask. No other part of the record goes. When
+    record.json cannot be read, pr warns and makes the call without
+    these facts.
 `,
 		},
 		{
@@ -694,7 +700,9 @@ solidtrace review record start DIR [--round N]
     Make the files that the solidtrace:record-writer subagent reads, in
     the folder DIR: digest.json, the review digest of the Agent sessions
     that DIR/sessions-used.json names ([{"id": ..., "why": ...}]), and
-    record0.json, the review record of this digest with no notes. --round
+    record0.json, the review record of this digest with no notes. Both
+    records keep as head the HEAD commit of the current directory at the
+    start (with no commit to read, a warning, and no head). --round
     sets the round (default 1). It prints the counts, and removes the
     record.json of an earlier start.
 solidtrace review record finish DIR [--no-notes] [--pr URL] [--session ID]

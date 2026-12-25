@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -89,7 +90,7 @@ func notAppliedIn(q rowReader, runID string) ([]dispatcherapi.StageChange, error
 }
 
 func wouldRefuseIn(q rowReader, runID string) ([]dispatcherapi.WouldRefuse, error) {
-	rows, err := q.Query(`SELECT execution_id, head_commit, open_tickets, no_check_passed, at FROM would_refuse
+	rows, err := q.Query(`SELECT execution_id, head_commit, open_tickets, no_check_passed, review, at FROM would_refuse
 		WHERE run_id = ? ORDER BY seq DESC LIMIT ?`, runID, boardWouldRefuse)
 	if err != nil {
 		return nil, err
@@ -99,15 +100,23 @@ func wouldRefuseIn(q rowReader, runID string) ([]dispatcherapi.WouldRefuse, erro
 	for rows.Next() {
 		var w dispatcherapi.WouldRefuse
 		var open string
+		var review sql.NullString
 		var at int64
-		if err := rows.Scan(&w.ExecutionID, &w.HeadCommit, &open, &w.NoCheckPassed, &at); err != nil {
+		if err := rows.Scan(&w.ExecutionID, &w.HeadCommit, &open, &w.NoCheckPassed, &review, &at); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(open), &w.OpenTickets); err != nil {
 			return nil, err
 		}
 		w.OpenTickets = nonNil(w.OpenTickets)
-		w.Refuses = len(w.OpenTickets) > 0 || w.NoCheckPassed
+		var facts *dispatcherapi.ReviewFacts
+		if review.Valid {
+			if err := json.Unmarshal([]byte(review.String), &facts); err != nil {
+				return nil, err
+			}
+		}
+		w.Missing = gateItems(w, facts, review.Valid)
+		w.Refuses = len(w.Missing) > 0
 		w.At = time.UnixMicro(at).UTC()
 		out = append(out, w)
 	}

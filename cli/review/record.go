@@ -16,7 +16,10 @@ import (
 )
 
 type Record struct {
-	Version       int                  `json:"version"`
+	Version int `json:"version"`
+	// Head is the HEAD commit at review record start. A record of an older
+	// CLI has none.
+	Head          string               `json:"head,omitempty"`
 	Sessions      []SessionTitle       `json:"sessions"`
 	PR            *string              `json:"pr"`
 	PRBody        string               `json:"pr_body,omitempty"`
@@ -178,6 +181,7 @@ type RecordOptions struct {
 	PR      *string
 	PRBody  string
 	Round   int
+	Head    string
 }
 
 func BuildRecord(digestJSON []byte, opts RecordOptions) (Record, []string, error) {
@@ -186,7 +190,7 @@ func BuildRecord(digestJSON []byte, opts RecordOptions) (Record, []string, error
 		return Record{}, nil, fmt.Errorf("digest: %w", err)
 	}
 	b := newRecordBuilder(d)
-	b.r.PR, b.r.PRBody, b.r.Round = opts.PR, opts.PRBody, opts.Round
+	b.r.PR, b.r.PRBody, b.r.Round, b.r.Head = opts.PR, opts.PRBody, opts.Round, opts.Head
 	b.build()
 	if opts.Notes != nil {
 		if problems := b.notes(opts.Notes); len(problems) > 0 {

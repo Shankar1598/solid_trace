@@ -2,6 +2,7 @@ package command
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -26,7 +27,7 @@ const (
 	bodyFile         = "body.md" // the agent writes it
 )
 
-func recordStart(args []string, env Env) int {
+func recordStart(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("review record start", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	round := flags.Int("round", 1, "the record's round: 1 for open-pr, one more for each update-pr")
@@ -55,7 +56,12 @@ func recordStart(args []string, env Env) int {
 	if err := writeJSON(&data, digest); err != nil {
 		return fail(err)
 	}
-	record, warnings, err := review.BuildRecord(data.Bytes(), review.RecordOptions{Round: *round})
+	head, err := gitOutput(ctx, dirOf(env), "rev-parse", "HEAD")
+	if err != nil {
+		head = ""
+		fmt.Fprintf(env.Stderr, "solidtrace review record start: warning: the record has no head commit: %v\n", err)
+	}
+	record, warnings, err := review.BuildRecord(data.Bytes(), review.RecordOptions{Round: *round, Head: head})
 	if err != nil {
 		return fail(err)
 	}
@@ -200,7 +206,7 @@ func finishedRecord(env Env, dir, sessionID string, noNotes bool) (review.Record
 			fmt.Fprintf(env.Stderr, "solidtrace review record finish: warning: the transcript of the %s %s does not give its model and its effort: notes_by is null\n", recordWriter, agent)
 		}
 	}
-	if opts.Round, err = roundOf(filepath.Join(dir, record0File)); err != nil {
+	if opts.Round, opts.Head, err = startOf(filepath.Join(dir, record0File)); err != nil {
 		return review.Record{}, nil, err
 	}
 	digest, err := os.ReadFile(filepath.Join(dir, digestFile))
@@ -243,18 +249,21 @@ func keptRecord(path string, answered time.Time) (review.Record, bool) {
 	return record, json.Unmarshal(data, &record) == nil
 }
 
-func roundOf(path string) (int, error) {
+// startOf gives what review record finish takes from the record of the start:
+// the digest does not have it.
+func startOf(path string) (round int, head string, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	var record struct {
-		Round int `json:"round"`
+		Round int    `json:"round"`
+		Head  string `json:"head"`
 	}
 	if err := json.Unmarshal(data, &record); err != nil {
-		return 0, fmt.Errorf("%s: %w", path, err)
+		return 0, "", fmt.Errorf("%s: %w", path, err)
 	}
-	return record.Round, nil
+	return record.Round, record.Head, nil
 }
 
 func saveRecord(path string, record review.Record) error {

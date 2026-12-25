@@ -585,6 +585,8 @@ var migrations = []string{
 		failing_since INTEGER
 	);
 	CREATE INDEX pr_outcomes_due ON pr_outcomes (next_at) WHERE next_at IS NOT NULL;`,
+
+	`ALTER TABLE would_refuse ADD COLUMN review TEXT;`,
 }
 
 type store struct {

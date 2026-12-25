@@ -298,6 +298,26 @@ type PRText struct {
 	// HeadCommit is the commit that the wrapper pushed. Only the wrapper
 	// sets it: the wrapper drops what the agent sends in it.
 	HeadCommit string `json:"head_commit,omitempty"`
+	// Review is what a gate on the PR needs of the Review record (nil: the
+	// call came with no record).
+	Review *ReviewFacts `json:"review,omitempty"`
+}
+
+// ReviewFacts is what a gate on the PR needs of a Review record.
+type ReviewFacts struct {
+	// HeadCommit is the head of the record, "" when it has none.
+	HeadCommit string `json:"head_commit"`
+	// Runs is the number of its review runs that were not skipped.
+	Runs int `json:"runs"`
+	// Undecided are the findings that are open and whose last decision is not
+	// ask.
+	Undecided []UndecidedFinding `json:"undecided"`
+}
+
+// UndecidedFinding is a finding of a Review record that has no decision yet.
+type UndecidedFinding struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 // PRBudget is the most time that the Dispatcher gives the forge for a
@@ -2670,6 +2690,23 @@ type TicketStage struct {
 	Stage string `json:"stage"`
 }
 
+// The items of a GateItem, in the order of a list of them.
+const (
+	GateNoRecord     = "no_record"
+	GateNoReview     = "no_review"
+	GateRecordCommit = "record_commit"
+	GateUndecided    = "undecided"
+	GateNoCheck      = "no_check"
+	GateOpenTickets  = "open_tickets"
+)
+
+// GateItem is one thing that a gate on pr misses, and its repair.
+type GateItem struct {
+	Item   string `json:"item"`
+	Text   string `json:"text"`
+	Repair string `json:"repair"`
+}
+
 // WouldRefuse is what a gate on pr would refuse. It refuses nothing.
 type WouldRefuse struct {
 	ExecutionID string `json:"execution_id"`
@@ -2678,7 +2715,9 @@ type WouldRefuse struct {
 	OpenTickets []TicketStage `json:"open_tickets"`
 	// NoCheckPassed is true when no clean check passed at HeadCommit.
 	NoCheckPassed bool `json:"no_check_passed"`
-	// Refuses is true when OpenTickets is not empty or NoCheckPassed.
+	// Missing is what the gate misses, empty when it misses nothing.
+	Missing []GateItem `json:"missing"`
+	// Refuses is true when Missing is not empty.
 	Refuses bool      `json:"refuses"`
 	At      time.Time `json:"at"`
 }

@@ -35,7 +35,7 @@ func reviewCommand(ctx context.Context, args []string, env Env) int {
 		case "notes":
 			return reviewNotes(args[1:], env)
 		case "record":
-			return reviewRecord(args[1:], env)
+			return reviewRecord(ctx, args[1:], env)
 		case "final":
 			return reviewFinal(args[1:], env)
 		case "models":

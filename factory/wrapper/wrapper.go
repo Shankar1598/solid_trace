@@ -679,7 +679,7 @@ func (e *execution) pr(w http.ResponseWriter, r *http.Request, environ []string)
 		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with title and description")
 		return
 	}
-	text = dispatcherapi.PRText{Title: text.Title, Description: text.Description}
+	text = dispatcherapi.PRText{Title: text.Title, Description: text.Description, Review: text.Review}
 	ctx, stop := context.WithCancel(r.Context())
 	defer stop()
 	defer context.AfterFunc(e.marked, stop)()
@@ -712,11 +712,15 @@ func (e *execution) pr(w http.ResponseWriter, r *http.Request, environ []string)
 	}
 	text.HeadCommit = tip
 	a, err := e.client.callPR(ctx, text)
+	// Any 400 goes again with less: first without review, then also without
+	// head_commit. An older Dispatcher that refuses a field then still opens
+	// the PR, and keeps head_commit when it knows it. A 400 for another
+	// reason (a bad title) comes back to the agent from the last call.
+	if err == nil && a.status == http.StatusBadRequest && text.Review != nil {
+		text.Review = nil
+		a, err = e.client.callPR(ctx, text)
+	}
 	if err == nil && a.status == http.StatusBadRequest {
-		// Any 400 to a pr call with head_commit goes again without it. An
-		// older Dispatcher that refuses the field then still opens the PR.
-		// A 400 for another reason (a bad title) comes back to the agent
-		// from the second call.
 		text.HeadCommit = ""
 		a, err = e.client.callPR(ctx, text)
 	}

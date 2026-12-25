@@ -43,7 +43,7 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 		writeProblem(w, http.StatusBadRequest, "the Run has no PR yet: the first pr needs a title")
 		return
 	}
-	if err := d.store.recordPRCall(e.runID, e.id, text.HeadCommit, d.now().UTC()); err != nil {
+	if err := d.store.recordPRCall(e.runID, e.id, text.HeadCommit, text.Review, d.now().UTC()); err != nil {
 		d.log.Error("could not record the pr call's stage and would-refuse row", "run", e.runID, "error", err)
 	}
 	settings, err := d.store.settings(e.organizationID, e.projectID)
