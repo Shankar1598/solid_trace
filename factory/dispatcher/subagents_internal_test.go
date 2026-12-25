@@ -108,6 +108,25 @@ func (w *stagesWorld) wantSubagents(t *testing.T, when, runID string, want ...go
 	}
 }
 
+// newOrdersWorld is a stagesWorld with one Run for each order of the events.
+// The Runs are there before the Dispatcher opens: its first dispatch would
+// take a queued Run that the test adds later.
+func newOrdersWorld(t *testing.T, events []subagentEvent) (w *stagesWorld, orders map[string][]subagentEvent) {
+	t.Helper()
+	orders = map[string][]subagentEvent{}
+	var runIDs []string
+	for i, order := range eachOrder(events) {
+		runID := fmt.Sprintf("r-%d", i)
+		orders[runID] = order
+		runIDs = append(runIDs, runID)
+	}
+	w = newStagesWorld(t, runIDs...)
+	for _, runID := range runIDs {
+		putBuildTicket(t, w.d.store, runID, "T2", "build", 0)
+	}
+	return w, orders
+}
+
 func eachOrder(events []subagentEvent) [][]subagentEvent {
 	if len(events) == 0 {
 		return [][]subagentEvent{nil}
@@ -141,12 +160,8 @@ func TestTheEventsOfASubagentGiveTheSameRowInEachOrder(t *testing.T) {
 			subagentCompleted("toolu_1", "a1", 4)}, 4},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w := newStagesWorld(t)
-			for i, order := range eachOrder(c.events) {
-				runID := fmt.Sprintf("r-%d", i)
-				startStagesRun(t, w.d.store, runID, time.Now().UTC())
-				putBuildTicket(t, w.d.store, runID, "T2", "build", 0)
-
+			w, orders := newOrdersWorld(t, c.events)
+			for runID, order := range orders {
 				w.sendSubagent(t, "e-"+runID, order...)
 
 				w.wantSubagents(t, fmt.Sprintf("after the events %v", order), runID,
@@ -157,13 +172,9 @@ func TestTheEventsOfASubagentGiveTheSameRowInEachOrder(t *testing.T) {
 }
 
 func TestAForegroundSubagentThatWorksIsOneRow(t *testing.T) {
-	w := newStagesWorld(t)
-	events := []subagentEvent{spawned("toolu_1", "T2 verifier: check the cart", 0), subagentStarted("a1", 1)}
-	for i, order := range eachOrder(events) {
-		runID := fmt.Sprintf("r-%d", i)
-		startStagesRun(t, w.d.store, runID, time.Now().UTC())
-		putBuildTicket(t, w.d.store, runID, "T2", "build", 0)
-
+	w, orders := newOrdersWorld(t, []subagentEvent{spawned("toolu_1", "T2 verifier: check the cart", 0),
+		subagentStarted("a1", 1)})
+	for runID, order := range orders {
 		w.sendSubagent(t, "e-"+runID, order...)
 
 		want := wantSubagent(runID, "T2 verifier: check the cart", "T2", "verifier", 0, -1)
@@ -272,6 +283,10 @@ func TestASubagentThatTheNextExecutionResumesWorksAgainInTheSameRowWithAClockOne
 	putBuildTicket(t, w.d.store, "r-1", "T2", "verify", 0)
 	w.sendSubagent(t, "e-r-1", spawned("toolu_1", description, 0), subagentStarted("a1", 1),
 		subagentLaunched("toolu_1", "a1", 2))
+	// A lost machine queues the Run again. With no loop, no dispatch of the
+	// Dispatcher takes it before the test adds the next Execution.
+	w.d.stop()
+	w.d.loops.Wait()
 	if lost, err := w.d.store.loseMachine("e-r-1", subagentAt(60)); !lost || err != nil {
 		t.Fatalf("lose the machine: %v %v", lost, err)
 	}
