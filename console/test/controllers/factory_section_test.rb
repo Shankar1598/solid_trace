@@ -88,6 +88,48 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
     assert_not_requested put
   end
 
+  test "the section shows the PR gate to an Admin and to a member, and has none when an older Dispatcher gives none" do
+    stub_list(settings("bitbucket.org/example/shop").merge(pr_gate: "enforce"))
+    [ @admin, @member ].each do |user|
+      sign_in_as(user)
+      assert_equal "enforce", factory_prop.dig("settings", "pr_gate")
+    end
+
+    stub_list(settings("bitbucket.org/example/shop"))
+    assert_not factory_prop["settings"].key?("pr_gate"), "an older Dispatcher refuses the field, so the page must not show it"
+  end
+
+  test "an Admin saves the PR gate, and a save or a route change that does not name it sends none, so the Dispatcher keeps it" do
+    stub_list(settings("bitbucket.org/example/shop", connection: "bitbucket-main").merge(pr_gate: "record", routes: []))
+    bodies = []
+    stub_request(:put, settings_url).to_return do |request|
+      bodies << JSON.parse(request.body)
+      json(settings("bitbucket.org/example/shop"))
+    end
+    sign_in_as(@admin)
+
+    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop", pr_gate: "enforce" } }, as: :json
+    assert_equal "Factory settings saved", flash[:notice]
+    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop" } }, as: :json
+    post "#{factory_url}/routes", params: { route: { connection: "board", match: "Shop" } }, as: :json
+
+    assert_equal 3, bodies.size
+    assert_equal({ "repository" => "bitbucket.org/example/shop", "folder" => "", "base_branch" => "", "connection" => "bitbucket-main",
+                   "pr_gate" => "enforce" }, bodies.first)
+    assert_equal [ false, false ], bodies.drop(1).map { |body| body.key?("pr_gate") }
+  end
+
+  test "a member cannot change the PR gate" do
+    stub_list(settings("bitbucket.org/example/shop").merge(pr_gate: "enforce"))
+    put = stub_request(:put, settings_url)
+    sign_in_as(@member)
+
+    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop", pr_gate: "record" } }, as: :json
+
+    assert_response :forbidden
+    assert_not_requested put
+  end
+
   test "a member sees the values and no edit control, and a write gets 403 with no call to the Dispatcher" do
     stub_list(settings("bitbucket.org/example/shop"))
     put = stub_request(:put, settings_url)

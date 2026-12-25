@@ -119,7 +119,7 @@ test('the Run page shows the Run stage and each Build ticket as a board that mov
   const head = (await card('T1').innerText()).match(/Pass at ([0-9a-f]{7})/)![1]
   const refusals = page.locator('[data-would-refuse]')
   await expect(refusals).toHaveCount(1, moves)
-  await expect(refusals).toHaveText(`Would refuse the PR at ${head}: open tickets T1 (verify), T2 (contract)`)
+  await expect(refusals).toHaveText(`Would refuse the PR at ${head}: no Review record came with the call; Build tickets are not done or dropped: T1 (verify), T2 (contract)`)
   await expect.poll(() => existsSync(status(4)), { message: 'the agent writes solidtrace status', timeout: 30_000 }).toBe(true)
   const fourth = readFileSync(status(4), 'utf8')
   expect(fourth).toMatch(/^Run stage: pr$/m)

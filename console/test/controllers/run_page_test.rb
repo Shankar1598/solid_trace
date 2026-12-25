@@ -798,6 +798,26 @@ class RunPageTest < ActionDispatch::IntegrationTest
       board["would_refuse"].map { |r| r.values_at("execution_id", "head_commit", "open_tickets", "no_check_passed", "refuses") }
   end
 
+  test "the board gives each row of the PR gate with what is missing and if the gate refused the call, also for a Run with no tickets" do
+    stub_run
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
+    no_head = { item: "no_head", text: "the pr call has no head commit", repair: "bake the agent VM image again" }
+    no_check = { item: "no_check", text: "no clean check passed at commit #{HEAD}", repair: "run solidtrace check COMMAND" }
+    row = { execution_id: "ex_9", head_commit: HEAD, open_tickets: [], no_check_passed: true, at: "2026-10-03T10:21:00Z" }
+    stub_dispatcher_run({ active: true, would_refuse: [
+      row.merge(head_commit: "", missing: [ no_head ], refuses: true, refused: true),
+      row.merge(missing: [ no_check ], refuses: true, refused: false),
+      row.merge(no_check_passed: false, missing: [], refuses: false, refused: false)
+    ] })
+    sign_in_as(@member)
+
+    board = deferred("run_board")["board"]
+
+    assert_equal [], board["tickets"]
+    assert_equal [ [ "", [ no_head.stringify_keys ], true, true ], [ HEAD, [ no_check.stringify_keys ], true, false ], [ HEAD, [], false, false ] ],
+      board["would_refuse"].map { |r| r.values_at("head_commit", "missing", "refuses", "refused") }
+  end
+
   test "the board of a Run with no tickets has none and says whether the Run is active, and is null with the error when the Dispatcher does not answer" do
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")

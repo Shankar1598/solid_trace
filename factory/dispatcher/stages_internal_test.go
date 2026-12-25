@@ -20,6 +20,9 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
+// stagesAdminToken is an Admin's token of the stagesWorld's Organization.
+const stagesAdminToken = "stk_dana"
+
 // stagesWorld is a Dispatcher with the test identity, a forge, and task Runs
 // that each have one running Execution, "e-" + the Run's id.
 type stagesWorld struct {
@@ -34,7 +37,10 @@ func newStagesWorld(t *testing.T, runIDs ...string) *stagesWorld {
 	f.AddRepo("example/shop", nil)
 	solidTrace := recorder.New(adminCallerToken)
 	t.Cleanup(solidTrace.Close)
-	solidTrace.Token(adminCallerToken, recorder.Answer{Sub: "1", Scope: "run_events:write",
+	solidTrace.Token(adminCallerToken, recorder.Answer{Sub: "1", Scope: "run_events:write mcp:read",
+		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "admin"}}})
+	solidTrace.SetProject("example", recorder.Project{ID: 42, Slug: "shop", Name: "Shop"})
+	solidTrace.Token(stagesAdminToken, recorder.Answer{Sub: "1", Username: "dana@example.com", Scope: "factory",
 		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "admin"}}})
 	solidTrace.Token(stagesReaderToken, recorder.Answer{Sub: "100", Username: "ana@example.com", Scope: "factory",
 		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "member"}}})

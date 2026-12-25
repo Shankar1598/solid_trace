@@ -47,6 +47,7 @@ test.afterAll(async () => {
 
 test.beforeEach(async () => {
   fake.rows = mixedRows()
+  fake.boards = {}
   await fake.start()
 })
 
@@ -255,6 +256,31 @@ test('a click on a card opens the Run page', async ({ page }) => {
 
   await page.goBack()
   await expect(card(page, WAITS)).toBeVisible()
+})
+
+test('the Run page of a Run with no Build tickets shows what the PR gate refused and would refuse', async ({ page }) => {
+  const errors = watchErrors(page)
+  const head = '3f1c2ab9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3'
+  const row = {
+    execution_id: 'x1', head_commit: head, open_tickets: [], no_check_passed: true, refuses: true, at: '2026-12-22T09:44:30Z',
+    missing: [{ item: 'no_check', text: `no clean check passed at commit ${head}`, repair: 'run solidtrace check COMMAND with a clean work tree' }],
+  }
+  await page.goto(path(`/${NONE}`))
+  await expect(page.getByRole('heading', { name: 'Rename the cart button' })).toBeVisible()
+  const board = page.locator('[data-section="run-board"]')
+  await expect(board, 'a Run with no tickets and no pr call has no board').toHaveCount(0)
+
+  fake.boards[NONE] = { head_commit: head, would_refuse: [{ ...row, refused: false }, { ...row, refused: true }] }
+  await page.reload()
+
+  await expect(board.getByRole('heading', { name: 'PR gate', exact: true })).toBeVisible()
+  await expect(board.locator('[data-would-refuse]')).toHaveText([
+    `Would refuse the PR at 3f1c2ab: no clean check passed at commit ${head}`,
+    `Refused the PR at 3f1c2ab: no clean check passed at commit ${head}`,
+  ])
+  await expect(board.locator('[data-run-stage], [data-stage-column]')).toHaveCount(0)
+  await shot(page, 'pr-gate')
+  expect(errors).toEqual([])
 })
 
 test('the URL keeps the view and the filters, and the List view says when a time is an estimate', async ({ page }) => {

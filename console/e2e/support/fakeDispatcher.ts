@@ -49,6 +49,8 @@ export class FakeDispatcher {
   older = false
   // What GET /runs/{id}?detail=1 gives in `detail` for a Run, beside its row.
   details: Record<string, Record<string, unknown>> = {}
+  // What GET /runs/{id} gives for the stages of a Run, such as its would_refuse rows. A Run with none has empty lists.
+  boards: Record<string, Record<string, unknown>> = {}
   readonly lists: URLSearchParams[] = []
   private server?: Server
   private port = 0
@@ -111,7 +113,7 @@ export class FakeDispatcher {
   }
 
   private run(row: DispatcherRow, detail: boolean) {
-    const run = { ...row, head_commit: '', memory: [], tickets: [], not_applied: [], would_refuse: [], executions: [] }
+    const run = { ...row, head_commit: '', memory: [], tickets: [], not_applied: [], would_refuse: [], executions: [], ...this.boards[row.id] }
     if (!detail || this.older) return run
     return { ...run, detail: { row, sessions: [], reports: [], events_missing: 0, events: [], outcome: null, ...this.details[row.id] } }
   }

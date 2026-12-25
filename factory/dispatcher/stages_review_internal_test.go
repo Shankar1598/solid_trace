@@ -20,8 +20,8 @@ func TestAPRCallOfARunWithNoConnectedForgeWritesItsRowsBeforeTheForgeRefuses(t *
 	if rec := w.post(t, "e-r-1", "pr", prCallBody("Build it", head)); rec.Code != http.StatusConflict {
 		t.Fatalf("a pr of a Project with no connected forge: %d %s, want 409", rec.Code, rec.Body)
 	}
-	if got := gotRunStage(t, s, "r-1"); got != dispatcherapi.RunStagePR {
-		t.Errorf("after the refused pr, the Run stage is %q, want pr", got)
+	if got := gotRunStage(t, s, "r-1"); got != dispatcherapi.RunStageBuild {
+		t.Errorf("after the refused pr, the Run stage is %q, want build: no PR is open", got)
 	}
 	rows := gotWouldRefuseRows(t, s, "r-1")
 	if len(rows) != 1 || rows[0].head != head || len(rows[0].open) != 1 || !rows[0].noCheckPassed {
