@@ -45,4 +45,26 @@ class RunBoardPollTest < ActionDispatch::IntegrationTest
     assert_no_run_read_from_event_store
     assert_not_requested report
   end
+
+  # The board of a poll of the Run page.
+  def polled_board(run)
+    stub_run_read(DISPATCHER, run)
+    get run_path(org_slug: "acme", id: run["id"]), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest,
+      "X-Inertia-Partial-Component" => "Runs/Show", "X-Inertia-Partial-Data" => "run_board" }
+    assert_response :success
+    response.parsed_body.dig("props", "run_board", "board")
+  end
+
+  test "the board poll gives each subagent of the Run as the Dispatcher gives it, and none for a Run of an older Dispatcher" do
+    stub_event_store_runs
+    report_download
+    run = shared_run("task")
+    sign_in_as(@member)
+
+    assert_equal run["subagents"], polled_board(run)["subagents"]
+
+    older = polled_board(run.except("subagents"))
+    assert_equal [], older["subagents"]
+    assert_equal %w[T1 T2], older["tickets"].pluck("id")
+  end
 end

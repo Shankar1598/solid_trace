@@ -20,7 +20,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   OLD_COLUMNS = %w[id state reason active run_kind machine_kind vm project title trigger actor pr_url pr_outcome executions last_event_at link summary question].freeze
-  NEW_COLUMNS = %w[stage tickets tickets_done last_event_estimated].freeze
+  NEW_COLUMNS = %w[stage tickets tickets_done subagents last_event_estimated].freeze
 
   test "list_runs lists the Runs of the last 30 days as the Dispatcher gives them, and EventStore gets no Run read" do
     factory_on
