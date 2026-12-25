@@ -196,9 +196,9 @@ func TestTheUpdatePRSkillKeepsOnlyTheEarlierArtifactLinksThatStillProveThePRAndU
 	}
 	for _, sentence := range []string{
 		"Keep the link of an Artifact of the earlier body only when its file still shows how the PR works now.",
-		"When the fixes of this round change what a file shows, remove its link, or replace it with the link of a new file.",
-		"Upload only the files that prove the fixes of this round, not the files of the earlier links",
-		"An upload of the same file in the same Agent session gives its earlier link, and keeps the caption of its first upload",
+		"Else remove it, or link a new file.",
+		"Upload only the files that prove the fixes of this round.",
+		"The same file gives its earlier link with its first caption",
 	} {
 		if !strings.Contains(step, sentence) {
 			t.Errorf("%s › Step 6 does not say %q", updatePRSkill, sentence)

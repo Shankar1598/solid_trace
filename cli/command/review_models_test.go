@@ -60,7 +60,6 @@ func TestReviewModelsGivesTheDefaultsWithTheSessionsModelAndEffort(t *testing.T)
 		"deep-review[1] opus xhigh",
 		"deep-review[2] sonnet xhigh",
 		"record sonnet medium",
-		"sessions haiku",
 		"acceptance sonnet high",
 	)
 	if code != 0 || stdout != want || stderr != "" {
@@ -81,7 +80,6 @@ deep-review = [
   "haiku",
 ]
 record = ["sonnet low"]
-sessions = "sonnet low"
 bugs = "opus"
 ha-and-infrastructure = "opus
 
@@ -101,14 +99,13 @@ bugs-and-spec = "haiku low"
 		"deep-review[1] sonnet medium",
 		"deep-review[2] haiku high",
 		"record sonnet medium",
-		"sessions sonnet low",
 		"acceptance sonnet high",
 	)
 	if code != 0 || stdout != want {
 		t.Fatalf("exit %d\n%s\nwant\n%s", code, stdout, want)
 	}
 	wantErr := lines(
-		`solidtrace review models: .solidtrace/review.toml: line 14: cannot read "ha-and-infrastructure = \"opus"`,
+		`solidtrace review models: .solidtrace/review.toml: line 13: cannot read "ha-and-infrastructure = \"opus"`,
 		`solidtrace review models: .solidtrace/review.toml: code-quality = "opus ultra" is not valid: code-quality uses its default "sonnet high"`,
 		`solidtrace review models: .solidtrace/review.toml: security = 3 is not valid: security uses its default "inherit"`,
 		`solidtrace review models: .solidtrace/review.toml: record = ["sonnet low"] is not valid: record uses its default "sonnet medium"`,
@@ -120,12 +117,12 @@ bugs-and-spec = "haiku low"
 }
 
 func TestReviewModelsGivesInheritWhenTheSessionHasNoTranscript(t *testing.T) {
-	code, stdout, stderr := runModels(t, t.TempDir(), "", "[models]\nsessions = \"inherit\"\n")
+	code, stdout, stderr := runModels(t, t.TempDir(), "", "")
 
 	if code != 0 || stderr != "" {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
-	for _, want := range []string{"bugs-and-spec inherit high\n", "tests inherit high\n", "deep-review[1] opus xhigh\n", "sessions inherit\n"} {
+	for _, want := range []string{"bugs-and-spec inherit high\n", "tests inherit high\n", "deep-review[1] opus xhigh\n"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("no %q in\n%s", want, stdout)
 		}

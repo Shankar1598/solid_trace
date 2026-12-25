@@ -8,4 +8,3 @@ ha-and-infrastructure = "haiku low"
 security = "haiku low"
 deep-review = ["sonnet medium", "sonnet medium"]
 record = "sonnet low"
-sessions = "haiku low"

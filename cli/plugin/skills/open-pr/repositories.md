@@ -1,12 +1,12 @@
 # A change in several repositories
 
-A change can have commits in several repositories, for example a superproject and its submodules (`libs/models`, `libs/api`, `apps/web`). Then the change gets one final review of all its repositories, one PR in each repository, and one Review record. A bug between two repositories, such as an endpoint and the model that it reads, or a migration and the code that needs it, shows only in a review that sees all the diffs.
+A change can have commits in a superproject and in its submodules (`libs/models`, `libs/api`, `apps/web`). Then it gets one final review of all its repositories, because a bug between two repositories shows only in a review that sees all the diffs. It gets one PR in each repository, and one Review record.
 
 ## Find the repositories
 
 - The root is the superproject's folder: `git rev-parse --show-superproject-working-tree`, or `git rev-parse --show-toplevel` when that prints nothing. The candidates are the root's repository and each of its submodules: `git -C <root> submodule foreach --quiet --recursive 'echo "$displaypath"'`.
 - A candidate is in the change when its branch is not its base branch and has commits after its base. Find the base of each repository as step 1 says, in that repository. Leave out a repository whose diff changes only submodule pointers.
-- With one repository in the change, this file does not apply.
+- With one repository in the change, stop reading here: this file does not apply.
 - **The merge order.** Put a repository before each repository whose code needs its code: a migration or a model before the code that reads it, an endpoint before its client. The **primary repository** is the first in this order. Its PR holds the Review record.
 
 Write the repositories to `$dir/repos.json`, in the merge order: for each one, its `path` from the root (`.` for the root), its `base` and its `branch`. In the final reply, under **Decided for you**, give the repositories and their order.
@@ -15,7 +15,7 @@ Write the repositories to `$dir/repos.json`, in the merge order: for each one, i
 
 - **Paths and commands.** Write each file path from the root, for example `libs/models/app/models/entry.rb`: in a finding, a block, a prompt and a PR body. Run each Git command in its repository: `git -C <root>/<path> …`.
 - **Step 1.** Do each check in each repository, and fetch the base of each.
-- **Step 2.** Run `solidtrace review sessions` in each repository, with its base. A session is a candidate when one repository lists it, and `strong` when one repository lists it `strong`. Give the sub-agent the commit subjects and the changed files of each repository.
+- **Step 2.** Run `solidtrace review sessions` in each repository, with its base. A session is `strong` when one repository lists it `strong`.
 - **Step 3.** The diff is the diff of each repository: `git -C <root>/<path> diff <base>...HEAD`. Give each diff command to each clean-up, checker, reviewer, verifier and adversary, and say that the change spans these repositories.
   - Run `deslop` and `no-comments` on the diff of each repository, and commit in that repository.
   - The `base` and `head` of a block are those of the primary repository. Run `solidtrace review block` in the primary repository, because it checks that the block's commits are in the repository where it runs.

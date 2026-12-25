@@ -25,7 +25,6 @@ var defaultModels = []struct {
 	{"security", "inherit"},
 	{"deep-review", []string{"opus xhigh", "sonnet xhigh"}},
 	{"record", "sonnet medium"},
-	{"sessions", "haiku"},
 	{"acceptance", "sonnet high"},
 }
 
@@ -64,7 +63,7 @@ func ReviewModels(config string, s Inherit) ([]RoleModel, []string) {
 			if list {
 				role = fmt.Sprintf("%s[%d]", d.role, i+1)
 			}
-			out = append(out, v.resolve(role, d.role == "sessions", s))
+			out = append(out, v.resolve(role, s))
 		}
 	}
 	for _, role := range sortedKeys(set) {
@@ -106,7 +105,7 @@ func parseSettings(v any) (settings []setting, ok bool) {
 	return settings, true
 }
 
-func (v setting) resolve(role string, effortOnlyFromValue bool, s Inherit) RoleModel {
+func (v setting) resolve(role string, s Inherit) RoleModel {
 	r := RoleModel{role, v.model, v.effort}
 	if v.model == "inherit" && s.Alias != "" {
 		r.Model = s.Alias
@@ -116,7 +115,7 @@ func (v setting) resolve(role string, effortOnlyFromValue bool, s Inherit) RoleM
 		if slices.Index(dispatcherapi.Efforts, s.Effort) > slices.Index(dispatcherapi.Efforts, v.effort) {
 			r.Effort = s.Effort
 		}
-	case v.effort != "" || effortOnlyFromValue:
+	case v.effort != "":
 	case v.model == "inherit":
 		r.Effort = s.Effort
 	default:

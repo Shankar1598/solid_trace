@@ -805,8 +805,7 @@ solidtrace review models
     latest assistant line of the transcript of ` + ClaudeSessionEnv + `
     (inherit when there is none), and, for a value with no effort,
     CLAUDE_EFFORT (high when it is empty). A model with no effort runs
-    at high. The sessions role has an effort only when its value has
-    one.
+    at high.
 `,
 		},
 		{

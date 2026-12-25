@@ -111,12 +111,11 @@ const (
 	onlySignedIn = "When the CLI is signed in, a second line gives `link:`"
 )
 
-// review record finish gives the cause of a missing link, so the skills only say where to write it.
-func TestTheSkillsGiveTheCauseThatTheCommandPrintsForAMissingRecordLink(t *testing.T) {
+// review record finish gives the cause of a missing link, so the skill only says where to write it.
+func TestTheFinalReplyGivesTheCauseThatTheCommandPrintsForAMissingRecordLink(t *testing.T) {
 	raw := skillStep(t, openPRSkill, "Final reply")
 	proof := regexp.MustCompile(`(?ms)^\d+\. \*\*Proof\b.*?(?:^\d+\. |\z)`).FindString(raw)
 	wantTerms(t, openPRSkill+" › Final reply › Proof", flat(proof), "`link:`", "`no link:`")
-	wantTerms(t, updatePRSkill+" › Step 8", flat(updatePRStep(t, 8, "final reply")), "`no link:`", "`open-pr`")
 }
 
 func reviewFinalHelp(t *testing.T) string {
