@@ -11,6 +11,12 @@ class FactorySettings
     end
   end
 
+  class OlderDispatcher < StandardError
+    def initialize(message = "The Dispatcher is older than the PR gate, so it cannot set the mode. Upgrade the Dispatcher first.")
+      super
+    end
+  end
+
   def initialize(user:, project:, limits: {})
     @project = project
     @dispatcher = Dispatcher.new(user: user, organization: project.organization, limits: limits)
@@ -48,6 +54,8 @@ class FactorySettings
       raise NoSettings, "This Project has no Factory settings, so it has no PR gate. An Organization admin saves " \
                         "them in the Factory section of the Project's page first."
     end
+    # It refuses the field with an error that does not say why.
+    raise OlderDispatcher unless found.key?("pr_gate")
 
     put(saved_values(found).merge("pr_gate" => mode))
   end

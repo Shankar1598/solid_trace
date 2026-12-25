@@ -53,7 +53,7 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 		return
 	}
 	canRefuse := settings.PRGate == dispatcherapi.PRGateEnforce && target.prID == 0
-	missing, err := d.store.recordWouldRefuse(e.runID, e.id, text.HeadCommit, text.Review, canRefuse, d.now().UTC())
+	missing, refused, err := d.store.recordWouldRefuse(e.runID, e.id, text.HeadCommit, text.Review, canRefuse, d.now().UTC())
 	if err != nil {
 		d.log.Error("could not record the pr call's would-refuse row", "run", e.runID, "error", err)
 		if canRefuse {
@@ -62,7 +62,7 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 			return
 		}
 	}
-	if canRefuse && len(missing) > 0 {
+	if refused {
 		writeProblem(w, http.StatusUnprocessableEntity, refusalText(settings.Project, missing))
 		return
 	}

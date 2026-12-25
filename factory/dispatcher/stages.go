@@ -449,18 +449,18 @@ func (s *store) movePRStage(runID, executionID string, at time.Time) error {
 }
 
 func (s *store) recordWouldRefuse(runID, executionID, head string, review *dispatcherapi.ReviewFacts, canRefuse bool,
-	at time.Time) ([]dispatcherapi.GateItem, error) {
+	at time.Time) (missing []dispatcherapi.GateItem, refused bool, err error) {
 	if head == "" && !canRefuse {
-		return nil, nil
+		return nil, false, nil
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer tx.Rollback()
 	tickets, err := ticketsOf(tx, runID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	open := []dispatcherapi.TicketStage{}
 	for _, t := range tickets {
@@ -471,11 +471,11 @@ func (s *store) recordWouldRefuse(runID, executionID, head string, review *dispa
 	var passed bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM run_checks WHERE run_id = ? AND head_commit = ?
 		AND passed = 1 AND clean = 1)`, runID, head).Scan(&passed); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	list, err := json.Marshal(open)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if review != nil {
 		cutReview(review)
@@ -483,21 +483,22 @@ func (s *store) recordWouldRefuse(runID, executionID, head string, review *dispa
 	// No record is the JSON null. The column is NULL only in an older row.
 	facts, err := json.Marshal(review)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	missing := gateItems(dispatcherapi.WouldRefuse{HeadCommit: head, OpenTickets: open, NoCheckPassed: !passed}, review,
+	missing = gateItems(dispatcherapi.WouldRefuse{HeadCommit: head, OpenTickets: open, NoCheckPassed: !passed}, review,
 		true)
+	refused = canRefuse && len(missing) > 0
 	if _, err = tx.Exec(`INSERT INTO would_refuse (run_id, execution_id, head_commit, open_tickets, no_check_passed,
 		review, refused, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, runID, executionID, head, list, !passed, string(facts),
-		canRefuse && len(missing) > 0, at.UnixMicro()); err != nil {
-		return nil, err
+		refused, at.UnixMicro()); err != nil {
+		return nil, false, err
 	}
 	if _, err = tx.Exec(`DELETE FROM would_refuse WHERE run_id = ? AND seq <= (
 		SELECT seq FROM would_refuse WHERE run_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
 		runID, runID, maxWouldRefuseKept); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return missing, tx.Commit()
+	return missing, refused, tx.Commit()
 }
 
 // encoding/json turns each byte that is not UTF-8 into U+FFFD.

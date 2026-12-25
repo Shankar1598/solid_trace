@@ -46,9 +46,7 @@ module McpTools
 
     def save_pr_gate(mode)
       FactorySettings.new(user: user, project: project).save_pr_gate(mode)
-    rescue FactorySettings::NoSettings, Dispatcher::Unavailable => e
-      raise ToolError, e.message
-    rescue Dispatcher::Refused => e
+    rescue FactorySettings::NoSettings, FactorySettings::OlderDispatcher, Dispatcher::Refused, Dispatcher::Unavailable => e
       raise ToolError, FactorySettings.message(e)
     end
   end

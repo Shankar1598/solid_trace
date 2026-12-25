@@ -72,6 +72,12 @@ func projects(ctx context.Context, args []string, env Env) int {
 				fmt.Fprintf(env.Stderr, "solidtrace projects set: %v\n", err)
 				return 1
 			}
+			// It refuses the field with an error that does not say why.
+			if current.PRGate == "" {
+				fmt.Fprintln(env.Stderr, "solidtrace projects set: the Dispatcher is older than the PR gate, "+
+					"so it cannot set the mode: upgrade the Dispatcher first")
+				return 1
+			}
 			// The save replaces these values. It keeps the task list and the routes.
 			save = dispatcherapi.SaveFactorySettings{Repository: current.Repository, Folder: current.Folder,
 				BaseBranch: current.BaseBranch, Connection: current.Connection, PRGate: save.PRGate}
