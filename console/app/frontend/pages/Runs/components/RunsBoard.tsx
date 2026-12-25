@@ -71,6 +71,13 @@ function Card({ card, href }: { card: RunsBoardCard; href: string }) {
       )}
       <div className="break-words text-muted-foreground">{card.started}</div>
       {card.tickets && <div className="text-muted-foreground tabular-nums">{card.tickets}</div>}
+      {card.subagents && (
+        // The name is cut alone, so that the count of the others always shows.
+        <div data-subagents className="flex flex-wrap items-baseline gap-x-1 border-l-2 border-primary pl-1.5">
+          <span title={card.subagents.name} className="line-clamp-2 min-w-0 break-words">{card.subagents.name}</span>{' '}
+          {card.subagents.others && <span className="text-muted-foreground">{card.subagents.others}</span>}
+        </div>
+      )}
       {card.stage && <Badge data-run-stage className="h-auto max-w-full shrink whitespace-normal">{card.stage}</Badge>}
       {card.badges.map(badge => (
         <Badge key={badge} variant={card.tone === 'warn' ? 'warn' : 'info'} className="h-auto max-w-full shrink whitespace-normal">{badge}</Badge>

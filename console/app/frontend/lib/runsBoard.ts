@@ -1,5 +1,5 @@
 import { RUN_STAGES } from './runBoard'
-import { isEnvironment, startedText, stateTone, WAITING_ON_PERSON, type RunRow, type Tone } from './runs'
+import { isEnvironment, startedText, stateTone, subagentLabel, WAITING_ON_PERSON, type RunRow, type Subagent, type Tone } from './runs'
 
 export type RunsViewName = 'board' | 'list'
 
@@ -10,6 +10,8 @@ export interface RunsBoardCard {
   title: string
   started: string
   tickets: string | null
+  // The subagents that work now: the name of one, and the count of the others.
+  subagents: { name: string; others: string | null } | null
   // Only in the Needs you column, which hides the column that the Run would have without the wait.
   stage: string | null
   question: string | null
@@ -53,6 +55,15 @@ function stageLabel(run: RunRow): string | null {
   return COLUMNS.find(c => c.column === column && c.column !== 'no_stages')?.label ?? null
 }
 
+function subagentsLine(subagents: Subagent[]): RunsBoardCard['subagents'] {
+  if (subagents.length === 0) return null
+  const others = subagents.length - 1
+  return {
+    name: subagentLabel(subagents.find(s => s.ticket) ?? subagents[0]),
+    others: others === 0 ? null : `and ${others} ${others === 1 ? 'other' : 'others'}`,
+  }
+}
+
 function card(run: RunRow): RunsBoardCard {
   const waits = run.state === WAITING_ON_PERSON
   return {
@@ -60,6 +71,7 @@ function card(run: RunRow): RunsBoardCard {
     title: run.title,
     started: startedText(run),
     tickets: run.tickets === null ? null : `${run.tickets_done} of ${run.tickets} tickets done`,
+    subagents: subagentsLine(run.subagents ?? []),
     stage: waits ? stageLabel(run) : null,
     question: (waits && run.question) || null,
     badges: Object.hasOwn(BADGES, run.state) ? [BADGES[run.state]] : [],
