@@ -20,7 +20,9 @@ module McpTools
       gives it, with the place of its record file or line (session_id, path, version, offset). record is the record as
       the agent wrote it (version 2): sessions, pr, pr_body (the PR body in Markdown, only on the page with findings_from
       0; a record from plugin 0.24 or earlier has none), round, notes_by (the model, effort and plugin version that
-      wrote the notes; null when not known, and not in a record from an older CLI), story, reviews (each run with its skill, stage, step, reviewers and
+      wrote the notes; null when not known, and not in a record from an older CLI), head (the HEAD commit at solidtrace
+      review record start, which is not the reviewed head: it can have commits that no review saw, and each run in reviews
+      has its own head; not in a record from an older CLI), story, reviews (each run with its skill, stage, step, reviewers and
       verifier; base and head, the full hashes of its commits, plugin, the version of the solidtrace plugin that ran it, and
       cost, its seconds, input_tokens, output_tokens, cache_read_tokens and cache_creation_tokens; and dropped, each finding
       that its reviewers dropped, with reviewer, title and why; each null when not known, and not in a record from an older

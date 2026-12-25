@@ -9,9 +9,29 @@ import (
 
 const (
 	maxUndecidedKept   = 100
+	maxHeadKeptRunes   = 64
+	maxIDKeptRunes     = 100
+	maxTitleKeptRunes  = 200
 	maxShownTitleRunes = 100
 )
 
+// cutReview limits what a row keeps of the facts that an agent sent. It cuts
+// and never refuses: after a 400 the wrapper sends the call with no facts.
+func cutReview(review *dispatcherapi.ReviewFacts) {
+	first := func(s string, most int) string {
+		r := []rune(s)
+		return string(r[:min(len(r), most)])
+	}
+	review.HeadCommit = first(review.HeadCommit, maxHeadKeptRunes)
+	review.Undecided = review.Undecided[:min(len(review.Undecided), maxUndecidedKept)]
+	for i, f := range review.Undecided {
+		review.Undecided[i] = dispatcherapi.UndecidedFinding{ID: first(f.ID, maxIDKeptRunes),
+			Title: first(f.Title, maxTitleKeptRunes)}
+	}
+}
+
+// reviewKept is false for a row from before the Dispatcher kept the review
+// facts. A nil review with reviewKept true means that no record came.
 func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts, reviewKept bool) []dispatcherapi.GateItem {
 	items := []dispatcherapi.GateItem{}
 	miss := func(item, text, repair string) {
@@ -62,12 +82,8 @@ func undecidedText(findings []dispatcherapi.UndecidedFinding) string {
 	texts := make([]string, len(findings))
 	for i, f := range findings {
 		texts[i] = f.ID
-		title := []rune(f.Title)
-		if len(title) > maxShownTitleRunes {
-			title = append(title[:maxShownTitleRunes], '…')
-		}
-		if len(title) > 0 {
-			texts[i] += " (" + string(title) + ")"
+		if title := shorten(f.Title, maxShownTitleRunes); title != "" {
+			texts[i] += " (" + title + ")"
 		}
 	}
 	return strings.Join(texts, ", ")

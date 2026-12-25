@@ -41,6 +41,9 @@ func (c *client) callPR(ctx context.Context, text dispatcherapi.PRText) (answer,
 	return c.send(ctx, c.prHTTP, "pr", text, maxAnswer)
 }
 
+// An older Dispatcher refuses a field that it does not know. review goes first,
+// so one that knows head_commit still gets it. A 400 for another reason comes
+// back from the last call.
 func (c *client) callPRDroppingFieldsAfter400(ctx context.Context, text dispatcherapi.PRText) (answer, error) {
 	a, err := c.callPR(ctx, text)
 	if err == nil && a.status == http.StatusBadRequest && text.Review != nil {
