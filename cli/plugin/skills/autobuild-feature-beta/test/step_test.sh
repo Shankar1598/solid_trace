@@ -578,10 +578,11 @@ check "the brief of the product agent names what to read and where to write, and
 Work in: $top
 Write the criteria: $run/acceptance.md" ]]'
 mkdir -p "$tmp/plugins/pstack/skills/poteto-mode" "$run/tickets"
-touch "$tmp/plugins/pstack/skills/poteto-mode/worker.md" "$run/ask.md" "$run/acceptance.md"
+touch "$tmp/plugins/pstack/skills/poteto-mode/"{SKILL,worker}.md "$run/ask.md" "$run/acceptance.md"
 step brief branch product
-check "the brief of the product agent has worker.md first, and the ask" \
-  '[[ $(grep "^- " <<<"$out") == "- $tmp/plugins/pstack/skills/poteto-mode/worker.md
+check "the brief of the product agent has poteto-mode and worker.md first, and the ask" \
+  '[[ $(grep "^- " <<<"$out") == "- $tmp/plugins/pstack/skills/poteto-mode/SKILL.md
+- $tmp/plugins/pstack/skills/poteto-mode/worker.md
 - $skill/briefs/common.md
 - $skill/briefs/product.md
 - $run/ask.md" ]]'

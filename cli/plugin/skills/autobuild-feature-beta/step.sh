@@ -796,7 +796,7 @@ brief() {
   fi
   find_root "$ticket"
   pstack=$("$here/../../bin/solidtrace-pstack" 2>/dev/null)
-  [[ -z $pstack ]] || files+=("$pstack/skills/poteto-mode/worker.md")
+  [[ -z $pstack ]] || files+=("$pstack/skills/poteto-mode/"{SKILL,worker}.md)
   files+=("$here/briefs/common.md" "$here/briefs/$role.md")
   case $role in
     product)

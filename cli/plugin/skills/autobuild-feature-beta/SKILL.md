@@ -21,13 +21,11 @@ You are the lead. You decide, start the agents, run `step.sh`, and write the dec
 
 An **attended** build asks the person only at step 2, to approve the acceptance criteria that an agent wrote. In `-p` mode, ask in plain text. An **unattended** build asks nothing: decide, and record the decision. After step 2, ask only when step 5 stops the build. A later product question goes in the final reply as open.
 
-## Load poteto-mode
+## How you lead
 
-Run `solidtrace-pstack`: it gives the pstack folder. Read `skills/poteto-mode/SKILL.md` in that folder in full, and follow its principles and triggers during the build. With no pstack, tell the person that the setup command on Console's capture setup page (Settings → Agent sessions → Capture setup) installs it, and stop.
+The agents follow poteto-mode: each brief loads it. Do not load it yourself. Run `solidtrace-pstack` before step 1. When it finds no pstack, tell the person that the setup command on Console's capture setup page (Settings → Agent sessions → Capture setup) installs it, and stop.
 
-These rules replace those of poteto-mode:
-
-- **The steps below are the playbook.** Run no other one, no `figure-it-out` and no `/loop`. The table below also has priority over `~/.claude/rules/pstack-models.md`. `deslop` and `no-comments` run only where a step says so.
+- **The steps below are the playbook,** also when the person loaded poteto-mode. The table below has priority over `~/.claude/rules/pstack-models.md`. `deslop` and `no-comments` run only where a step says so.
 - **Fresh agents for each ticket.** Within a ticket, resume an agent with `SendMessage`, and spawn a fresh one only when the resume fails or the fail rule says so. A resumed agent reads its whole history again on each reply.
 - **Few and short turns.** Each of your turns reads your whole context again. The guard, the verifier and the reviewers read each diff: you read its `--stat`, and a hunk only when a decision needs it.
 - **No rebase or squash after a contract:** the guard needs the contract SHAs. `rare-cases.md` › A contract test looks wrong has the only exception.
@@ -47,7 +45,7 @@ Spawn each role with `subagent_type: "pstack:poteto-agent"`, its `model`, and `e
 Run this first, and do what it prints: <skill folder>/step.sh <$run> brief <ticket> <role>
 ```
 
-`brief` gives the agent its files, its worktree, its paths, its test commands and its diff command. In steps 2, 3, 7 and 8, the ticket is `branch`, also for `red`, `guard` and `fail`. For the two roles of a fix round, add the path of the saved findings at the end of the command. Below the line, write only what the brief does not have: a decision of yours, the output of a failed check, or a conflict. Never give a verifier the report of an implementer.
+`brief` gives the agent poteto-mode, its files, its worktree, its paths, its test commands and its diff command. In steps 2, 3, 7 and 8, the ticket is `branch`, also for `red`, `guard` and `fail`. For the two roles of a fix round, add the path of the saved findings at the end of the command. Below the line, write only what the brief does not have: a decision of yours, the output of a failed check, or a conflict. Never give a verifier the report of an implementer.
 
 ## The step script
 
