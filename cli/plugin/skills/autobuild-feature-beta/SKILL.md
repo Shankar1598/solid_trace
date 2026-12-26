@@ -39,7 +39,7 @@ The agents follow poteto-mode: each brief loads it. Do not load it yourself. Run
 | `implementer` | `sonnet`, or `opus` when you accept the mark of its ticket (step 3) |
 | `verifier`, `clean-up`, `review-test-writer`, `fixer` | `sonnet` |
 
-Spawn each role with `subagent_type: "pstack:poteto-agent"`, its `model`, and `effort: "high"`. Its prompt is this line, with the full paths:
+Spawn each role with `subagent_type: "pstack:poteto-agent"`, its `model`, `effort: "high"` and the description `<ticket> <role>: <a few words>`. Its prompt is this line, with the full paths:
 
 ```
 Run this first, and do what it prints: <skill folder>/step.sh <$run> brief <ticket> <role>

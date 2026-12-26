@@ -56,6 +56,14 @@ class McpGetRunTest < ActiveSupport::TestCase
     assert_no_run_read_from_event_store
   end
 
+  test "get_run gives each row of the PR gate with what is missing, its repair, and if the gate refused the call" do
+    row = get_run(shared_run("task")).json.dig("board", "would_refuse").sole
+
+    assert_equal [ [ { "item" => "open_tickets", "text" => "Build tickets are not done or dropped: T2 (build)",
+                       "repair" => "end or drop each one with solidtrace ticket ID EVENT" } ], true, true ],
+      row.values_at("missing", "refuses", "refused")
+  end
+
   test "get_run gives each Execution with its end, its reason and who started it, also of a lost machine and of a take-over" do
     first, lost, _, live = get_run(shared_run("task")).json["executions"]
 

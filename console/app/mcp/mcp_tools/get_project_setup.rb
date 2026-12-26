@@ -9,7 +9,9 @@ module McpTools
     description "How to send a Project its Events and Logs: the DSN a Sentry SDK takes, the Log ingest URL and key " \
                 "that shippers and curl send JSON Logs to as a Bearer token, a curl example, and the Project's keys " \
                 "with their ids. The DSN and Log key are the first key's, as the Project and Logs pages show them. " \
-                "The Agent Project's key is for Claude Code's OpenTelemetry only, so it has no DSN, Log ingest URL or curl."
+                "The Agent Project's key is for Claude Code's OpenTelemetry only, so it has no DSN, Log ingest URL or curl. " \
+                "pr_gate is the mode of the factory's PR gate, record or enforce, which update_project sets; null when the " \
+                "Project has no Factory settings or the Dispatcher does not give them."
     read_only!
     takes_project
 
@@ -17,7 +19,8 @@ module McpTools
       keys = project.project_keys.order(:id).to_a
       first = keys.first
       setup = { organization: organization.slug, project: project.slug, dsn: nil, logs: nil, curl: nil,
-                keys: keys.map { |key| key_json(key) } }
+                keys: keys.map { |key| key_json(key) },
+                pr_gate: FactorySettings.new(user: user, project: project, limits: Dispatcher::SHORT).pr_gate }
 
       if project.agent?
         setup[:note] = [ ProjectKey::AGENT_PROJECT, (NO_KEY unless first) ].compact.join(" ")

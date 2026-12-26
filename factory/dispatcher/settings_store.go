@@ -15,15 +15,15 @@ type storedSettings struct {
 }
 
 const settingsColumns = `s.project_id, s.project_slug, s.repository, s.folder, s.base_branch, COALESCE(c.name, ''),
-	s.task_list, s.orphaned_at IS NOT NULL, s.updated_at, s.updated_by_id, s.updated_by_name`
+	s.task_list, s.pr_gate, s.orphaned_at IS NOT NULL, s.updated_at, s.updated_by_id, s.updated_by_name`
 
 const settingsFrom = ` FROM factory_settings s LEFT JOIN connections c ON c.id = s.connection_id `
 
 func scanSettings(row interface{ Scan(...any) error }) (storedSettings, error) {
 	var s storedSettings
 	var updated int64
-	err := row.Scan(&s.projectID, &s.Project, &s.Repository, &s.Folder, &s.BaseBranch, &s.Connection, &s.TaskList, &s.Orphaned,
-		&updated, &s.UpdatedBy.ID, &s.UpdatedBy.Name)
+	err := row.Scan(&s.projectID, &s.Project, &s.Repository, &s.Folder, &s.BaseBranch, &s.Connection, &s.TaskList,
+		&s.PRGate, &s.Orphaned, &updated, &s.UpdatedBy.ID, &s.UpdatedBy.Name)
 	s.UpdatedAt = time.UnixMicro(updated).UTC()
 	return s, err
 }
@@ -79,16 +79,17 @@ func (s *store) saveSettings(organizationID, projectID, slug string, save dispat
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO factory_settings (project_id, organization_id, project_slug, repository, folder,
-		base_branch, connection_id, task_list, orphaned_at, updated_at, updated_by_id, updated_by_name)
-		VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), NULL, ?, ?, ?)
+		base_branch, connection_id, task_list, pr_gate, orphaned_at, updated_at, updated_by_id, updated_by_name)
+		VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), COALESCE(?, ?), NULL, ?, ?, ?)
 		ON CONFLICT (project_id) DO UPDATE SET organization_id = excluded.organization_id,
 			project_slug = excluded.project_slug, repository = excluded.repository, folder = excluded.folder,
 			base_branch = excluded.base_branch, connection_id = excluded.connection_id,
-			task_list = COALESCE(?, factory_settings.task_list), orphaned_at = NULL,
+			task_list = COALESCE(?, factory_settings.task_list),
+			pr_gate = COALESCE(?, factory_settings.pr_gate), orphaned_at = NULL,
 			updated_at = excluded.updated_at, updated_by_id = excluded.updated_by_id,
 			updated_by_name = excluded.updated_by_name`,
 		projectID, organizationID, slug, save.Repository, save.Folder, save.BaseBranch, connection, save.TaskList,
-		at.UnixMicro(), by.id, by.email, save.TaskList)
+		save.PRGate, dispatcherapi.PRGateRecord, at.UnixMicro(), by.id, by.email, save.TaskList, save.PRGate)
 	if err == nil && routes != nil {
 		err = saveRoutes(tx, projectID, routes)
 	}

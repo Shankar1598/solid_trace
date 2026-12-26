@@ -56,3 +56,19 @@ func TestAPRTextCarriesTheHeadCommit(t *testing.T) {
 		t.Errorf("a pr call with no head commit comes back with head_commit: %v", got)
 	}
 }
+
+func TestAPRTextCarriesTheReviewFacts(t *testing.T) {
+	const facts = `{"head_commit": "", "runs": 2, "undecided": [{"id": "1.F1", "title": "No cap"}]}`
+	var want any
+	if err := json.Unmarshal([]byte(facts), &want); err != nil {
+		t.Fatal(err)
+	}
+	got := roundTrip[dispatcherapi.PRText](t, `{"title": "Fix the cart", "review": `+facts+`}`)
+	if !reflect.DeepEqual(got["review"], want) {
+		t.Errorf("a pr call comes back as %v, want the review %v", got, want)
+	}
+	got = roundTrip[dispatcherapi.PRText](t, `{"title": "Fix the cart"}`)
+	if _, ok := got["review"]; ok {
+		t.Errorf("a pr call with no review comes back with review: %v", got)
+	}
+}

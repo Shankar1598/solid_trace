@@ -29,6 +29,13 @@ roles=$(awk '/^## Roles/ { f = 1; next } f && /^## / { exit } f' "$skill" | sed 
 files=$(cd "$here/../briefs" && printf '%s\n' *.md | grep -vx common.md | sed 's/\.md$//' | sort)
 check "each role of the table has a file in briefs/, and each file a role" '[[ -n $roles && $roles == "$files" ]]'
 
+# The Dispatcher reads the ticket and the role of a subagent from its description.
+section=$(awk '/^## Roles/ { f = 1; next } f && /^## / { exit } f' "$skill")
+spawn=$(grep -F 'subagent_type: "pstack:poteto-agent"' <<<"$section" || true)
+check "the spawn of each role has a description with its ticket and its role" \
+  'has "$spawn" "description" && has "$spawn" "<ticket> <role>: <a few words>"'
+check "the ticket is branch in steps 2, 3, 7 and 8" 'has "$section" "steps 2, 3, 7 and 8, the ticket is .branch."'
+
 outside=""
 for n in $(seq 1 8); do
   [[ $n == 3 ]] && continue

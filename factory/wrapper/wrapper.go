@@ -579,11 +579,14 @@ func (e *execution) serveSocket(environ []string) (*http.Server, error) {
 	mux.HandleFunc("POST "+agentsocket.TicketPath, e.relayStageCall("ticket", "ticket",
 		"the body must be a JSON object with ticket and event", func() any { return new(dispatcherapi.TicketEvent) }))
 	mux.HandleFunc("POST "+agentsocket.StatusPath, e.relayStageCall("stages", "status", "", nil))
+	takeSubagent, stopSubagents := e.startSubagentQueue()
+	mux.HandleFunc("POST "+agentsocket.SubagentPath, takeSubagent)
 	e.relayArtifacts(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "the agent's socket has no "+r.Method+" "+r.URL.Path)
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	server.RegisterOnShutdown(stopSubagents)
 	go server.Serve(listener)
 	return server, nil
 }
@@ -679,7 +682,7 @@ func (e *execution) pr(w http.ResponseWriter, r *http.Request, environ []string)
 		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with title and description")
 		return
 	}
-	text = dispatcherapi.PRText{Title: text.Title, Description: text.Description}
+	text = dispatcherapi.PRText{Title: text.Title, Description: text.Description, Review: text.Review}
 	ctx, stop := context.WithCancel(r.Context())
 	defer stop()
 	defer context.AfterFunc(e.marked, stop)()
@@ -711,15 +714,7 @@ func (e *execution) pr(w http.ResponseWriter, r *http.Request, environ []string)
 		return
 	}
 	text.HeadCommit = tip
-	a, err := e.client.callPR(ctx, text)
-	if err == nil && a.status == http.StatusBadRequest {
-		// Any 400 to a pr call with head_commit goes again without it. An
-		// older Dispatcher that refuses the field then still opens the PR.
-		// A 400 for another reason (a bad title) comes back to the agent
-		// from the second call.
-		text.HeadCommit = ""
-		a, err = e.client.callPR(ctx, text)
-	}
+	a, err := e.client.callPRDroppingFieldsAfter400(ctx, text)
 	if err != nil && e.isMarked() {
 		writeProblem(w, http.StatusConflict, errMarked.Error()+": the pr call stopped")
 		return

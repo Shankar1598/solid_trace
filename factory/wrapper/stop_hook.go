@@ -10,11 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/solidtrace/cli/agentsocket"
 	"github.com/solidtrace/cli/agenttask"
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 const EnvRunState = "SOLIDTRACE_RUN_STATE"
@@ -26,6 +29,8 @@ const maxNoReportRefusals = 2
 const messageAfterReport = "a message arrived after your report; act on it and report again"
 
 const stopHookTimeout = 30
+
+const ticketsWait = 5 * time.Second
 
 type runState struct {
 	Turn            int  `json:"turn"`
@@ -43,6 +48,7 @@ type runState struct {
 	NoReportRefusals  int `json:"no_report_refusals"`
 	MessageRefused    int `json:"message_refused"`
 	TasksRefused      int `json:"tasks_refused"`
+	TicketsRefused    int `json:"tickets_refused"`
 }
 
 const lockWait = 2 * time.Second
@@ -103,14 +109,21 @@ func changeRunState(path string, create bool, change func(*runState)) error {
 	return err
 }
 
-const maxTasksNamed = 3
+const maxNamed = 3
+
+func (s runState) messageSinceReport() bool {
+	return s.Reports > 0 && s.Delivered > s.ReportDelivered
+}
+
+func (s runState) waitsForSubagents() bool {
+	return (s.Reports == 0 || s.messageSinceReport()) && s.AgentWork > 0
+}
 
 func stopDecision(s *runState, inProgress func() []agenttask.Task) string {
-	messageAfter := s.Reports > 0 && s.Delivered > s.ReportDelivered
-	if (s.Reports == 0 || messageAfter) && s.AgentWork > 0 {
+	if s.waitsForSubagents() {
 		return ""
 	}
-	if messageAfter && s.MessageRefused != s.Delivered {
+	if s.messageSinceReport() && s.MessageRefused != s.Delivered {
 		s.MessageRefused = s.Delivered
 		return messageAfterReport
 	}
@@ -140,21 +153,50 @@ func stopDecision(s *runState, inProgress func() []agenttask.Task) string {
 }
 
 func tasksInProgress(tasks []agenttask.Task) string {
-	var named []string
-	for _, t := range tasks[:min(len(tasks), maxTasksNamed)] {
-		named = append(named, t.ID+" "+t.Title)
-	}
-	list := strings.Join(named, "; ")
-	if more := len(tasks) - maxTasksNamed; more > 0 {
-		list += fmt.Sprintf("; and %d more", more)
-	}
-	count := "1 Agent task is"
-	if len(tasks) > 1 {
-		count = fmt.Sprintf("%d Agent tasks are", len(tasks))
+	named := make([]string, len(tasks))
+	for i, t := range tasks {
+		named[i] = t.ID + " " + t.Title
 	}
 	return fmt.Sprintf("You reported done, but %s in progress in your task list: %s. Run 'solidtrace task done ID' "+
 		"for each task that is finished, and 'solidtrace task drop ID' for each task that is not needed. If work "+
-		"remains, do it and report again.", count, list)
+		"remains, do it and report again.", countIs(len(tasks), "Agent task"), nameList(named))
+}
+
+func countIs(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun + " is"
+	}
+	return fmt.Sprintf("%d %ss are", n, noun)
+}
+
+func nameList(items []string) string {
+	list := strings.Join(items[:min(len(items), maxNamed)], "; ")
+	if more := len(items) - maxNamed; more > 0 {
+		list += fmt.Sprintf("; and %d more", more)
+	}
+	return list
+}
+
+func openBuildTickets(socket string) ([]dispatcherapi.BuildTicket, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), ticketsWait)
+	defer cancel()
+	stages, err := agentsocket.Status(ctx, socket)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(stages.Tickets, func(t dispatcherapi.BuildTicket) bool {
+		return dispatcherapi.EndTicketStage(t.Stage)
+	}), nil
+}
+
+func ticketsOpen(tickets []dispatcherapi.BuildTicket) string {
+	named := make([]string, len(tickets))
+	for i, t := range tickets {
+		named[i] = fmt.Sprintf("%s (%s)", t.ID, t.Stage)
+	}
+	return fmt.Sprintf("You reported done, but %s not done or dropped: %s. Finish each ticket and report again, or "+
+		"run 'solidtrace ticket ID drop' for a ticket that is not needed. When the work of a ticket is done but an "+
+		"event of it was lost, 'solidtrace ticket ID EVENT' catches it up.", countIs(len(tickets), "Build ticket"), nameList(named))
 }
 
 func readTasksInProgress(input hookInput) []agenttask.Task {
@@ -190,9 +232,23 @@ func StopHook(stdin io.Reader, stdout, stderr io.Writer, getenv func(string) str
 		return 0
 	}
 	var reason string
+	var reportToCheck int
 	err := changeRunState(path, false, func(s *runState) {
 		reason = stopDecision(s, func() []agenttask.Task { return readTasksInProgress(input) })
+		if reason == "" && !s.waitsForSubagents() && s.ReportDone && s.TicketsRefused != s.Reports {
+			reportToCheck = s.Reports
+		}
 	})
+	if err == nil && reportToCheck > 0 {
+		open, readErr := openBuildTickets(getenv(agentsocket.Env))
+		if readErr != nil {
+			fmt.Fprintln(stderr, "wrapper stop-hook: the stop is allowed, because the Build tickets are not available:",
+				readErr)
+		} else if len(open) > 0 {
+			reason = ticketsOpen(open)
+			err = changeRunState(path, false, func(s *runState) { s.TicketsRefused = reportToCheck })
+		}
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper stop-hook: the stop is allowed, because the run state is not available:", err)
 		return 1
@@ -204,13 +260,16 @@ func StopHook(stdin io.Reader, stdout, stderr io.Writer, getenv func(string) str
 	return 0
 }
 
+// installStopHook writes the harness's settings with the Stop hook and the
+// hooks that record the subagents, and starts the run state of the Stop hook.
 func (e *execution) installStopHook() error {
 	program, err := ownProgram()
 	if err != nil {
-		return fmt.Errorf("find the wrapper's program for the Stop hook: %w", err)
+		return fmt.Errorf("find the wrapper's program for the Stop hook and the subagent hooks: %w", err)
 	}
 	hooks := map[string]any{"Stop": []any{map[string]any{"hooks": []any{map[string]any{"type": "command",
 		"command": shellQuote(program) + " " + StopHookCommand, "timeout": stopHookTimeout}}}}}
+	addSubagentHooks(hooks, program)
 	if err := e.writeSettings(hooks); err != nil {
 		return err
 	}

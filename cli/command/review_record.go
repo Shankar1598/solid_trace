@@ -2,6 +2,7 @@ package command
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,11 +18,11 @@ const prBodyLimit = 65536
 // prBodyLineLimit is the most lines that a PR body can have, to keep it short.
 const prBodyLineLimit = 60
 
-func reviewRecord(args []string, env Env) int {
+func reviewRecord(ctx context.Context, args []string, env Env) int {
 	if len(args) > 0 {
 		switch args[0] {
 		case "start":
-			return recordStart(args[1:], env)
+			return recordStart(ctx, args[1:], env)
 		case "finish":
 			return recordFinish(args[1:], env)
 		}

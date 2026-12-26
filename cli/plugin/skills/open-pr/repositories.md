@@ -22,7 +22,7 @@ Write the repositories to `$dir/repos.json`, in the merge order: for each one, i
   - Commit each fix in the repository of its files, with the `Review-Findings` trailer, and run `solidtrace review fixed` in that repository. A fix in two repositories is two commits, each with the trailer.
   - The deep review skips by its first two rules only. A `deep-review` block with the same `head` does not show that the other repositories did not change.
   - **Not checked** lists the commits that each repository got after the security review.
-- **Step 4.** Push each repository (`git -C <root>/<path> push -u origin HEAD`), and wait for each result. When one push fails, stop before step 7, and tell the person which push failed.
+- **Step 4.** Push each repository (`git -C <root>/<path> push -u origin HEAD`), and wait for each result. When one push fails, stop before step 7, and tell the person which push failed. In a Run, run `record start` in the Run's own repository: the PR gate compares that commit.
 - **Step 6.** Write one body for each repository. Each body starts with the line of the PRs, after the `Tickets:` line:
 
   ```

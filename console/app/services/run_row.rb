@@ -9,7 +9,8 @@ module RunRow
     row.slice(*SAME).merge(
       "run_kind" => row["kind"], "actor" => row["started_by"], "pr" => { "url" => row["pr_url"], "outcome" => row["pr_outcome"] },
       "executions" => row["execution_count"], "time" => row["last_event_at"], "time_estimated" => row["last_event_estimated"],
-      "tickets" => tickets.positive? ? tickets : nil, "tickets_done" => tickets.positive? ? row["tickets_done"] : nil
+      "tickets" => tickets.positive? ? tickets : nil, "tickets_done" => tickets.positive? ? row["tickets_done"] : nil,
+      "subagents" => Array(row["subagents"])
     )
   end
 end

@@ -36,16 +36,17 @@ func TestTheListsAreTOONTablesWithTheirHelpLines(t *testing.T) {
 		answer     any
 		want       string
 	}{
-		{"projects", "/projects", dispatcherapi.ProjectList{Projects: []dispatcherapi.FactorySettings{
-			{Project: "shop", Repository: "bitbucket.org/acme/shop"},
-			{Project: "old", Repository: "bitbucket.org/acme/old", Folder: "apps/web", BaseBranch: "release",
-				Connection: "forge", Orphaned: true},
-		}}, "projects[2]{project,repository,folder,base_branch,connection}:\n" +
-			"  shop,bitbucket.org/acme/shop,/,\"\",\"\"\n" +
-			"  old (orphaned),bitbucket.org/acme/old,apps/web,release,forge\n" +
-			"help[2]:\n" +
-			"  Run `solidtrace projects get <project>` to show the Factory settings of one Project\n" +
-			"  Run `solidtrace start --project <project> <prompt>` to start a Run\n"},
+		// JSON, and not the types: an older Dispatcher gives no pr_gate.
+		{"projects", "/projects", json.RawMessage(`{"projects": [
+			{"project": "shop", "repository": "bitbucket.org/acme/shop", "pr_gate": "enforce"},
+			{"project": "old", "repository": "bitbucket.org/acme/old", "folder": "apps/web", "base_branch": "release",
+				"connection": "forge", "orphaned": true}]}`),
+			"projects[2]{project,repository,folder,base_branch,connection,pr_gate}:\n" +
+				"  shop,bitbucket.org/acme/shop,/,\"\",\"\",enforce\n" +
+				"  old (orphaned),bitbucket.org/acme/old,apps/web,release,forge,\"\"\n" +
+				"help[2]:\n" +
+				"  Run `solidtrace projects get <project>` to show the Factory settings of one Project\n" +
+				"  Run `solidtrace start --project <project> <prompt>` to start a Run\n"},
 		{"senders", "/senders", dispatcherapi.Senders{Senders: []dispatcherapi.Sender{
 			{ID: "sd1", Name: "CI", Projects: []string{"shop", "cart"}, WebhookURL: "https://d.example.com/w/sd1",
 				CreatedAt: created, CreatedBy: ann, LastDeliveryAt: &created},

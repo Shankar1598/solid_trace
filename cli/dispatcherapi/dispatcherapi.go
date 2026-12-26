@@ -230,6 +230,9 @@ type Run struct {
 	// HeadCommit is the head commit of the board: the head commit of the
 	// newest check or would-refuse row of the Run.
 	HeadCommit string `json:"head_commit,omitempty"`
+	// Subagents are the subagents that the Run's agent started, oldest
+	// first.
+	Subagents []Subagent `json:"subagents,omitempty"`
 	// Active is true while the Run is an Active Run (as the glossary says,
 	// with a Run that a person took over).
 	Active bool `json:"active,omitempty"`
@@ -298,6 +301,26 @@ type PRText struct {
 	// HeadCommit is the commit that the wrapper pushed. Only the wrapper
 	// sets it: the wrapper drops what the agent sends in it.
 	HeadCommit string `json:"head_commit,omitempty"`
+	// Review is what the PR gate needs of the Review record (nil: the
+	// call came with no record).
+	Review *ReviewFacts `json:"review,omitempty"`
+}
+
+// ReviewFacts is what the PR gate needs of a Review record.
+type ReviewFacts struct {
+	// HeadCommit is the head of the record, "" when it has none.
+	HeadCommit string `json:"head_commit"`
+	// Runs is the number of its review runs that were not skipped.
+	Runs int `json:"runs"`
+	// Undecided are the findings that are open and whose last decision is not
+	// ask.
+	Undecided []UndecidedFinding `json:"undecided"`
+}
+
+// UndecidedFinding is one entry of ReviewFacts.Undecided.
+type UndecidedFinding struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 // PRBudget is the most time that the Dispatcher gives the forge for a
@@ -1360,6 +1383,9 @@ type FactorySettings struct {
 	// list of their Agent tasks (CommandsNote). A Run keeps the value of
 	// its start.
 	TaskList bool `json:"task_list"`
+	// PRGate is PRGateRecord or PRGateEnforce ("" from a Dispatcher that is
+	// older than the PR gate).
+	PRGate string `json:"pr_gate"`
 	// Orphaned is true when the Dispatcher found that SolidTrace no longer has
 	// the Project.
 	Orphaned  bool      `json:"orphaned"`
@@ -1367,10 +1393,19 @@ type FactorySettings struct {
 	UpdatedBy Person    `json:"updated_by"`
 }
 
+// The modes of a Project's PR gate. With PRGateRecord, the Dispatcher only
+// records what each pr call misses. With PRGateEnforce, it also opens no PR
+// while something is missing.
+const (
+	PRGateRecord  = "record"
+	PRGateEnforce = "enforce"
+)
+
 // SaveFactorySettings is the body of a save of a Project's Factory
 // settings. It replaces each value. Routes nil keeps the Project's routes;
 // an empty list removes them. TaskList nil keeps the Project's value (off
-// for a Project with no settings).
+// for a Project with no settings). PRGate nil keeps the Project's mode
+// (PRGateRecord for a Project with no settings).
 type SaveFactorySettings struct {
 	Repository string   `json:"repository"`
 	Folder     string   `json:"folder"`
@@ -1378,6 +1413,7 @@ type SaveFactorySettings struct {
 	Connection string   `json:"connection"`
 	Routes     *[]Route `json:"routes,omitempty"`
 	TaskList   *bool    `json:"task_list,omitempty"`
+	PRGate     *string  `json:"pr_gate,omitempty"`
 }
 
 // Route sends the ready tickets of a tracker connection to a Project:
@@ -1950,7 +1986,52 @@ type RunRow struct {
 	Stage       string `json:"stage"`
 	TicketCount int    `json:"ticket_count"`
 	TicketsDone int    `json:"tickets_done"`
-	URL         string `json:"url"`
+	// Subagents are the subagents that work now, oldest first.
+	Subagents []Subagent `json:"subagents,omitempty"`
+	URL       string     `json:"url"`
+}
+
+// The kinds of a SubagentEvent.
+const (
+	SubagentStart = "start"
+	// SubagentLink gives the two ids of a subagent, and changes no time.
+	SubagentLink = "link"
+	SubagentStop = "stop"
+)
+
+// SubagentEvent is what one hook of the harness tells about one subagent. The
+// hooks send it to the wrapper on the agent's socket, and the wrapper sends it
+// to the Dispatcher. It has at least one of the two ids, and no prompt and no
+// answer of the subagent.
+type SubagentEvent struct {
+	Kind string `json:"kind"`
+	// ToolUseID is the id of the Agent tool call that started the subagent.
+	ToolUseID   string `json:"tool_use_id,omitempty"`
+	AgentID     string `json:"agent_id,omitempty"`
+	Description string `json:"description,omitempty"`
+	AgentType   string `json:"agent_type,omitempty"`
+	// AskedModel is the model that the agent asked for, and Model the one
+	// that ran.
+	AskedModel string `json:"asked_model,omitempty"`
+	Model      string `json:"model,omitempty"`
+	// At is the start of the hook's process, on the clock of the VM.
+	At time.Time `json:"at"`
+}
+
+// Subagent is one subagent that a Run's agent started.
+type Subagent struct {
+	ExecutionID string `json:"execution_id"`
+	Description string `json:"description"`
+	AgentType   string `json:"agent_type"`
+	Model       string `json:"model"`
+	// Ticket is a Build ticket of the Run or "branch", and Role the role
+	// in it. Both are "" when the description gives none.
+	Ticket    string    `json:"ticket"`
+	Role      string    `json:"role"`
+	StartedAt time.Time `json:"started_at"`
+	// EndedAt is nil while the subagent works.
+	EndedAt *time.Time `json:"ended_at"`
+	Working bool       `json:"working"`
 }
 
 // RunRows is the answer of GET /runs with a RunFilter: the Active Runs
@@ -2566,6 +2647,10 @@ const (
 	TicketDropped  = "dropped"
 )
 
+func EndTicketStage(stage string) bool {
+	return stage == TicketDone || stage == TicketDropped
+}
+
 // The ticket events (TicketEvent.Event). Each names the step that ended.
 const (
 	EventAdd      = "add"
@@ -2670,7 +2755,26 @@ type TicketStage struct {
 	Stage string `json:"stage"`
 }
 
-// WouldRefuse is what a gate on pr would refuse. It refuses nothing.
+// The items of a GateItem, in the order of a list of them.
+const (
+	GateNoHead       = "no_head"
+	GateNoRecord     = "no_record"
+	GateNoReview     = "no_review"
+	GateRecordCommit = "record_commit"
+	GateUndecided    = "undecided"
+	GateNoCheck      = "no_check"
+	GateOpenTickets  = "open_tickets"
+)
+
+// GateItem is one thing that the PR gate misses, and its repair.
+type GateItem struct {
+	Item   string `json:"item"`
+	Text   string `json:"text"`
+	Repair string `json:"repair"`
+}
+
+// WouldRefuse is what the PR gate misses at one pr call. The call was
+// refused only when Refused is true.
 type WouldRefuse struct {
 	ExecutionID string `json:"execution_id"`
 	HeadCommit  string `json:"head_commit"`
@@ -2678,7 +2782,11 @@ type WouldRefuse struct {
 	OpenTickets []TicketStage `json:"open_tickets"`
 	// NoCheckPassed is true when no clean check passed at HeadCommit.
 	NoCheckPassed bool `json:"no_check_passed"`
-	// Refuses is true when OpenTickets is not empty or NoCheckPassed.
-	Refuses bool      `json:"refuses"`
+	// Missing is what the gate misses, empty when it misses nothing.
+	Missing []GateItem `json:"missing"`
+	// Refuses is true when Missing is not empty.
+	Refuses bool `json:"refuses"`
+	// Refused is true when the Dispatcher opened no PR because of Missing.
+	Refused bool      `json:"refused"`
 	At      time.Time `json:"at"`
 }

@@ -134,7 +134,25 @@ func queryRunRows(ctx context.Context, q contextQuerier, from, where string, arg
 		}
 		list.Runs = append(list.Runs, r)
 	}
-	return list, rows.Err()
+	if err := rows.Err(); err != nil {
+		return list, err
+	}
+	rows.Close() // q can be one connection, and the next read is on it
+	ids := make([]any, len(list.Runs))
+	for i, r := range list.Runs {
+		ids[i] = r.ID
+	}
+	// The pairs need the stopped rows also. Only an Execution that did not end has
+	// a subagent that works, and the pages read the lists often.
+	open, err := subagentsIn(ctx, q, `s.run_id IN `+inList(len(ids))+` AND e.ended_at IS NULL`, ids...)
+	if err != nil {
+		return dispatcherapi.RunRows{}, err
+	}
+	for i := range list.Runs {
+		list.Runs[i].Subagents = slices.DeleteFunc(open[list.Runs[i].ID],
+			func(s dispatcherapi.Subagent) bool { return !s.Working })
+	}
+	return list, nil
 }
 
 func scanRunRow(row interface{ Scan(...any) error }) (dispatcherapi.RunRow, error) {

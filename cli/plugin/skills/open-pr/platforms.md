@@ -18,14 +18,22 @@ The PR file is `$(git rev-parse --git-common-dir)/solidtrace-pr/<branch>.md`, wi
 
 ## Open a PR
 
-- **Run**: `solidtrace pr --title "<title>" --description "$(cat "$dir/body.md")"`.
+- **Run**: `solidtrace pr --title "<title>" --description "$(cat "$dir/body.md")" --record "$dir"`.
 - **github.com**: `gh pr create --base <base> --title "<title>" --body-file "$dir/body.md"`.
 - **bitbucket.org**: `POST <base>/pullrequests` with `{"title": ..., "description": <body>, "source": {"branch": {"name": <branch>}}, "destination": {"branch": {"name": <base>}}}`. The PR's URL is `links.html.href` in the answer. With no token, give the person `https://bitbucket.org/<workspace>/<repo>/pull-requests/new?source=<branch>&dest=<base>` and the path of `body.md`.
 - **Local mode**: write the PR file. A later local run writes over it.
 
 ## Change the PR body
 
-- **Run**: `solidtrace pr --title "<title>" --description "$(cat "$dir/body.md")"`, which changes the Run's PR in place.
+- **Run**: `solidtrace pr --title "<title>" --description "$(cat "$dir/body.md")" --record "$dir"`, which changes the Run's PR in place.
 - **github.com**: `gh pr edit <number> --body-file "$dir/body.md"`.
 - **bitbucket.org**: `PUT <base>/pullrequests/<id>` with `{"description": <body>}`.
 - **Local mode**: write the PR file again.
+
+## When the PR gate refuses
+
+In a Run, a refusal has `the PR gate of the Project <slug> refused this call`, and one `- <item>:` line with its repair for each missing item.
+
+- Do each repair. After a new commit, block or decision, delete `$dir/body.md`, make the record again and push (steps 4 and 5 of `open-pr`), and write the body again (step 6). Then run the same call.
+- When the same item is refused a second time, run `solidtrace review record finish "$dir" --pr none`, because the report ends the Run's Execution. Then run `solidtrace report --outcome needs-a-person --summary "<what you did>" --question "<the item, and what it needs>"`.
+- `flag provided but not defined: -record` is an older CLI: run the call without `--record`.

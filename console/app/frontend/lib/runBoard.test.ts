@@ -29,7 +29,7 @@ const card = (b: RunBoard, id: string) => {
 }
 
 describe('the board of a Run', () => {
-  it('is not there with no answer or with no tickets, so the page is as before', () => {
+  it('is not there with no answer or with no tickets and no rows of the PR gate, so the page is as before', () => {
     expect(runBoardView(null)).toBeNull()
     expect(runBoardView(undefined)).toBeNull()
     expect(runBoardView(board({ tickets: [] }))).toBeNull()
@@ -91,24 +91,31 @@ describe('the board of a Run', () => {
     expect(card(b, 'T2').notApplied).toEqual([])
   })
 
-  it('says what each would-refuse row would refuse, at which head commit, oldest first', () => {
-    const row = (fields: Partial<RunBoard['would_refuse'][number]>) => ({
-      execution_id: 'ex_9', head_commit: HEAD, open_tickets: [], no_check_passed: false, refuses: false,
+  it('says what the PR gate refused or would refuse at each pr call, with each missing item, oldest first', () => {
+    const missing = {
+      noHead: { item: 'no_head', text: 'the pr call has no head commit', repair: 'bake the agent VM image again' },
+      undecided: { item: 'undecided', text: 'findings are not decided: 1.F1 (No cap)', repair: 'solidtrace review block' },
+      open: { item: 'open_tickets', text: 'Build tickets are not done or dropped: T2 (contract), T3 (review)', repair: 'solidtrace ticket ID EVENT' },
+    }
+    const row = (fields: Record<string, unknown>) => ({
+      execution_id: 'ex_9', head_commit: HEAD, open_tickets: [], no_check_passed: false, missing: [], refuses: true, refused: false,
       at: '2026-12-21T15:02:11Z', ...fields,
     })
-    const view = runBoardView(board({
-      would_refuse: [
-        row({ open_tickets: [{ id: 'T2', stage: 'contract' }, { id: 'T3', stage: 'review' }], no_check_passed: true, refuses: true }),
-        row({ no_check_passed: true, refuses: true }),
-        row({ open_tickets: [{ id: 'T2', stage: 'contract' }], refuses: true }),
-        row({}),
-      ],
-    } as Partial<RunBoard>))!
-    expect(view.wouldRefuse).toEqual([
-      'Would refuse the PR at 3f1c2ab: open tickets T2 (contract), T3 (review); no clean check passed',
-      'Would refuse the PR at 3f1c2ab: no clean check passed',
-      'Would refuse the PR at 3f1c2ab: open tickets T2 (contract)',
+    const rows = [
+      row({ head_commit: '', missing: [missing.noHead], refused: true }),
+      row({ missing: [missing.undecided, missing.open], refused: true }),
+      row({ missing: [missing.undecided, missing.open] }),
+      row({ missing: [missing.open], open_tickets: [{ id: 'T2', stage: 'contract' }] }),
+      row({ refuses: false }),
+    ]
+    const texts = [
+      'Refused the PR with no head commit: the pr call has no head commit',
+      'Refused the PR at 3f1c2ab: findings are not decided: 1.F1 (No cap); Build tickets are not done or dropped: T2 (contract), T3 (review)',
+      'Would refuse the PR at 3f1c2ab: findings are not decided: 1.F1 (No cap); Build tickets are not done or dropped: T2 (contract), T3 (review)',
+      'Would refuse the PR at 3f1c2ab: Build tickets are not done or dropped: T2 (contract), T3 (review)',
       'Would not refuse the PR at 3f1c2ab',
-    ])
+    ]
+    expect(runBoardView(board({ would_refuse: rows } as Partial<RunBoard>))?.wouldRefuse).toEqual(texts)
+    expect(runBoardView(board({ tickets: [], would_refuse: rows } as Partial<RunBoard>))?.wouldRefuse, 'a Run with no tickets').toEqual(texts)
   })
 })

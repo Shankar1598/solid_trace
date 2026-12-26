@@ -43,9 +43,6 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 		writeProblem(w, http.StatusBadRequest, "the Run has no PR yet: the first pr needs a title")
 		return
 	}
-	if err := d.store.recordPRCall(e.runID, e.id, text.HeadCommit, d.now().UTC()); err != nil {
-		d.log.Error("could not record the pr call's stage and would-refuse row", "run", e.runID, "error", err)
-	}
 	settings, err := d.store.settings(e.organizationID, e.projectID)
 	if errors.Is(err, errNotFound) {
 		writeProblem(w, http.StatusConflict, "the Project has no Factory settings")
@@ -54,6 +51,23 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 	if err != nil {
 		d.serverError(w, "read the Factory settings", err)
 		return
+	}
+	canRefuse := settings.PRGate == dispatcherapi.PRGateEnforce && target.prID == 0
+	missing, refused, err := d.store.recordWouldRefuse(e.runID, e.id, text.HeadCommit, text.Review, canRefuse, d.now().UTC())
+	if err != nil {
+		d.log.Error("could not record the pr call's would-refuse row", "run", e.runID, "error", err)
+		if canRefuse {
+			writeProblem(w, http.StatusServiceUnavailable, "the PR gate could not read its facts ("+err.Error()+
+				"), so no PR opened. Run the same solidtrace pr call again.")
+			return
+		}
+	}
+	if refused {
+		writeProblem(w, http.StatusUnprocessableEntity, refusalText(settings.Project, missing))
+		return
+	}
+	if target.prID != 0 {
+		d.moveToPRStage(e)
 	}
 	if target.repository == "" {
 		target.repository = settings.Repository
@@ -94,7 +108,16 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 		d.serverError(w, "record the Run's PR", err)
 		return
 	}
+	d.moveToPRStage(e)
 	writeJSON(w, http.StatusOK, dispatcherapi.PR{ID: got.ID, URL: got.Link, Opened: true})
+}
+
+// moveToPRStage is only for a Run that has a PR. The stage is a record:
+// an error does not fail the pr call.
+func (d *Dispatcher) moveToPRStage(e storedExecution) {
+	if err := d.store.movePRStage(e.runID, e.id, d.now().UTC()); err != nil {
+		d.log.Error("could not record the Run stage pr", "run", e.runID, "error", err)
+	}
 }
 
 type runLocks struct {

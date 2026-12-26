@@ -8,7 +8,7 @@ class RunDetail
     run.effort run.pr.url run.pr.outcome run.base_branch run.kind run.machine_kind run.vm execution.id factory.project
     repository folder run.started_by.kind run.started_by.id run.started_by.name actor.kind actor.id actor.name
   ].freeze
-  NOT_OF_GET_RUN = %w[time time_estimated summary question stage tickets tickets_done].freeze
+  NOT_OF_GET_RUN = %w[time time_estimated summary question stage tickets tickets_done subagents].freeze
 
   def initialize(view)
     @view = view

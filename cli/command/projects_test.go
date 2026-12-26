@@ -52,6 +52,7 @@ func TestProjectsGetAgainstAnOlderDispatcherShowsTheSettings(t *testing.T) {
 		"Folder:      the root\n" +
 		"Base branch: the repository's default branch\n" +
 		"Connection:  none\n" +
+		"PR gate:     unknown, the Dispatcher is older than the PR gate\n" +
 		"Saved:       2026-12-04 09:30 UTC by Ann\n" +
 		"Run secrets: unknown, the Dispatcher is older than Run secrets\n"
 	if code != 0 || out != want || stderr != "" {

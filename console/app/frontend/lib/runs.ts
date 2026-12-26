@@ -22,6 +22,22 @@ export interface RunActor {
   name: string
 }
 
+export interface Subagent {
+  execution_id: string
+  description: string
+  agent_type: string
+  model: string
+  ticket: string
+  role: string
+  started_at: string
+  ended_at: string | null
+  working: boolean
+}
+
+export function subagentLabel({ ticket, role, description, agent_type }: Subagent): string {
+  return ticket ? `${ticket} ${role}` : description || agent_type
+}
+
 export interface RunRow {
   id: string
   time: string
@@ -48,6 +64,7 @@ export interface RunRow {
   tickets_done: number | null
   active: boolean
   closed: boolean
+  subagents?: Subagent[]
 }
 
 export interface DispatcherNotice {

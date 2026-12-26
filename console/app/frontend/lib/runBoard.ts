@@ -1,3 +1,5 @@
+import { subagentLabel, type Subagent } from './runs'
+
 export interface RunBoardCheck {
   command: string
   name: string
@@ -34,7 +36,9 @@ export interface RunBoardRefusal {
   head_commit: string
   open_tickets: { id: string; stage: string }[]
   no_check_passed: boolean
+  missing?: { item: string; text: string; repair: string }[]
   refuses: boolean
+  refused: boolean
   at: string
 }
 
@@ -45,6 +49,7 @@ export interface RunBoard {
   tickets: RunBoardTicket[]
   not_applied: RunBoardChange[]
   would_refuse: RunBoardRefusal[]
+  subagents?: Subagent[]
 }
 
 export interface RunBoardAnswer {
@@ -79,20 +84,29 @@ export function nextBoardWait(failures: number): number {
   return Math.min(BOARD_BACKOFF_CAP_MS, BOARD_REFRESH_MS * 2 ** Math.max(0, failures))
 }
 
+export interface RunBoardSubagent {
+  name: string
+  model: string
+}
+
 export interface RunBoardCard {
   id: string
   title: string
   fails: string | null
   check: string
   notApplied: string[]
+  subagents: RunBoardSubagent[]
 }
 
 export interface RunBoardView {
+  title: string
+  hasTickets: boolean
   stage: string
   stages: { stage: string; label: string; current: boolean }[]
   columns: { stage: string; label: string; cards: RunBoardCard[] }[]
   notApplied: string[]
   wouldRefuse: string[]
+  otherSubagents: RunBoardSubagent[]
 }
 
 const shortCommit = (commit: string) => commit.slice(0, 7)
@@ -105,18 +119,26 @@ function checkText(check: RunBoardCheck | null, head: string): string {
 }
 
 function wouldRefuseText(row: RunBoardRefusal): string {
-  const at = `the PR at ${shortCommit(row.head_commit)}`
+  const at = `the PR ${row.head_commit ? `at ${shortCommit(row.head_commit)}` : 'with no head commit'}`
   if (!row.refuses) return `Would not refuse ${at}`
-  const reasons = [
-    row.open_tickets.length > 0 ? `open tickets ${row.open_tickets.map(t => `${t.id} (${t.stage})`).join(', ')}` : null,
-    row.no_check_passed ? 'no clean check passed' : null,
-  ].filter(Boolean)
-  return `Would refuse ${at}${reasons.length > 0 ? `: ${reasons.join('; ')}` : ''}`
+  // An older Dispatcher gives no missing items.
+  const reasons = (row.missing?.length ? row.missing.map(m => m.text) : [
+    row.open_tickets.length > 0 ? `open tickets ${row.open_tickets.map(t => `${t.id} (${t.stage})`).join(', ')}` : '',
+    row.no_check_passed ? 'no clean check passed' : '',
+  ].filter(Boolean)).join('; ')
+  return `${row.refused ? 'Refused' : 'Would refuse'} ${at}${reasons && `: ${reasons}`}`
 }
 
 export function runBoardView(board: RunBoard | null | undefined): RunBoardView | null {
-  if (!board || board.tickets.length === 0) return null
+  if (!board) return null
+  const working = (board.subagents ?? []).filter(s => s.working)
+  const hasTickets = board.tickets.length > 0
+  const hasRows = board.would_refuse.length > 0
+  if (!hasTickets && !hasRows && working.length === 0) return null
+  const ids = new Set(board.tickets.map(t => t.id))
   return {
+    title: hasTickets ? 'Build tickets' : hasRows ? 'PR gate' : 'Subagents',
+    hasTickets,
     stage: board.stage,
     stages: RUN_STAGES.map(s => ({ ...s, current: s.stage === board.stage })),
     columns: TICKET_STAGES.map(column => ({
@@ -127,10 +149,12 @@ export function runBoardView(board: RunBoard | null | undefined): RunBoardView |
         fails: t.fail_count > 0 ? `Fails ${t.fail_count}` : null,
         check: checkText(t.last_check, board.head_commit),
         notApplied: t.not_applied.map(c => c.reason),
+        subagents: working.filter(s => s.ticket === t.id).map(s => ({ name: s.role, model: s.model })),
       })),
     })),
     notApplied: board.not_applied.map(c => c.reason),
     wouldRefuse: board.would_refuse.map(wouldRefuseText),
+    otherSubagents: working.filter(s => !ids.has(s.ticket)).map(s => ({ name: subagentLabel(s), model: s.model })),
   }
 }
 

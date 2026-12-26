@@ -87,8 +87,28 @@ var ticketTable, ticketEvents = func() (map[ticketKey]ticketMove, map[string]boo
 var openTicketStages = []string{dispatcherapi.TicketContract, dispatcherapi.TicketBuild, dispatcherapi.TicketVerify,
 	dispatcherapi.TicketCleanUp, dispatcherapi.TicketReview, dispatcherapi.TicketFixing}
 
-func endTicketStage(stage string) bool {
-	return stage == dispatcherapi.TicketDone || stage == dispatcherapi.TicketDropped
+// eventsToDone gives the fewest events that take a ticket of the stage to done.
+// A ticket with a lost event needs them in this order.
+func eventsToDone(stage string) []string {
+	type path struct {
+		stage  string
+		events []string
+	}
+	seen := map[string]bool{stage: true}
+	for queue := []path{{stage: stage}}; len(queue) > 0; queue = queue[1:] {
+		for key, move := range ticketTable {
+			if key.stage != queue[0].stage || move.to == "" || seen[move.to] {
+				continue
+			}
+			next := path{move.to, append(slices.Clone(queue[0].events), key.event)}
+			if move.to == dispatcherapi.TicketDone {
+				return next.events
+			}
+			seen[move.to] = true
+			queue = append(queue, next)
+		}
+	}
+	return nil
 }
 
 // runStageOrder gives the order of the Run stages. A call of the CLI moves the
@@ -206,7 +226,7 @@ func syncRunStageWithTickets(tx *sql.Tx, runID string, at time.Time) error {
 		return err
 	}
 	want := dispatcherapi.RunStageFinalReview
-	if slices.ContainsFunc(tickets, func(t dispatcherapi.BuildTicket) bool { return !endTicketStage(t.Stage) }) {
+	if slices.ContainsFunc(tickets, func(t dispatcherapi.BuildTicket) bool { return !dispatcherapi.EndTicketStage(t.Stage) }) {
 		want = dispatcherapi.RunStageBuild
 	}
 	if want == stage {
@@ -270,7 +290,7 @@ func refuseTicketEvent(id, event string, ticket *dispatcherapi.BuildTicket, tick
 		return fmt.Sprintf("no ticket %s: add it first", id)
 	case ticket == nil && tickets >= maxBuildTickets:
 		return fmt.Sprintf("the Run has %d Build tickets: no more", maxBuildTickets)
-	case endTicketStage(stage):
+	case dispatcherapi.EndTicketStage(stage):
 		return fmt.Sprintf("%s is %s: no change", id, stage)
 	}
 	if _, ok := ticketTable[ticketKey{stage, event}]; !ok {
@@ -428,7 +448,7 @@ func (s *store) saveCheck(runID, executionID string, c dispatcherapi.CheckResult
 	return tx.Commit()
 }
 
-func (s *store) recordPRCall(runID, executionID, head string, at time.Time) error {
+func (s *store) movePRStage(runID, executionID string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -438,48 +458,67 @@ func (s *store) recordPRCall(runID, executionID, head string, at time.Time) erro
 	if err != nil {
 		return err
 	}
-	if stage != noRunStage && stage != dispatcherapi.RunStagePR {
-		if _, err := moveRunStage(tx, runID, dispatcherapi.EventPR, stage, dispatcherapi.RunStagePR, agentActor(executionID),
-			at); err != nil {
-			return err
-		}
+	if stage == noRunStage || stage == dispatcherapi.RunStagePR {
+		return nil
 	}
-	if head != "" {
-		if err := writeWouldRefuse(tx, runID, executionID, head, at); err != nil {
-			return err
-		}
+	if _, err := moveRunStage(tx, runID, dispatcherapi.EventPR, stage, dispatcherapi.RunStagePR, agentActor(executionID),
+		at); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
 
-func writeWouldRefuse(tx *sql.Tx, runID, executionID, head string, at time.Time) error {
+func (s *store) recordWouldRefuse(runID, executionID, head string, review *dispatcherapi.ReviewFacts, canRefuse bool,
+	at time.Time) (missing []dispatcherapi.GateItem, refused bool, err error) {
+	if head == "" && !canRefuse {
+		return nil, false, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback()
 	tickets, err := ticketsOf(tx, runID)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	open := []dispatcherapi.TicketStage{}
 	for _, t := range tickets {
-		if !endTicketStage(t.Stage) {
+		if !dispatcherapi.EndTicketStage(t.Stage) {
 			open = append(open, dispatcherapi.TicketStage{ID: t.ID, Stage: t.Stage})
 		}
 	}
 	var passed bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM run_checks WHERE run_id = ? AND head_commit = ?
 		AND passed = 1 AND clean = 1)`, runID, head).Scan(&passed); err != nil {
-		return err
+		return nil, false, err
 	}
 	list, err := json.Marshal(open)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
-	if _, err = tx.Exec(`INSERT INTO would_refuse (run_id, execution_id, head_commit, open_tickets, no_check_passed, at)
-		VALUES (?, ?, ?, ?, ?, ?)`, runID, executionID, head, list, !passed, at.UnixMicro()); err != nil {
-		return err
+	if review != nil {
+		cutReview(review)
 	}
-	_, err = tx.Exec(`DELETE FROM would_refuse WHERE run_id = ? AND seq <= (
+	// No record is the JSON null. The column is NULL only in an older row.
+	facts, err := json.Marshal(review)
+	if err != nil {
+		return nil, false, err
+	}
+	missing = gateItems(dispatcherapi.WouldRefuse{HeadCommit: head, OpenTickets: open, NoCheckPassed: !passed}, review,
+		true)
+	refused = canRefuse && len(missing) > 0
+	if _, err = tx.Exec(`INSERT INTO would_refuse (run_id, execution_id, head_commit, open_tickets, no_check_passed,
+		review, refused, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, runID, executionID, head, list, !passed, string(facts),
+		refused, at.UnixMicro()); err != nil {
+		return nil, false, err
+	}
+	if _, err = tx.Exec(`DELETE FROM would_refuse WHERE run_id = ? AND seq <= (
 		SELECT seq FROM would_refuse WHERE run_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
-		runID, runID, maxWouldRefuseKept)
-	return err
+		runID, runID, maxWouldRefuseKept); err != nil {
+		return nil, false, err
+	}
+	return missing, refused, tx.Commit()
 }
 
 // encoding/json turns each byte that is not UTF-8 into U+FFFD.

@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -220,7 +222,7 @@ func ParseScript(b []byte) ([]map[string]any, error) {
 		if step, ok := o["fake"]; ok {
 			switch step {
 			case "about", "await_message", "await_interrupt", "busy", "deliver", "sleep", "exit", "run", "tool", "stop",
-				"await_eof", "skill":
+				"await_eof", "skill", "hook":
 			default:
 				return nil, fmt.Errorf("line %d: no step %q", n+1, step)
 			}
@@ -439,6 +441,8 @@ func (h *harness) step(line map[string]any, stderr io.Writer) (code int, exit bo
 		}
 	case "stop":
 		return h.stop(line, stderr)
+	case "hook":
+		h.hook(line, stderr)
 	}
 	return 0, false
 }
@@ -472,33 +476,71 @@ func (h *harness) stop(line map[string]any, stderr io.Writer) (int, bool) {
 	}
 }
 
-// runStopHooks runs each Stop hook command of the --settings file with the
-// hook input on stdin, as Claude Code does. A hook refuses the stop with
-// the decision block on stdout (exit code 0), or with exit code 2 (the
-// reason on stderr). Another exit code is an error that does not refuse.
+// A hook refuses the stop with the decision block on stdout (exit code 0), or
+// with exit code 2 (the reason on stderr). Another exit code is an error that
+// does not refuse.
 func (h *harness) runStopHooks(active bool, stderr io.Writer) (reason string, refused bool) {
+	var reasons []string
+	for _, ran := range h.runHooks("Stop", map[string]any{"stop_hook_active": active}, stderr) {
+		var decision struct{ Decision, Reason string }
+		switch {
+		case ran.err == nil && json.Unmarshal(ran.stdout, &decision) == nil && decision.Decision == "block":
+			reasons = append(reasons, decision.Reason)
+		case ran.exit == 2:
+			reasons = append(reasons, strings.TrimSpace(ran.stderr))
+		case ran.err != nil:
+			fmt.Fprintf(stderr, "fake harness: the Stop hook failed (%v): %s\n", ran.err, strings.TrimSpace(ran.stderr))
+		}
+	}
+	return strings.Join(reasons, "\n"), len(reasons) > 0
+}
+
+func (h *harness) hook(line map[string]any, stderr io.Writer) {
+	event, _ := line["event"].(string)
+	input, _ := line["input"].(map[string]any)
+	for _, ran := range h.runHooks(event, input, stderr) {
+		if ran.err != nil {
+			fmt.Fprintf(stderr, "fake harness: the %s hook failed (%v): %s\n", event, ran.err, strings.TrimSpace(ran.stderr))
+		}
+	}
+}
+
+type hookRun struct {
+	stdout []byte
+	stderr string
+	exit   int
+	err    error
+}
+
+func (h *harness) runHooks(event string, extra map[string]any, stderr io.Writer) []hookRun {
 	if h.flags.settings == "" {
-		return "", false
+		return nil
 	}
 	var settings struct {
-		Hooks struct {
-			Stop []struct {
-				Hooks []struct {
-					Type    string `json:"type"`
-					Command string `json:"command"`
-				} `json:"hooks"`
-			} `json:"Stop"`
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Type    string `json:"type"`
+				Command string `json:"command"`
+			} `json:"hooks"`
 		} `json:"hooks"`
 	}
 	if err := h.readSettings(&settings); err != nil {
 		fmt.Fprintln(stderr, "fake harness: the --settings are not JSON:", err)
-		return "", false
+		return nil
 	}
-	input, _ := json.Marshal(map[string]any{"session_id": h.sessionID, "transcript_path": h.transcript.Name(),
-		"cwd": h.cwd, "permission_mode": h.flags.permissionMode, "hook_event_name": "Stop", "stop_hook_active": active})
-	var reasons []string
-	for _, matcher := range settings.Hooks.Stop {
-		for _, hook := range matcher.Hooks {
+	fields := map[string]any{"session_id": h.sessionID, "transcript_path": h.transcript.Name(), "cwd": h.cwd,
+		"permission_mode": h.flags.permissionMode, "hook_event_name": event}
+	maps.Copy(fields, extra)
+	input, _ := json.Marshal(fields)
+	tool, _ := extra["tool_name"].(string)
+	var runs []hookRun
+	for _, group := range settings.Hooks[event] {
+		if matched, err := regexp.MatchString("^(?:"+group.Matcher+")$", tool); group.Matcher != "" &&
+			group.Matcher != "*" && (err != nil || !matched) {
+			continue
+		}
+		for _, hook := range group.Hooks {
 			if hook.Type != "command" {
 				continue
 			}
@@ -507,19 +549,15 @@ func (h *harness) runStopHooks(active bool, stderr io.Writer) (reason string, re
 			cmd.Stdin = bytes.NewReader(input)
 			var out, errOut bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &errOut
-			err := cmd.Run()
-			var decision struct{ Decision, Reason string }
-			switch {
-			case err == nil && json.Unmarshal(out.Bytes(), &decision) == nil && decision.Decision == "block":
-				reasons = append(reasons, decision.Reason)
-			case cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 2:
-				reasons = append(reasons, strings.TrimSpace(errOut.String()))
-			case err != nil:
-				fmt.Fprintf(stderr, "fake harness: the Stop hook failed (%v): %s\n", err, strings.TrimSpace(errOut.String()))
+			ran := hookRun{err: cmd.Run()}
+			ran.stdout, ran.stderr = out.Bytes(), errOut.String()
+			if cmd.ProcessState != nil {
+				ran.exit = cmd.ProcessState.ExitCode()
 			}
+			runs = append(runs, ran)
 		}
 	}
-	return strings.Join(reasons, "\n"), len(reasons) > 0
+	return runs
 }
 
 func (h *harness) defaultTurn(script []map[string]any) {

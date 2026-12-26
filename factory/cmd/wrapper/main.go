@@ -18,6 +18,9 @@ func main() {
 		switch os.Args[1] {
 		case wrapper.StopHookCommand:
 			os.Exit(wrapper.StopHook(os.Stdin, os.Stdout, os.Stderr, os.Getenv))
+		case wrapper.SubagentHookCommand:
+			wrapper.SubagentHook(os.Stdin, os.Getenv)
+			return
 		case wrapper.HarnessEnvCommand:
 			os.Exit(wrapper.HarnessEnv(os.Args[2:], os.Environ(), os.Stderr))
 		case wrapper.PrepareShellsCommand:

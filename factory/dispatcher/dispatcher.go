@@ -223,6 +223,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 			actionStage: d.stage, actionTicket: d.ticket, actionStages: d.stages, actionChecks: d.checks} {
 			mux.HandleFunc(a.route(), d.wrapper(refusedByExecutionKind(a, next)))
 		}
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/subagents", d.wrapper(d.subagents))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/end", d.wrapper(d.end))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/preempting", d.wrapper(d.preempting))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/saves", d.wrapper(d.recordSave))

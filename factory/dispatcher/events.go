@@ -52,9 +52,15 @@ const runEventsPath = "/api/agent/v1/run-events"
 
 const maxTitle = 100
 
-func title(prompt string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n")
-	return shorten(strings.TrimSpace(line), maxTitle)
+func title(prompt string) string { return firstLine(prompt, maxTitle) }
+
+// firstLine gives the first line of text, at most most characters long.
+func firstLine(text string, most int) string {
+	text = strings.TrimSpace(text)
+	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+		text = strings.TrimSpace(text[:i])
+	}
+	return shorten(text, most)
 }
 
 func shorten(text string, most int) string {

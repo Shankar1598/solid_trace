@@ -61,6 +61,7 @@ class RunView
       tickets: tickets.map { |t| board_ticket(t, changes.select { |c| c[:ticket] == t["id"] }) },
       not_applied: changes.reject { |c| ids.include?(c[:ticket]) },
       would_refuse: Array(dispatcher_run["would_refuse"]).map { |r| board_refusal(r) },
+      subagents: Array(dispatcher_run["subagents"]),
     }
   end
 
@@ -79,7 +80,9 @@ class RunView
 
   def self.board_refusal(row)
     { execution_id: row["execution_id"], head_commit: row["head_commit"], open_tickets: Array(row["open_tickets"]),
-      no_check_passed: row["no_check_passed"] == true, refuses: row["refuses"] == true, at: row["at"] }
+      no_check_passed: row["no_check_passed"] == true,
+      missing: Array(row["missing"]).map { |item| item.slice("item", "text", "repair") },
+      refuses: row["refuses"] == true, refused: row["refused"] == true, at: row["at"] }
   end
 
   # answer is the Dispatcher's Run with its detail. With none, the view is of a Run of which Console knows the id only.
@@ -279,6 +282,7 @@ class RunView
       "repository" => "", "folder" => "", "base_branch" => "", "trigger" => "", "title" => "", "model" => "", "effort" => "",
       "actor" => { "kind" => "", "id" => "", "name" => "" }, "pr" => { "url" => "", "outcome" => "" },
       "executions" => 0, "stage" => "", "tickets" => nil, "tickets_done" => nil, "active" => false, "closed" => false,
+      "subagents" => [],
     }
   end
 

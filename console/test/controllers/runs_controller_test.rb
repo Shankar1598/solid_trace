@@ -190,6 +190,22 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     assert_equal true, rows["runfailed0000001"]["time_estimated"]
   end
 
+  test "each row has the subagents that work now, and an empty list with none and with an older Dispatcher" do
+    turn_on
+    stub_dispatcher_runs(DISPATCHER)
+    sign_in_as(@member)
+
+    rows = page["rows"].index_by { |row| row["id"] }
+
+    waiting = shared_run_rows.find { |row| row["id"] == "runwaitsperson01" }
+    assert_equal [ "T3", "" ], waiting["subagents"].pluck("ticket")
+    assert_equal waiting["subagents"], rows["runwaitsperson01"]["subagents"]
+    assert_equal [], rows["runqueued0000001"]["subagents"]
+
+    stub_dispatcher_runs(DISPATCHER, runs: shared_run_rows.map { |row| row.except("subagents") })
+    assert_equal [ [] ], page["rows"].pluck("subagents").uniq
+  end
+
   test "when the Dispatcher cut the list at its limit, the page says that there are more Runs" do
     turn_on
     stub_dispatcher_runs(DISPATCHER, more: true)
