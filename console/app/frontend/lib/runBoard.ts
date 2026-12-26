@@ -49,7 +49,6 @@ export interface RunBoard {
   tickets: RunBoardTicket[]
   not_applied: RunBoardChange[]
   would_refuse: RunBoardRefusal[]
-  // Each subagent of the Run, the ended ones too.
   subagents?: Subagent[]
 }
 

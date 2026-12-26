@@ -10,7 +10,6 @@ export interface RunsBoardCard {
   title: string
   started: string
   tickets: string | null
-  // The subagents that work now: the name of one, and the count of the others.
   subagents: { name: string; others: string | null } | null
   // Only in the Needs you column, which hides the column that the Run would have without the wait.
   stage: string | null

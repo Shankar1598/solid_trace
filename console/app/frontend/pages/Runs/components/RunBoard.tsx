@@ -72,7 +72,6 @@ function Subagents({ subagents, label }: { subagents: RunBoardSubagent[]; label?
   return (
     <ul className="space-y-1 text-xs" aria-label={label}>
       {subagents.map((subagent, i) => (
-        // The model wraps as a whole below a long role, so a narrow card does not cut it.
         <li key={i} data-subagent className="flex flex-wrap items-baseline gap-x-1.5 border-l-2 border-primary pl-1.5">
           <span className="min-w-0 break-words">{subagent.name}</span>{' '}
           {subagent.model && <span className="min-w-0 font-mono text-[0.6875rem] break-words text-muted-foreground">{subagent.model}</span>}

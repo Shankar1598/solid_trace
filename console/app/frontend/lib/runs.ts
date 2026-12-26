@@ -22,7 +22,6 @@ export interface RunActor {
   name: string
 }
 
-// A subagent that the agent of a Run started, with the keys of the Dispatcher.
 export interface Subagent {
   execution_id: string
   description: string
@@ -65,7 +64,6 @@ export interface RunRow {
   tickets_done: number | null
   active: boolean
   closed: boolean
-  // The subagents that work now.
   subagents?: Subagent[]
 }
 
