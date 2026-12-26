@@ -69,7 +69,7 @@ Read [pr-body.md](pr-body.md) and follow it. Write the body, without the title, 
 
 ## 7. Open the PR
 
-Read [platforms.md](platforms.md), and open the PR as its section Open a PR says. In local mode, write the PR file as that section says.
+Read [platforms.md](platforms.md), and open the PR as its section Open a PR says. In local mode, write the PR file as that section says. For a refused call, see its part When the PR gate refuses.
 
 ## 8. Final reply
 
