@@ -73,7 +73,7 @@ gem "discard"
 
 gem "pundit", "~> 2.5"
 
-gem "mcp", "~> 1.13"
+gem "mcp", "~> 1.14"
 
 gem "lograge", "~> 0.16"
 
