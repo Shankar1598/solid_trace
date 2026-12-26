@@ -52,6 +52,8 @@ func kindsOf(t *testing.T, texts []string) []string {
 	var kinds []string
 	for _, text := range texts {
 		switch {
+		case strings.Contains(text, "solidtrace ticket"):
+			kinds = append(kinds, "open tickets")
 		case strings.Contains(text, "in progress in your task list"):
 			kinds = append(kinds, "tasks in progress")
 		case strings.Contains(text, "background task"):
@@ -348,6 +350,24 @@ func TestADoneReportWithAnAgentTaskInProgressIsRefusedOneTimeForEachReport(t *te
 				t.Errorf("the refusal does not name the task: %q", texts[0])
 			}
 		})
+	}
+}
+
+func TestADoneReportWithAnOpenBuildTicketIsRefusedByTheStopHookOneTimeForEachReport(t *testing.T) {
+	env, ana := newEnv(t)
+	report := reportStep("--outcome", "done", "--summary", "Fixed")
+	env.Runner.Agent(takeTask, initLine(t), shell("solidtrace ticket T1 add && solidtrace ticket T1 drop"),
+		shell("solidtrace ticket T2 add"), report, reply, stopStep([]string{report, reply}, []string{reply}), result, waitForEnd)
+
+	id := start(t, env, ana, "Fix the cart")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+
+	texts := feedback(t, env)
+	if got := kindsOf(t, texts); strings.Join(got, ", ") != "open tickets, open tickets" {
+		t.Fatalf("refusals %q, want one for the open ticket after each report", got)
+	}
+	if !strings.Contains(texts[0], "T2") || strings.Contains(texts[0], "T1") {
+		t.Errorf("the refusal is %q, want it to name T2 and not T1", texts[0])
 	}
 }
 
