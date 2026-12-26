@@ -195,7 +195,8 @@ func ticketsOpen(tickets []dispatcherapi.BuildTicket) string {
 		named[i] = fmt.Sprintf("%s (%s)", t.ID, t.Stage)
 	}
 	return fmt.Sprintf("You reported done, but %s not done or dropped: %s. Finish each ticket and report again, or "+
-		"run 'solidtrace ticket ID drop' for a ticket that is not needed.", countIs(len(tickets), "Build ticket"), nameList(named))
+		"run 'solidtrace ticket ID drop' for a ticket that is not needed. When the work of a ticket is done but an "+
+		"event of it was lost, 'solidtrace ticket ID EVENT' catches it up.", countIs(len(tickets), "Build ticket"), nameList(named))
 }
 
 func readTasksInProgress(input hookInput) []agenttask.Task {

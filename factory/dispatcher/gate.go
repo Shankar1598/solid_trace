@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -14,6 +15,10 @@ const (
 	maxTitleKeptRunes  = 200
 	maxShownTitleRunes = 100
 )
+
+// blockFindingID is the id of a finding that review block takes, also with the
+// number of its review run in front, as a Review record has it.
+var blockFindingID = regexp.MustCompile(`^([0-9]+\.)?F[1-9][0-9]*$`)
 
 // cutReview limits what a row keeps of the facts that an agent sent. It cuts
 // and never refuses: after a 400 the wrapper sends the call with no facts.
@@ -37,8 +42,10 @@ func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts,
 	miss := func(item, text, repair string) {
 		items = append(items, dispatcherapi.GateItem{Item: item, Text: text, Repair: repair})
 	}
-	const makeRecord = "solidtrace review record start DIR, then solidtrace review record finish DIR, " +
-		"and give --record DIR to solidtrace pr"
+	const makeRecord = "make the Review record with steps 4 and 5 of solidtrace:open-pr, or with no skill: " +
+		`write DIR/sessions-used.json as [{"id":"<the value of $CLAUDE_CODE_SESSION_ID>","why":"the current session"}], ` +
+		"run solidtrace review record start DIR, then solidtrace review record finish DIR --no-notes. " +
+		"Then give --record DIR to solidtrace pr"
 	// A check and a record are of a commit: with none, only no_head says so.
 	hasHead := row.HeadCommit != ""
 	if !hasHead {
@@ -49,7 +56,7 @@ func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts,
 	case !reviewKept:
 	case review == nil:
 		miss(dispatcherapi.GateNoRecord, "no Review record came with the call",
-			"run "+makeRecord+". If you gave --record, the agent VM image is too old and drops it: bake the image again")
+			makeRecord+". If you gave --record, the agent VM image is too old and drops it: bake the image again")
 	default:
 		if review.Runs == 0 {
 			miss(dispatcherapi.GateNoReview, "the Review record has no review run that was not skipped",
@@ -61,12 +68,11 @@ func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts,
 				text = fmt.Sprintf("the Review record is of commit %s, and the pushed commit is %s", review.HeadCommit,
 					row.HeadCommit)
 			}
-			miss(dispatcherapi.GateRecordCommit, text, "at the pushed commit, run "+makeRecord)
+			miss(dispatcherapi.GateRecordCommit, text, "at the pushed commit, "+makeRecord)
 		}
 		if len(review.Undecided) > 0 {
 			miss(dispatcherapi.GateUndecided, "findings are not decided: "+undecidedText(review.Undecided),
-				"decide each one with solidtrace review block, or record its fix with solidtrace review fixed, "+
-					"then make the Review record again")
+				undecidedRepair(review.Undecided))
 		}
 	}
 	if hasHead && row.NoCheckPassed {
@@ -75,11 +81,14 @@ func gateItems(row dispatcherapi.WouldRefuse, review *dispatcherapi.ReviewFacts,
 	}
 	if len(row.OpenTickets) > 0 {
 		tickets := make([]string, len(row.OpenTickets))
+		events := make([]string, len(row.OpenTickets))
 		for i, t := range row.OpenTickets {
 			tickets[i] = fmt.Sprintf("%s (%s)", t.ID, t.Stage)
+			events[i] = t.ID + ": " + strings.Join(eventsToDone(t.Stage), ", ")
 		}
 		miss(dispatcherapi.GateOpenTickets, "Build tickets are not done or dropped: "+strings.Join(tickets, ", "),
-			"end or drop each one with solidtrace ticket ID EVENT")
+			"for each ticket whose work is done, run solidtrace ticket ID EVENT with each of these events, in this "+
+				"order: "+strings.Join(events, "; ")+". For a ticket that is not needed, run solidtrace ticket ID drop")
 	}
 	return items
 }
@@ -93,6 +102,28 @@ func refusalText(project string, missing []dispatcherapi.GateItem) string {
 		fmt.Fprintf(&b, "\n- %s: %s. Repair: %s", m.Item, m.Text, m.Repair)
 	}
 	return b.String()
+}
+
+// Only the record writer can take the decision on a finding that review block
+// refuses: it reads it in a message.
+func undecidedRepair(findings []dispatcherapi.UndecidedFinding) string {
+	var others []string
+	for _, f := range findings {
+		if !blockFindingID.MatchString(f.ID) {
+			others = append(others, f.ID)
+		}
+	}
+	var repairs []string
+	if len(others) < len(findings) {
+		repairs = append(repairs, "decide each finding with an id of the form F<n> with solidtrace review block, "+
+			"or record its fix with solidtrace review fixed, then make the Review record again")
+	}
+	if len(others) > 0 {
+		repairs = append(repairs, "solidtrace review block refuses "+strings.Join(others, ", ")+
+			": write your decision on each, and why, in a message, then make the Review record again with "+
+			"the record writer (steps 4 and 5 of solidtrace:open-pr), not with --no-notes")
+	}
+	return strings.Join(repairs, ". And ")
 }
 
 func undecidedText(findings []dispatcherapi.UndecidedFinding) string {

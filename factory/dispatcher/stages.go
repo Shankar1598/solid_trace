@@ -87,6 +87,30 @@ var ticketTable, ticketEvents = func() (map[ticketKey]ticketMove, map[string]boo
 var openTicketStages = []string{dispatcherapi.TicketContract, dispatcherapi.TicketBuild, dispatcherapi.TicketVerify,
 	dispatcherapi.TicketCleanUp, dispatcherapi.TicketReview, dispatcherapi.TicketFixing}
 
+// eventsToDone gives the fewest events that take a ticket of the stage to done.
+// A ticket with a lost event needs them in this order.
+func eventsToDone(stage string) []string {
+	type path struct {
+		stage  string
+		events []string
+	}
+	seen := map[string]bool{stage: true}
+	for queue := []path{{stage: stage}}; len(queue) > 0; queue = queue[1:] {
+		for key, move := range ticketTable {
+			if key.stage != queue[0].stage || move.to == "" || seen[move.to] {
+				continue
+			}
+			next := path{move.to, append(slices.Clone(queue[0].events), key.event)}
+			if move.to == dispatcherapi.TicketDone {
+				return next.events
+			}
+			seen[move.to] = true
+			queue = append(queue, next)
+		}
+	}
+	return nil
+}
+
 // runStageOrder gives the order of the Run stages. A call of the CLI moves the
 // Run stage only forward, up to build: the Dispatcher's rules set the others.
 var runStageOrder = map[string]int{noRunStage: 0, dispatcherapi.RunStageCriteria: 1, dispatcherapi.RunStageDesign: 2,

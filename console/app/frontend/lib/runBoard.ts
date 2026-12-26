@@ -36,7 +36,7 @@ export interface RunBoardRefusal {
   head_commit: string
   open_tickets: { id: string; stage: string }[]
   no_check_passed: boolean
-  missing: { item: string; text: string; repair: string }[]
+  missing?: { item: string; text: string; repair: string }[]
   refuses: boolean
   refused: boolean
   at: string
@@ -121,7 +121,11 @@ function checkText(check: RunBoardCheck | null, head: string): string {
 function wouldRefuseText(row: RunBoardRefusal): string {
   const at = `the PR ${row.head_commit ? `at ${shortCommit(row.head_commit)}` : 'with no head commit'}`
   if (!row.refuses) return `Would not refuse ${at}`
-  const reasons = row.missing.map(m => m.text).join('; ')
+  // An older Dispatcher gives no missing items.
+  const reasons = (row.missing?.length ? row.missing.map(m => m.text) : [
+    row.open_tickets.length > 0 ? `open tickets ${row.open_tickets.map(t => `${t.id} (${t.stage})`).join(', ')}` : '',
+    row.no_check_passed ? 'no clean check passed' : '',
+  ].filter(Boolean)).join('; ')
   return `${row.refused ? 'Refused' : 'Would refuse'} ${at}${reasons && `: ${reasons}`}`
 }
 

@@ -183,7 +183,8 @@ type subagentRow struct {
 	dispatcherapi.Subagent
 	runID              string
 	noToolUse, noAgent bool
-	stoppedAt          int64 // 0: the row has no end of its own
+	lastStartAt        int64
+	lastStopAt         int64
 	executionEnd       sql.NullInt64
 	hidden             bool
 }
@@ -192,7 +193,8 @@ type subagentRow struct {
 // two rows: one of its spawn, with only a tool_use_id, and one of its start,
 // with only an agent_id. A call that fails, or an Execution that ends, leaves
 // the two for ever. No id tells which two rows are one subagent, so each spawn
-// row hides the first start row that can be its own.
+// row hides the first start row that can be its own. A spawn that ended is not
+// the spawn of a subagent that first started after that end.
 func hideSecondSubagentRows(rows []*subagentRow) {
 	starts := map[string][]*subagentRow{} // by Execution
 	for _, r := range rows {
@@ -207,6 +209,7 @@ func hideSecondSubagentRows(rows []*subagentRow) {
 		free := starts[spawn.ExecutionID]
 		i := slices.IndexFunc(free, func(start *subagentRow) bool {
 			return !start.StartedAt.Before(spawn.StartedAt) &&
+				(spawn.lastStopAt == 0 || start.StartedAt.UnixMicro() <= spawn.lastStopAt) &&
 				(spawn.AgentType == "" || start.AgentType == "" || spawn.AgentType == start.AgentType)
 		})
 		if i < 0 {
@@ -217,7 +220,11 @@ func hideSecondSubagentRows(rows []*subagentRow) {
 		start.hidden = true
 		spawn.AgentType = cmp.Or(spawn.AgentType, start.AgentType)
 		spawn.Model = cmp.Or(spawn.Model, start.Model)
-		spawn.stoppedAt = cmp.Or(spawn.stoppedAt, start.stoppedAt)
+		// The end of the spawn stays, unless the hidden row started again after it.
+		if spawn.lastStopAt == 0 || start.lastStartAt > spawn.lastStopAt {
+			spawn.lastStartAt = max(spawn.lastStartAt, start.lastStartAt)
+			spawn.lastStopAt = max(spawn.lastStopAt, start.lastStopAt)
+		}
 	}
 }
 
@@ -238,16 +245,13 @@ func subagentsIn(ctx context.Context, q contextQuerier, where string,
 	var all []*subagentRow
 	for rows.Next() {
 		r := &subagentRow{}
-		var firstAt, lastStartAt, lastStopAt int64
+		var firstAt int64
 		if err := rows.Scan(&r.runID, &r.ExecutionID, &r.noToolUse, &r.noAgent, &r.Description, &r.AgentType, &r.Model,
-			&r.Ticket, &r.Role, &firstAt, &lastStartAt, &lastStopAt, &r.executionEnd); err != nil {
+			&r.Ticket, &r.Role, &firstAt, &r.lastStartAt, &r.lastStopAt,
+			&r.executionEnd); err != nil {
 			return nil, err
 		}
 		r.StartedAt = time.UnixMicro(firstAt).UTC()
-		// A stop before the last start is from before a resume.
-		if lastStopAt >= lastStartAt {
-			r.stoppedAt = lastStopAt
-		}
 		all = append(all, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -259,9 +263,15 @@ func subagentsIn(ctx context.Context, q contextQuerier, where string,
 		if r.hidden {
 			continue
 		}
-		r.Working = r.stoppedAt == 0 && !r.executionEnd.Valid
+		// A stop before the last start is from before a resume.
+		stopped := r.lastStopAt >= r.lastStartAt
+		r.Working = !stopped && !r.executionEnd.Valid
 		if !r.Working {
-			at := time.UnixMicro(cmp.Or(r.stoppedAt, r.executionEnd.Int64)).UTC()
+			end := r.executionEnd.Int64
+			if stopped {
+				end = r.lastStopAt
+			}
+			at := time.UnixMicro(end).UTC()
 			r.EndedAt = &at
 		}
 		out[r.runID] = append(out[r.runID], r.Subagent)
