@@ -10,7 +10,7 @@ export interface RunsBoardCard {
   title: string
   started: string
   tickets: string | null
-  subagents: { name: string; others: string | null } | null
+  subagentsLine: { name: string; others: string | null } | null
   // Only in the Needs you column, which hides the column that the Run would have without the wait.
   stage: string | null
   question: string | null
@@ -54,7 +54,7 @@ function stageLabel(run: RunRow): string | null {
   return COLUMNS.find(c => c.column === column && c.column !== 'no_stages')?.label ?? null
 }
 
-function subagentsLine(subagents: Subagent[]): RunsBoardCard['subagents'] {
+function subagentsLine(subagents: Subagent[]): RunsBoardCard['subagentsLine'] {
   if (subagents.length === 0) return null
   const others = subagents.length - 1
   return {
@@ -70,7 +70,7 @@ function card(run: RunRow): RunsBoardCard {
     title: run.title,
     started: startedText(run),
     tickets: run.tickets === null ? null : `${run.tickets_done} of ${run.tickets} tickets done`,
-    subagents: subagentsLine(run.subagents ?? []),
+    subagentsLine: subagentsLine(run.subagents ?? []),
     stage: waits ? stageLabel(run) : null,
     question: (waits && run.question) || null,
     badges: Object.hasOwn(BADGES, run.state) ? [BADGES[run.state]] : [],
