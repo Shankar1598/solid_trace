@@ -4,9 +4,7 @@ import "github.com/solidtrace/cli/dispatcherapi"
 
 const maxSentTitleRunes = 200
 
-// GateFacts gives what a gate on the PR needs of the record, and no other
-// part of it. A finding is undecided when its outcome is open and its last
-// decision is not ask.
+// GateFacts gives what the PR gate needs of the record, and no other part of it.
 func GateFacts(r Record) dispatcherapi.ReviewFacts {
 	facts := dispatcherapi.ReviewFacts{HeadCommit: r.Head, Undecided: []dispatcherapi.UndecidedFinding{}}
 	for _, rv := range r.Reviews {

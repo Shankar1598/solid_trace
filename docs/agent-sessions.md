@@ -923,7 +923,7 @@ The Run page shows it, and `get_run` gives it in the event's details.
 
 When the CLI cannot read `record.json`, it gives a warning and makes the call without these facts. A `pr` call with no `--record` sends none.
 
-At each `pr` call with a pushed commit, and at each call that it refuses, the Dispatcher records a would-refuse row: what is missing before a PR. The row lists each missing item, with a text and a repair:
+At each `pr` call with a pushed commit, and at each call that it refuses, the Dispatcher records a row of the PR gate: what is missing before a PR. The row lists each missing item, with a text and a repair:
 
 | Item | The row lists it when |
 | --- | --- |

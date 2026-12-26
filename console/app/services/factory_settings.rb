@@ -54,7 +54,7 @@ class FactorySettings
       raise NoSettings, "This Project has no Factory settings, so it has no PR gate. An Organization admin saves " \
                         "them in the Factory section of the Project's page first."
     end
-    # It refuses the field with an error that does not say why.
+    # An older Dispatcher refuses pr_gate with an error that does not say why.
     raise OlderDispatcher unless found.key?("pr_gate")
 
     put(saved_values(found).merge("pr_gate" => mode))

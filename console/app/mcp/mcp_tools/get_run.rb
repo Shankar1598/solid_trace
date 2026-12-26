@@ -70,7 +70,7 @@ module McpTools
       A version has no text: get_memory reads the text.
       A task Run has board: the Run's stage of the Dispatcher and its Build tickets. board has active (true while the Run is an Active Run), stage (criteria, design, build,
       final_review or pr; empty for a Run with no Run stage), head_commit (the commit of the newest check or
-      would-refuse row), tickets, not_applied, would_refuse and subagents. Each of tickets has id, title, stage (contract, build,
+      row of the PR gate), tickets, not_applied, would_refuse and subagents. Each of tickets has id, title, stage (contract, build,
       verify, clean_up, review, fixing, done or dropped), fail_count, contract_commits, test_commands, last_check (the
       newest check of one of its test commands at head_commit, with name (empty when the check has none), command,
       passed, exit_status, started_at, head_commit and clean; null when there is none) and its own not_applied: the

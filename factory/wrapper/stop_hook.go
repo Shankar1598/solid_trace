@@ -157,13 +157,16 @@ func tasksInProgress(tasks []agenttask.Task) string {
 	for i, t := range tasks {
 		named[i] = t.ID + " " + t.Title
 	}
-	count := "1 Agent task is"
-	if len(tasks) > 1 {
-		count = fmt.Sprintf("%d Agent tasks are", len(tasks))
-	}
 	return fmt.Sprintf("You reported done, but %s in progress in your task list: %s. Run 'solidtrace task done ID' "+
 		"for each task that is finished, and 'solidtrace task drop ID' for each task that is not needed. If work "+
-		"remains, do it and report again.", count, nameList(named))
+		"remains, do it and report again.", countIs(len(tasks), "Agent task"), nameList(named))
+}
+
+func countIs(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun + " is"
+	}
+	return fmt.Sprintf("%d %ss are", n, noun)
 }
 
 func nameList(items []string) string {
@@ -191,12 +194,8 @@ func ticketsOpen(tickets []dispatcherapi.BuildTicket) string {
 	for i, t := range tickets {
 		named[i] = fmt.Sprintf("%s (%s)", t.ID, t.Stage)
 	}
-	count := "1 Build ticket is"
-	if len(tickets) > 1 {
-		count = fmt.Sprintf("%d Build tickets are", len(tickets))
-	}
 	return fmt.Sprintf("You reported done, but %s not done or dropped: %s. Finish each ticket and report again, or "+
-		"run 'solidtrace ticket ID drop' for a ticket that is not needed.", count, nameList(named))
+		"run 'solidtrace ticket ID drop' for a ticket that is not needed.", countIs(len(tickets), "Build ticket"), nameList(named))
 }
 
 func readTasksInProgress(input hookInput) []agenttask.Task {
