@@ -34,7 +34,7 @@ function open(mode: string, canEdit: boolean) {
   page.factory = { settings: { ...settings, pr_gate: mode }, routes: [], schedules: [] } as FactorySectionData
   const markup = renderToStaticMarkup(createElement(FactorySection, { paths, canEdit }))
   const select = markup.match(/<button[^>]*id="factory-pr_gate"[^>]*>(.*?)<\/button>/)?.[1]
-  return { shown: select?.replace(/<[^>]*>/g, ''), sent: () => save?.() }
+  return { shown: select?.replace(/<[^>]*>/g, ' ').trim(), sent: () => save?.() }
 }
 
 describe('the PR gate of the Factory form', () => {
