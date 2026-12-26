@@ -2647,6 +2647,10 @@ const (
 	TicketDropped  = "dropped"
 )
 
+func EndTicketStage(stage string) bool {
+	return stage == TicketDone || stage == TicketDropped
+}
+
 // The ticket events (TicketEvent.Event). Each names the step that ended.
 const (
 	EventAdd      = "add"

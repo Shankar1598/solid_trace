@@ -182,7 +182,7 @@ func openBuildTickets(socket string) ([]dispatcherapi.BuildTicket, error) {
 		return nil, err
 	}
 	return slices.DeleteFunc(stages.Tickets, func(t dispatcherapi.BuildTicket) bool {
-		return t.Stage == dispatcherapi.TicketDone || t.Stage == dispatcherapi.TicketDropped
+		return dispatcherapi.EndTicketStage(t.Stage)
 	}), nil
 }
 
@@ -232,21 +232,21 @@ func StopHook(stdin io.Reader, stdout, stderr io.Writer, getenv func(string) str
 		return 0
 	}
 	var reason string
-	var ticketsOfReport int
+	var reportToCheck int
 	err := changeRunState(path, false, func(s *runState) {
 		reason = stopDecision(s, func() []agenttask.Task { return readTasksInProgress(input) })
 		if reason == "" && !s.waitsForSubagents() && s.ReportDone && s.TicketsRefused != s.Reports {
-			ticketsOfReport = s.Reports
+			reportToCheck = s.Reports
 		}
 	})
-	if err == nil && ticketsOfReport > 0 {
+	if err == nil && reportToCheck > 0 {
 		open, readErr := openBuildTickets(getenv(agentsocket.Env))
 		if readErr != nil {
 			fmt.Fprintln(stderr, "wrapper stop-hook: the stop is allowed, because the Build tickets are not available:",
 				readErr)
 		} else if len(open) > 0 {
 			reason = ticketsOpen(open)
-			err = changeRunState(path, false, func(s *runState) { s.TicketsRefused = ticketsOfReport })
+			err = changeRunState(path, false, func(s *runState) { s.TicketsRefused = reportToCheck })
 		}
 	}
 	if err != nil {

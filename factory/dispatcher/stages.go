@@ -87,10 +87,6 @@ var ticketTable, ticketEvents = func() (map[ticketKey]ticketMove, map[string]boo
 var openTicketStages = []string{dispatcherapi.TicketContract, dispatcherapi.TicketBuild, dispatcherapi.TicketVerify,
 	dispatcherapi.TicketCleanUp, dispatcherapi.TicketReview, dispatcherapi.TicketFixing}
 
-func endTicketStage(stage string) bool {
-	return stage == dispatcherapi.TicketDone || stage == dispatcherapi.TicketDropped
-}
-
 // runStageOrder gives the order of the Run stages. A call of the CLI moves the
 // Run stage only forward, up to build: the Dispatcher's rules set the others.
 var runStageOrder = map[string]int{noRunStage: 0, dispatcherapi.RunStageCriteria: 1, dispatcherapi.RunStageDesign: 2,
@@ -206,7 +202,7 @@ func syncRunStageWithTickets(tx *sql.Tx, runID string, at time.Time) error {
 		return err
 	}
 	want := dispatcherapi.RunStageFinalReview
-	if slices.ContainsFunc(tickets, func(t dispatcherapi.BuildTicket) bool { return !endTicketStage(t.Stage) }) {
+	if slices.ContainsFunc(tickets, func(t dispatcherapi.BuildTicket) bool { return !dispatcherapi.EndTicketStage(t.Stage) }) {
 		want = dispatcherapi.RunStageBuild
 	}
 	if want == stage {
@@ -270,7 +266,7 @@ func refuseTicketEvent(id, event string, ticket *dispatcherapi.BuildTicket, tick
 		return fmt.Sprintf("no ticket %s: add it first", id)
 	case ticket == nil && tickets >= maxBuildTickets:
 		return fmt.Sprintf("the Run has %d Build tickets: no more", maxBuildTickets)
-	case endTicketStage(stage):
+	case dispatcherapi.EndTicketStage(stage):
 		return fmt.Sprintf("%s is %s: no change", id, stage)
 	}
 	if _, ok := ticketTable[ticketKey{stage, event}]; !ok {
@@ -464,7 +460,7 @@ func (s *store) recordWouldRefuse(runID, executionID, head string, review *dispa
 	}
 	open := []dispatcherapi.TicketStage{}
 	for _, t := range tickets {
-		if !endTicketStage(t.Stage) {
+		if !dispatcherapi.EndTicketStage(t.Stage) {
 			open = append(open, dispatcherapi.TicketStage{ID: t.ID, Stage: t.Stage})
 		}
 	}
