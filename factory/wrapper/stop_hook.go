@@ -115,7 +115,6 @@ func (s runState) messageSinceReport() bool {
 	return s.Reports > 0 && s.Delivered > s.ReportDelivered
 }
 
-// waitsForSubagents is true while the agent owes a report and its subagents run.
 func (s runState) waitsForSubagents() bool {
 	return (s.Reports == 0 || s.messageSinceReport()) && s.AgentWork > 0
 }
@@ -175,7 +174,6 @@ func nameList(items []string) string {
 	return list
 }
 
-// openBuildTickets gives the Run's Build tickets that are not done or dropped.
 func openBuildTickets(socket string) ([]dispatcherapi.BuildTicket, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), ticketsWait)
 	defer cancel()
@@ -234,14 +232,13 @@ func StopHook(stdin io.Reader, stdout, stderr io.Writer, getenv func(string) str
 		return 0
 	}
 	var reason string
-	var ticketsOfReport int // the report whose Build tickets to read, or 0
+	var ticketsOfReport int
 	err := changeRunState(path, false, func(s *runState) {
 		reason = stopDecision(s, func() []agenttask.Task { return readTasksInProgress(input) })
 		if reason == "" && !s.waitsForSubagents() && s.ReportDone && s.TicketsRefused != s.Reports {
 			ticketsOfReport = s.Reports
 		}
 	})
-	// The read is outside the lock: the wrapper waits only lockWait for it.
 	if err == nil && ticketsOfReport > 0 {
 		open, readErr := openBuildTickets(getenv(agentsocket.Env))
 		if readErr != nil {
