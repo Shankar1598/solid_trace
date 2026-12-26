@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 
@@ -20,11 +21,11 @@ const (
 // number of its review run in front, as a Review record has it.
 var blockFindingID = regexp.MustCompile(`^([0-9]+\.)?F[1-9][0-9]*$`)
 
-// cutReview limits what a row keeps of the facts that an agent sent. It cuts
-// and never refuses: after a 400 the wrapper sends the call with no facts.
+// cutReview makes each text that an agent sent one line, and limits what a row
+// keeps of it. It cuts and never refuses: after a 400 the wrapper sends the call with no facts.
 func cutReview(review *dispatcherapi.ReviewFacts) {
 	first := func(s string, most int) string {
-		r := []rune(s)
+		r := []rune(firstLine(s, math.MaxInt))
 		return string(r[:min(len(r), most)])
 	}
 	review.HeadCommit = first(review.HeadCommit, maxHeadKeptRunes)

@@ -81,6 +81,12 @@ func (d *Dispatcher) subagents(w http.ResponseWriter, r *http.Request, e storedE
 	if d.refuseNotRunning(w, e) {
 		return
 	}
+	// An agent can send any time, and JSON has no time after the year 9999. An
+	// old time stays, because the clock of a VM can be behind.
+	now := d.now()
+	if call.At = call.At.UTC(); call.At.Year() < 2000 || call.At.After(now.Add(24*time.Hour)) {
+		call.At = now
+	}
 	if err := d.store.saveSubagent(e.runID, e.id, call); err != nil {
 		d.serverError(w, "record the subagent", err)
 		return
