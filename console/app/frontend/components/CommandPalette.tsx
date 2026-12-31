@@ -65,6 +65,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
     dashboards: props.org_dashboards ?? [],
     monitors: props.org_monitors ?? [],
     factoryOn: props.factory_on === true,
+    testRunsOn: props.test_runs_on === true,
   }
   return (
     <OpenPalette.Provider value={() => setOpen(true)}>

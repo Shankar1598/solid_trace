@@ -1,5 +1,5 @@
 
-export type NavSection = 'overview' | 'issues' | 'logs' | 'performance' | 'dashboards' | 'monitors' | 'agent_sessions' | 'review_records' | 'artifacts' | 'factory_memory' | 'runs' | 'machines' | 'projects' | 'settings'
+export type NavSection = 'overview' | 'issues' | 'logs' | 'performance' | 'dashboards' | 'monitors' | 'test_runs' | 'agent_sessions' | 'review_records' | 'artifacts' | 'factory_memory' | 'runs' | 'machines' | 'projects' | 'settings'
 
 export type SidebarGroupId = 'kitchen'
 
@@ -9,7 +9,7 @@ export type SidebarGroup = { group: SidebarGroupId; label: string; children: Sid
 
 export type SidebarEntry = SidebarLink | SidebarGroup
 
-export function sidebarItems(slug: string, factoryOn: boolean): SidebarEntry[] {
+export function sidebarItems(slug: string, factoryOn: boolean, testRunsOn: boolean): SidebarEntry[] {
   const link = (section: NavSection, label: string, path: string = section): SidebarLink => ({ section, label, href: `/${slug}/${path}` })
   return [
     link('overview', 'Overview'),
@@ -18,6 +18,7 @@ export function sidebarItems(slug: string, factoryOn: boolean): SidebarEntry[] {
     link('performance', 'Performance'),
     link('dashboards', 'Dashboards'),
     link('monitors', 'Monitors'),
+    ...(testRunsOn ? [link('test_runs', 'Test runs')] : []),
     {
       group: 'kitchen',
       label: 'Kitchen',
@@ -47,6 +48,7 @@ export function navSection(url: string): NavSection | null {
     case 'performance':
     case 'dashboards':
     case 'monitors':
+    case 'test_runs':
     case 'agent_sessions':
     case 'review_records':
     case 'artifacts':
@@ -59,6 +61,7 @@ export function navSection(url: string): NavSection | null {
       if (third === 'issues') return 'issues'
       if (third === 'logs') return 'logs'
       if (third === 'performance') return 'performance'
+      if (third === 'test_runs') return 'test_runs'
       return 'projects'
     default:
       return null

@@ -12,6 +12,8 @@ module McpServer
     McpTools::RunSql,
     McpTools::ListTransactions,
     McpTools::GetTransaction,
+    McpTools::ListTestRuns,
+    McpTools::GetTestRun,
     McpTools::GetLogTransform,
     McpTools::PreviewLogTransform,
     McpTools::UpdateLogTransform,
@@ -90,6 +92,7 @@ module McpServer
     get_overview answers how much an Organization's Projects sent and store, how fast, how healthy, and what that volume would cost elsewhere.
     query_logs runs a Query on a Project's Logs; list_fields lists the names a Query reads, and query_language_reference explains the language.
     list_transactions lists a Project's traced requests and jobs by the time they take, and get_transaction finds where one's time goes.
+    list_test_runs lists a Project's test runs, which it reads from the Logs of each run_id, and get_test_run reads one with its failed cases. A test run is not a Run of the factory.
     get_issue's trace_logs finds an Event's Logs, and get_trace a trace's Spans, Issues and Logs across the Organization's Projects.
     list_agent_sessions lists the recorded Agent sessions, as Console shows them in Kitchen → Agent sessions, and get_agent_session reads one's timeline in pages, or searches it.
     list_review_records lists the Review record of each PR, and get_review_record reads one, with its findings in pages: each finding of its reviews, every decision on it, and what the reviews missed.

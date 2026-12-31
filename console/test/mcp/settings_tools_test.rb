@@ -35,7 +35,8 @@ class McpSettingsToolsTest < ActiveSupport::TestCase
 
     assert_not answer.error?, answer.text
     assert_equal "acme", answer.json["organization"]
-    assert_equal %w[organization.name organization.slug organization.require_two_factor organization.monitor_status_integration_id],
+    assert_equal %w[organization.name organization.slug organization.require_two_factor organization.monitor_status_integration_id
+                    organization.test_runs_access],
       answer.json["settings"].map { it["key"] }
     name = answer.json["settings"].first
     assert_equal [ "string", "organization_admin", "Acme", true, false ], name.values_at("type", "role", "value", "can_change", "needs_confirm")
@@ -74,6 +75,34 @@ class McpSettingsToolsTest < ActiveSupport::TestCase
 
     moved = call_tool(:update_setting, user: @admin, key: "organization.slug", value: "acme-two")
     assert_equal [ "The links with the old slug do not work now." ], moved.json["notes"]
+  end
+
+  test "a member who leaves is taken out of test_runs_access" do
+    @acme.update!(test_runs_access: [ @member.email, @admin.email ])
+
+    @acme.organization_users.find_by!(user: @member).discard!
+
+    assert_equal [ @admin.email.downcase ], @acme.reload.test_runs_access
+  end
+
+  test "test_runs_access takes the emails of members or all, and only an admin sets it" do
+    set = ->(value, user: @admin) { call_tool(:update_setting, user: user, key: "organization.test_runs_access", value: value) }
+
+    assert_equal [], call_tool(:list_settings, user: @admin, key: "organization.test_runs_access").json["settings"].sole["value"]
+    assert_equal [ @member.email ], set.([ " #{@member.email.upcase} " ]).json.dig("setting", "value")
+    assert @acme.reload.test_runs_open_to?(@member)
+    assert_not @acme.test_runs_open_to?(@admin)
+
+    refused = set.([ "nobody@else.test" ])
+    assert refused.error?
+    assert_match "nobody@else.test", refused.text
+    assert set.([ "all" ], user: @member).error?
+    assert_equal [ @member.email ], @acme.reload.test_runs_access
+
+    assert_equal [ "all" ], set.([ "all", @member.email ]).json.dig("setting", "value")
+    assert @acme.reload.test_runs_open_to?(@admin)
+    assert_equal [], set.(nil).json.dig("setting", "value")
+    assert_not @acme.reload.test_runs_open_to?(@member)
   end
 
   test "a value must not be left out: null is the way to clear" do

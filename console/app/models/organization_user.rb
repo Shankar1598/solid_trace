@@ -28,6 +28,7 @@ class OrganizationUser < ApplicationRecord
   }
 
   after_discard :delete_api_tokens
+  after_discard :close_test_runs
 
   after_discard { Oauth::Grant.where(user_id: user_id, organization_id: organization_id).revoke_all! }
 
@@ -39,6 +40,12 @@ class OrganizationUser < ApplicationRecord
 
   def delete_api_tokens
     ApiToken.where(user_id: user_id, organization_id: organization_id).delete_all
+  end
+
+  # So that a later invitation of the same person does not open the test runs again.
+  def close_test_runs
+    access = organization.test_runs_access - [ user.email.downcase ]
+    organization.update_columns(test_runs_access: access) if access != organization.test_runs_access
   end
 
   def organization_must_have_at_least_one_admin

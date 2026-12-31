@@ -15,6 +15,7 @@ export interface PaletteContext {
   dashboards: { id: number; name: string }[]
   monitors: { id: number; name: string }[]
   factoryOn: boolean
+  testRunsOn: boolean
 }
 
 export type PaletteSource = (context: PaletteContext) => PaletteItem[]
@@ -45,7 +46,7 @@ export function paletteGroups(context: PaletteContext): PaletteGroup[] {
   return [...groups].map(([group, items]) => ({ group, items }))
 }
 
-export const pageItems: PaletteSource = ({ orgSlug, factoryOn }) => {
+export const pageItems: PaletteSource = ({ orgSlug, factoryOn, testRunsOn }) => {
   if (!orgSlug) return []
   const page = (id: string, label: string, path: string): PaletteItem => ({ id: `page/${id}`, group: 'Pages', label, href: `/${orgSlug}/${path}` })
   return [
@@ -53,6 +54,7 @@ export const pageItems: PaletteSource = ({ orgSlug, factoryOn }) => {
     page('issues', 'Issues', 'issues'),
     page('dashboards', 'Dashboards', 'dashboards'),
     page('monitors', 'Monitors', 'monitors'),
+    ...(testRunsOn ? [page('test_runs', 'Test runs', 'test_runs')] : []),
     page('agent_sessions', 'Agent sessions', 'agent_sessions'),
     page('review_records', 'Review records', 'review_records'),
     page('artifacts', 'Artifacts', 'artifacts'),

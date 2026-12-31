@@ -58,6 +58,14 @@ class SettingsRegistry
           reader: ->(ctx) { ctx.organization.monitor_status_integration_id },
           choices: ->(ctx) { IntegrationOptionSerializer.list(ctx.organization.monitor_status_integration_options) },
           writer: ->(ctx, value, _confirmed) { save_organization(ctx, monitor_status_integration_id: value) },
+        ),
+        entry(
+          key: "organization.test_runs_access", scope: "organization", type: :string_list, role: :organization_admin,
+          description: "Who can open the Test runs pages and use the test run tools: a list of the emails of members, " \
+                       "or [\"all\"] for each member. An empty list, as at the start, gives nobody access, not even " \
+                       "an admin. Console has no page for this setting. The Logs of the test runs stay open to each member.",
+          reader: ->(ctx) { ctx.organization.test_runs_access },
+          writer: ->(ctx, value, _confirmed) { save_organization(ctx, test_runs_access: value) },
         )
       ]
     end

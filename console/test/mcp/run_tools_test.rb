@@ -328,7 +328,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert McpTools::ListRuns.read_only?
     assert McpTools::GetRun.read_only?
     run_tools = McpServer::TOOLS.map(&:name_value).grep(/run/)
-    assert_equal %w[get_run hand_back_run interrupt_run list_runs message_run run_monitor run_sql start_run stop_run], run_tools.sort
+    assert_equal %w[get_run get_test_run hand_back_run interrupt_run list_runs list_test_runs message_run run_monitor run_sql start_run stop_run], run_tools.sort
     destructive = [ McpTools::MessageRun, McpTools::InterruptRun, McpTools::StopRun ].select { |tool| tool.annotations_value.destructive_hint }
     assert_equal [ McpTools::StopRun ], destructive
   end

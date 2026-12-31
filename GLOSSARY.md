@@ -40,6 +40,18 @@ _Avoid_: alert, ticket
 One timestamped record an application or shipper sends to a Project, made of built-in fields (time, level, message, service, environment, trace id, span id) and any number of Attributes. Never grouped into Issues.
 _Avoid_: event, log line, entry
 
+**Test run**:
+One run of a set of Suites, known by the `run_id` of the Logs that it sends to a Project. Console reads it from those Logs and keeps no row of its own. It is not a **Run**, which is a unit of work of the factory.
+_Avoid_: run, E2E run, build
+
+**Part**:
+The share of a Test run that one machine runs, known by the `batch` of its Logs. A Test run is done only when each of its Parts is done.
+_Avoid_: batch, shard, VM
+
+**Suite**:
+The cases of one spec file that one Part of a Test run ran, known by the `spec` of their Logs. The Logs do not say how many cases a Suite has, so a Suite is done when its Part goes on to the next one.
+_Avoid_: spec, lap, test suite (for the whole Test run)
+
 **Attribute**:
 A named value on a Log that is not a built-in field. Nested names are flattened to dotted names (`http.method`), an array is one value, and each value keeps its own type, except a whole number too large to hold exactly, which is kept as a string.
 _Avoid_: tag, label, column

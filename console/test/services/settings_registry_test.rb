@@ -46,7 +46,7 @@ class SettingsRegistryTest < ActiveSupport::TestCase
   test "a member reads the organization and agent_sessions settings but can not change them" do
     member = registry(@member)
 
-    assert_equal 4, member.list(scope: "organization").size
+    assert_equal 5, member.list(scope: "organization").size
     assert member.list.none? { it[:can_change] }
     error = assert_raises(SettingsRegistry::Refused) { member.write("organization.name", "Evil") }
     assert_equal "Only an Organization admin can change organization.name.", error.message

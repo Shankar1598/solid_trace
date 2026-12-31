@@ -37,6 +37,15 @@ class Organization < ApplicationRecord
     end
   end
 
+  EVERYBODY = "all"
+
+  # Who can open the Test runs pages: the emails of members, or "all".
+  normalizes :test_runs_access, with: ->(entries) {
+    entries = Array(entries).map { |entry| entry.to_s.strip.downcase }.reject(&:empty?).uniq
+    entries.include?(EVERYBODY) ? [ EVERYBODY ] : entries
+  }
+  validate :test_runs_access_names_members, if: :test_runs_access_changed?
+
   scope :with_dispatcher, -> { where.not(dispatcher_url: nil) }
 
   DISPATCHER_URL_FORMATS.each do |attribute, format|
@@ -109,6 +118,10 @@ class Organization < ApplicationRecord
     organization_users.find_by(user: user)&.admin? || false
   end
 
+  def test_runs_open_to?(user)
+    test_runs_access == [ EVERYBODY ] || test_runs_access.include?(user.email.downcase)
+  end
+
   def can_require_two_factor?(user)
     user.two_factor? && admin?(user)
   end
@@ -122,6 +135,11 @@ class Organization < ApplicationRecord
   end
 
   private
+
+  def test_runs_access_names_members
+    unknown = test_runs_access - [ EVERYBODY ] - users.pluck(:email).map(&:downcase)
+    errors.add(:test_runs_access, "has emails that are not of members: #{unknown.join(', ')}") if unknown.any?
+  end
 
   def monitor_status_integration_allowed
     return if monitor_status_integration_options.exists?(id: monitor_status_integration_id)

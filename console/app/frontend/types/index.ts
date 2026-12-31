@@ -115,6 +115,7 @@ export interface SharedProps {
   org_dashboards: { id: number; name: string }[] | null
   org_monitors: { id: number; name: string }[] | null
   factory_on?: boolean
+  test_runs_on?: boolean
   browser_errors?: BrowserErrors | null
   flash: {
     notice?: string
