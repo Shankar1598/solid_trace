@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { filterGroups, organizationItems, pageItems, paletteGroups, queryLine, registerPaletteSource, typedGroups, type PaletteContext, type PaletteItem } from './palette'
 
-const context: PaletteContext = { viewer: 1, orgSlug: 'acme', organizations: [], projects: [{ name: 'Storefront', slug: 'storefront' }], dashboards: [], monitors: [], factoryOn: false }
+const context: PaletteContext = { viewer: 1, orgSlug: 'acme', organizations: [], projects: [{ name: 'Storefront', slug: 'storefront' }], dashboards: [], monitors: [], factoryOn: false, testRunsOn: true }
 const item = (group: string, label: string, detail?: string): PaletteItem => ({ id: `${group}/${label}`, group, label, detail, href: '/' })
 
 describe('the palette registry', () => {
@@ -88,11 +88,15 @@ describe('the Pages group', () => {
   const labels = (factoryOn: boolean) => pageItems({ ...context, factoryOn }).map(i => i.label)
 
   it('has no Runs, Machines or Factory memory page while the factory is off: no Dispatcher URL is set', () => {
-    expect(labels(false)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Agent sessions', 'Review records', 'Artifacts', 'Projects', 'Settings'])
+    expect(labels(false)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Test runs', 'Agent sessions', 'Review records', 'Artifacts', 'Projects', 'Settings'])
+  })
+
+  it('has the Test runs page only for a person who can open it', () => {
+    expect(pageItems({ ...context, testRunsOn: false }).map(i => i.label)).not.toContain('Test runs')
   })
 
   it('has the Factory memory page after Artifacts, and the Runs and Machines pages, once the factory is on', () => {
-    expect(labels(true)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory', 'Runs', 'Machines', 'Projects', 'Settings'])
+    expect(labels(true)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Test runs', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory', 'Runs', 'Machines', 'Projects', 'Settings'])
     expect(pageItems({ ...context, factoryOn: true }).find(i => i.label === 'Factory memory')?.href).toBe('/acme/factory_memory')
   })
 

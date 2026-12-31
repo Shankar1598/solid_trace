@@ -49,6 +49,14 @@ module McpTools
       url(routes.transaction_project_performance_path(project, org_slug: project.organization.slug, **search))
     end
 
+    def test_runs(project)
+      url(routes.project_test_runs_path(project, org_slug: project.organization.slug))
+    end
+
+    def test_run(project, run_id, at:)
+      url(routes.project_test_run_path(project, run_id, org_slug: project.organization.slug, at: at))
+    end
+
     def runs(organization, range:, project: nil, state: nil)
       search = range.link_params.merge(project: project.presence, state: state.presence, view: "list").compact
       url("/#{organization.slug}/runs?#{search.to_query}")

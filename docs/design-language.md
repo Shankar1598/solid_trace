@@ -19,7 +19,7 @@ The Console uses one design language, chosen in [ticket 20](../.scratch/logs-v2/
   - `destructive` is red, for errors.
   - `success` is green, for OK and resolved.
 
-  Use these tokens, not Tailwind hues such as `text-amber-600`. Charts keep their own series palette. Log levels keep their squares and text colours (`LEVEL_TEXT`, `LEVEL_SQUARE`).
+  Use these tokens, not Tailwind hues such as `text-amber-600`. Charts keep their own series palette. Log levels keep their squares and text colours (`LEVEL_TEXT`, `LEVEL_SQUARE`). The car of a Test run is red with black stripes: it is a picture, and its red does not mean an error. The panel of its tracks is a dark wall with faint drawings, in both themes.
 - **Panels are outlined, not filled.** The page is the background; a panel is a border on it. Fill is for what floats (menus, popovers, the inspector) and for code.
 
 ## Components

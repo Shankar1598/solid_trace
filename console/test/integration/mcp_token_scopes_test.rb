@@ -308,7 +308,7 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert_response :ok
     names = response.parsed_body.dig("result", "tools").pluck("name")
     assert_equal %w[query_logs get_log list_fields query_language_reference run_sql list_transactions get_transaction
-                    get_log_transform preview_log_transform list_issues get_issue], names
+                    list_test_runs get_test_run get_log_transform preview_log_transform list_issues get_issue], names
   end
 
   test "a Project-limited token's server says which Project it reads" do

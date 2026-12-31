@@ -28,6 +28,12 @@ describe('the sidebar entry of a page', () => {
     expect(navSection('/acme/projects/shop/logs?q=/monitors')).toBe('logs')
   })
 
+  it('is Test runs for the Test runs entry, each Project\'s list and each test run', () => {
+    expect(navSection('/acme/test_runs')).toBe('test_runs')
+    expect(navSection('/acme/projects/web/test_runs/nightly-0412?at=x')).toBe('test_runs')
+    expect(navSection('/acme/projects/test_runs')).toBe('projects')
+  })
+
   it('is Agent sessions for the list, and not for the settings page of Agent sessions', () => {
     expect(navSection('/acme/agent_sessions')).toBe('agent_sessions')
     expect(navSection('/acme/agent_sessions?range=30d&run=none')).toBe('agent_sessions')
@@ -138,14 +144,15 @@ describe('where switching Organization lands', () => {
 })
 
 describe('the sidebar entries', () => {
-  const labels = (factoryOn: boolean) => sidebarItems('acme', factoryOn).map(e => e.label)
-  const kitchen = (factoryOn: boolean) => sidebarItems('acme', factoryOn).find((e): e is SidebarGroup => 'children' in e)!
+  const labels = (factoryOn: boolean, testRunsOn = true) => sidebarItems('acme', factoryOn, testRunsOn).map(e => e.label)
+  const kitchen = (factoryOn: boolean) => sidebarItems('acme', factoryOn, true).find((e): e is SidebarGroup => 'children' in e)!
   const childLabels = (factoryOn: boolean) => kitchen(factoryOn).children.map(c => c.label)
 
   it('have the Kitchen group, and no top-level Runs entry, with the Factory on and off', () => {
-    const top = ['Overview', 'Issues', 'Logs', 'Performance', 'Dashboards', 'Monitors', 'Kitchen', 'Projects', 'Settings']
+    const top = ['Overview', 'Issues', 'Logs', 'Performance', 'Dashboards', 'Monitors', 'Test runs', 'Kitchen', 'Projects', 'Settings']
     expect(labels(false)).toEqual(top)
     expect(labels(true)).toEqual(top)
+    expect(labels(true, false)).toEqual(top.filter(label => label !== 'Test runs'))
     for (const factoryOn of [false, true]) {
       expect(kitchen(factoryOn)).toMatchObject({ group: 'kitchen', label: 'Kitchen' })
     }

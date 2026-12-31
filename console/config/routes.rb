@@ -63,6 +63,7 @@ Rails.application.routes.draw do
     end
     get "logs", to: "logs#start", as: :logs
     get "performance", to: "performance#start", as: :performance
+    get "test_runs", to: "test_runs#start", as: :test_runs
     get "agent_sessions", to: "agent_sessions#index", as: :agent_sessions
     get "agent_sessions/:id", to: "agent_sessions#show", as: :agent_session, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
     get "agent_sessions/:id/timeline", to: "agent_sessions#timeline", as: :agent_session_timeline,
@@ -166,6 +167,8 @@ Rails.application.routes.draw do
       resource :performance, only: [ :show ], controller: "performance" do
         get :transaction
       end
+
+      resources :test_runs, only: [ :index, :show ], param: :run_id, constraints: { run_id: %r{[^/]+} }, format: false
     end
 
     scope "/settings" do

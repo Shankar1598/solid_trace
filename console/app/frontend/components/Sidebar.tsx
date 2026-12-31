@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Link, usePage } from '@inertiajs/react'
-import { Gauge, List, GitMerge, Settings, LogOut, ScrollText, Search, LayoutDashboard, BellRing, ChefHat, Workflow, Check, ChevronsUpDown, Timer, ChevronRight, SquareTerminal, ClipboardCheck, Images, BrainCircuit, Server } from 'lucide-react'
+import { Gauge, List, GitMerge, Settings, LogOut, ScrollText, Search, LayoutDashboard, BellRing, ChefHat, Workflow, Check, ChevronsUpDown, Timer, ChevronRight, SquareTerminal, ClipboardCheck, FlagTriangleRight, Images, BrainCircuit, Server } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { navSection, orgSwitchUrl, sidebarItems, type NavSection, type SidebarGroup, type SidebarGroupId, type SidebarLink } from '@/lib/nav'
 import { groupOpen, saveGroupOpen } from '@/lib/sidebarGroups'
@@ -15,6 +15,7 @@ import { buttonVariants } from '@/components/ui/button'
 
 const SECTION_ICONS: Record<NavSection, typeof Gauge> = {
   overview: Gauge, issues: List, logs: ScrollText, performance: Timer, dashboards: LayoutDashboard, monitors: BellRing,
+  test_runs: FlagTriangleRight,
   agent_sessions: SquareTerminal, review_records: ClipboardCheck, artifacts: Images, factory_memory: BrainCircuit, runs: Workflow, machines: Server, projects: GitMerge, settings: Settings,
 }
 
@@ -82,7 +83,7 @@ export function Sidebar({ className }: SidebarProps) {
   )
 
   const section = navSection(url)
-  const entries = sidebarItems(current_org.slug, props.factory_on === true)
+  const entries = sidebarItems(current_org.slug, props.factory_on === true, props.test_runs_on === true)
 
   return (
     <div className={cn("min-h-screen border-r bg-card text-card-foreground dark:border-sidebar-border dark:bg-sidebar dark:text-sidebar-foreground md:flex hidden w-[240px] flex-shrink-0 flex-col justify-between z-20", className)}>
