@@ -8,12 +8,14 @@ class TestRunsView
   # The longest run that the page of a run reads, from its start.
   LONGEST_RUN = 24.hours
   TIMEOUT_SECONDS = 10
+  # The longest that one page or tool reads, with all its Queries.
+  LONGEST_READ = 30.seconds
 
   EVENTS = %(event in ("batch_started", "test_result", "batch_error", "batch_ended"))
   LINE_FIELDS = %w[event status spec title planned not_run refs].freeze
   CASE_FIELDS = %w[case_id duration_seconds attempts error screenshot video].freeze
 
-  Cut = Class.new(StandardError)
+  TooLarge = Class.new(EventStore::Unavailable)
 
   attr_reader :project
 
@@ -22,13 +24,14 @@ class TestRunsView
     @now = now
   end
 
-  # The runs that started in the last 14 days, newest first.
+  # The runs that started in the last 14 days, newest first. A run that is too large for one Query is
+  # left out, so that it does not hide the others.
   def runs
     event_store_answer("test runs") do
       # One day more, so that a run that started before the 14 days is known as such and left out.
       from = @now - LISTED_FOR - 1.day
-      lines = read("isnotempty(run_id) and #{EVENTS}", summarize_lines([ "run_id", "batch", *LINE_FIELDS ]), from: from)
-      build(lines, from: from).select { |run| run.started_at >= @now - LISTED_FOR }.sort_by(&:started_at).reverse
+      lines = read("isnotempty(run_id) and #{EVENTS}", summarize_lines([ "run_id", "batch", *LINE_FIELDS ]), from: from, leave_out_large: true)
+      build(lines, from: from, leave_out_large: true).select { |run| run.started_at >= @now - LISTED_FOR }.sort_by(&:started_at).reverse
     end || []
   end
 
@@ -59,15 +62,14 @@ class TestRunsView
     @answer
   end
 
-  def build(lines, from:, to: @now + 1.hour)
+  def build(lines, from:, to: @now + 1.hour, leave_out_large: false)
     lines = lines.group_by { |row| row["run_id"].to_s }
     return [] if lines.empty?
 
-    activity = read(among(lines.keys), "summarize first = min(time), last = max(time) by run_id, batch", from: from, to: to)
+    activity = read(among(lines.keys), "summarize first = min(time), last = max(time) by run_id, batch", from: from, to: to,
+      leave_out_large: leave_out_large)
       .group_by { |row| row["run_id"].to_s }
     lines.map { |id, rows| TestRun.new(id: id, lines: rows, activity: activity.fetch(id, []), now: @now) }
-  rescue Cut
-    raise EventStore::Unavailable, "The test runs have more lines than one Query returns."
   end
 
   def summarize_lines(fields)
@@ -85,19 +87,27 @@ class TestRunsView
   end
 
   # The rows of a table as hashes. A table that EventStore cut is read again with half of its runs at a time.
-  def read(condition, stages, from:, to: @now + 1.hour)
+  def read(condition, stages, from:, to: @now + 1.hour, leave_out_large: false)
     table = table_of("where #{condition} | #{stages}", from: from, to: to)
     return rows_of(table) unless table["truncated"]
 
     ids = rows_of(table_of("where #{condition} | summarize count() by run_id", from: from, to: to)).map { |row| row["run_id"].to_s }
-    raise Cut if ids.size < 2
+    if ids.size < 2
+      return [] if leave_out_large
+
+      raise TooLarge, "The test run has more lines than one Query returns."
+    end
 
     ids.each_slice((ids.size / 2.0).ceil).flat_map do |half|
-      read("(#{condition}) and #{among(half)}", stages, from: from, to: to)
+      read("(#{condition}) and #{among(half)}", stages, from: from, to: to, leave_out_large: leave_out_large)
     end
   end
 
   def table_of(query, from:, to:)
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    @read_until ||= now + LONGEST_READ
+    raise EventStore::Unavailable, "The test runs took more than #{LONGEST_READ.to_i} seconds to read." if now > @read_until
+
     EventStore.query_logs(project_id: project.id, query: query, from: from, to: to, timeout_seconds: TIMEOUT_SECONDS).fetch("table")
   end
 
@@ -107,6 +117,7 @@ class TestRunsView
   end
 
   def literal(text)
-    %("#{text.to_s.gsub(/[\\"]/) { |character| "\\#{character}" }}")
+    escaped = text.to_s.gsub(/[\\"]/) { |character| "\\#{character}" }.gsub("\n") { "\\n" }.gsub("\r") { "\\r" }.gsub("\t") { "\\t" }
+    %("#{escaped}")
   end
 end

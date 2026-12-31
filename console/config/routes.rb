@@ -168,7 +168,7 @@ Rails.application.routes.draw do
         get :transaction
       end
 
-      resources :test_runs, only: [ :index, :show ], param: :run_id, constraints: { run_id: %r{[^/]+} }, format: false
+      resources :test_runs, only: [ :index, :show ], param: :run_id, constraints: { run_id: /[\s\S]+/ }, format: false
     end
 
     scope "/settings" do

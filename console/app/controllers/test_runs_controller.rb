@@ -25,15 +25,15 @@ class TestRunsController < ApplicationController
 
   def show
     view = TestRunsView.new(project: @project)
-    run = view.run(params[:run_id], at: at)
     # The start of the run goes in the URL, so that each refresh reads only the time of the run.
-    if run && !at
+    if !at && (run = view.run(params[:run_id]))
       return redirect_to project_test_run_path(@project, run.id, org_slug: @current_org.slug, at: run.started_at.utc.iso8601(3))
     end
 
     render inertia: "TestRuns/Show", props: {
-      test_run: {
-        project: view.to_h([])[:project], event_store: view.event_store, run_id: params[:run_id], run: run&.to_h,
+      test_run: -> {
+        run = view.run(params[:run_id], at: at) if at
+        { project: view.to_h([])[:project], event_store: view.event_store, run_id: params[:run_id], run: run&.to_h }
       },
       other_runs: InertiaRails.defer { TestRunsView.new(project: @project).runs.map { |other| other.summary.slice(:id, :started_at) } },
     }

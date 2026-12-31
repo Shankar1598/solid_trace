@@ -77,6 +77,14 @@ class McpSettingsToolsTest < ActiveSupport::TestCase
     assert_equal [ "The links with the old slug do not work now." ], moved.json["notes"]
   end
 
+  test "a member who leaves is taken out of test_runs_access" do
+    @acme.update!(test_runs_access: [ @member.email, @admin.email ])
+
+    @acme.organization_users.find_by!(user: @member).discard!
+
+    assert_equal [ @admin.email.downcase ], @acme.reload.test_runs_access
+  end
+
   test "test_runs_access takes the emails of members or all, and only an admin sets it" do
     set = ->(value, user: @admin) { call_tool(:update_setting, user: user, key: "organization.test_runs_access", value: value) }
 

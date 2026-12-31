@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import type { TestCase } from '@/lib/testRuns'
+import { caseKey, type TestCase } from '@/lib/testRuns'
 import { cn } from '@/lib/utils'
 import { CaseDialog } from './CaseDialog'
 import { Screenshot } from './Screenshot'
@@ -11,7 +11,9 @@ const FIRST = 5
 
 export function Cases({ title, cases, empty }: { title: string; cases: TestCase[]; empty?: string }) {
   const [all, setAll] = useState(false)
-  const [open, setOpen] = useState<number | null>(null)
+  // The key and not the place, because a refresh can put another case before the open one.
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  const open = cases.findIndex(found => caseKey(found) === openKey)
   const shown = all ? cases : cases.slice(0, FIRST)
   return (
     <section className="space-y-2" aria-label={title}>
@@ -30,9 +32,9 @@ export function Cases({ title, cases, empty }: { title: string; cases: TestCase[
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {shown.map((found, index) => (
-                  <TableRow key={`${found.batch} ${found.spec} ${found.title}`} data-case={found.case_id || found.title}
-                    className="cursor-pointer" onClick={() => setOpen(index)}>
+                {shown.map(found => (
+                  <TableRow key={caseKey(found)} data-case={found.case_id || found.title}
+                    className="cursor-pointer" onClick={() => setOpenKey(caseKey(found))}>
                     <TableCell className="max-w-[10rem] align-top whitespace-normal md:max-w-[24rem]">
                       <button type="button" className="line-clamp-2 text-left font-medium break-words hover:underline" title={found.title}>
                         {found.title}
@@ -54,7 +56,7 @@ export function Cases({ title, cases, empty }: { title: string; cases: TestCase[
           {cases.length > FIRST && !all && <Button variant="outline" onClick={() => setAll(true)}>Show all {cases.length}</Button>}
         </>
       )}
-      <CaseDialog title={title} cases={cases} open={open} onOpen={setOpen} />
+      <CaseDialog title={title} cases={cases} open={open < 0 ? null : open} onOpen={index => setOpenKey(index === null ? null : caseKey(cases[index]))} />
     </section>
   )
 }

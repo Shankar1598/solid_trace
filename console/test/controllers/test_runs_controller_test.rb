@@ -53,6 +53,37 @@ class TestRunsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ "passed", "passed" ], test_runs["runs"].pluck("state")
   end
 
+  test "a run that is too large for one Query is left out of the list, and its page says so" do
+    lines = passed_part + passed_part(run_id: "large") + [ result_line(run_id: "large", title: "one more") ]
+    stub_request(:post, "#{EventStore.base_url}/api/#{@web.id}/logs/query").to_return do |request|
+      query = JSON.parse(request.body).fetch("query")
+      asked = lines.select { |line| query.scan(/run_id (?:in|==) \(?([^)|]*)/).all? { |(ids)| ids.include?(line["run_id"]) } }
+      answer =
+        if query.include?("first = min(time)") then table_of(activity_of(asked))
+        elsif query.include?("count() by run_id") then table_of(asked.pluck("run_id").uniq.map { |id| { "run_id" => id } })
+        else table_of(asked, truncated: asked.size > 3)
+        end
+      { status: 200, body: { table: answer }.to_json }
+    end
+
+    assert_equal [ "nightly-0412" ], props(project_test_runs_path(@web, org_slug: "acme"), "TestRuns/Index", "test_runs")["runs"].pluck("id")
+
+    page = props(project_test_run_path(@web, "large", org_slug: "acme", at: "2026-04-12T01:00:00.000Z"), "TestRuns/Show", "test_run")
+    assert_nil page["run"]
+    assert_match "more lines than one Query returns", page.dig("event_store", "error")
+  end
+
+  test "a run id can have a slash and a line break" do
+    stub_test_run_queries(@web, passed_part(run_id: "feature/x\n12"))
+
+    get "/acme/projects/web/test_runs/feature%2Fx%0A12"
+    assert_redirected_to "/acme/projects/web/test_runs/feature%2Fx%0A12?at=2026-04-12T01%3A00%3A00.000Z"
+    assert_equal "feature/x\n12", props("/acme/projects/web/test_runs/feature%2Fx%0A12?at=2026-04-12T01:00:00.000Z", "TestRuns/Show", "test_run").dig("run", "id")
+    assert_requested(:post, "#{EventStore.base_url}/api/#{@web.id}/logs/query", at_least_times: 1) do |request|
+      JSON.parse(request.body)["query"].include?('run_id == "feature/x\n12"')
+    end
+  end
+
   test "the page of a run reads only the time of the run, from the at of its URL" do
     stub_test_run_queries(@web, [ started_line, result_line("failed"), ended_line("failed") ])
 
@@ -75,6 +106,7 @@ class TestRunsControllerTest < ActionDispatch::IntegrationTest
     assert_nil props(path, "TestRuns/Show", "other_runs")
     assert_equal [ { "id" => "nightly-0413", "started_at" => "2026-04-12T01:20:00.000Z" }, { "id" => "nightly-0412", "started_at" => "2026-04-12T01:00:00.000Z" } ],
       props(path, "TestRuns/Show", "other_runs", "X-Inertia-Partial-Component" => "TestRuns/Show", "X-Inertia-Partial-Data" => "other_runs")
+    assert_requested(:post, "#{EventStore.base_url}/api/#{@web.id}/logs/query", times: 4)
   end
 
   test "with no at, the page finds the start of the run and puts it in the URL" do

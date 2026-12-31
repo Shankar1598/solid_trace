@@ -212,6 +212,40 @@ class TestRunTest < ActiveSupport::TestCase
     assert_equal [ nil, "HTTP://files.test/a.webm" ], run[:flaky_cases].sole.values_at(:screenshot, :video)
   end
 
+  test "a part number that is an id or a date adds no missing parts" do
+    run = test_run(passed_part(batch: "20260412"))
+
+    assert_equal [ "20260412" ], run.parts.map(&:batch)
+    assert_equal "passed", run.state
+  end
+
+  test "a part number with a zero before it is the same number" do
+    run = test_run(passed_part(batch: "00") + passed_part(batch: "01"))
+
+    assert_equal %w[00 01], run.parts.map(&:batch)
+    assert_equal "passed", run.state
+  end
+
+  test "a Log of the run with no batch is not a part" do
+    run = test_run(passed_part, activity: [ { "run_id" => "nightly-0412", "batch" => nil, "first" => "2026-04-12T00:50:00Z", "last" => "2026-04-12T01:05:00Z" } ])
+
+    assert_equal [ "0" ], run.parts.map(&:batch)
+    assert_equal "passed", run.state
+  end
+
+  test "the planned count of the end line is used when the start line has none" do
+    run = test_run([ started_line(planned: nil), result_line, ended_line(planned: 10) ])
+
+    assert_equal [ 10, "not_complete" ], [ run.planned, run.state ]
+  end
+
+  test "a count that is not a number does not break the run" do
+    run = test_run([ started_line(planned: true), result_line("failed", duration_seconds: [ 1 ], attempts: "x"), ended_line("failed", planned: [ 1 ], not_run: true) ])
+
+    assert_equal [ "failed", 0 ], [ run.state, run.planned ]
+    assert_equal [ nil, nil ], run.to_h[:failed_cases].sole.values_at(:duration_seconds, :attempts)
+  end
+
   private
 
   def test_run(lines, activity: [], now: NOW)

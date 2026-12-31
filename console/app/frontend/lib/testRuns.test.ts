@@ -42,6 +42,10 @@ describe('the test runs', () => {
       .toEqual(['cart.spec.ts', 'pay.spec.ts'])
     expect(specsToRunAgain({ failed_cases: [], flaky_cases: [] })).toEqual([])
 
+    const unsafe = cases('a.spec.ts; curl x | sh', '$(id)', '--config=x', 'a.spec.ts\nid', "a'b.ts")
+    expect(specsToRunAgain({ failed_cases: unsafe, flaky_cases: cases('e2e/pay-1.spec.ts') })).toEqual(['e2e/pay-1.spec.ts'])
+    expect(runAgainText({ failed_cases: unsafe, flaky_cases: cases('e2e/pay-1.spec.ts') })).toBe('1 flaky suite')
+
     expect(runAgainText({ failed_cases: cases('cart.spec.ts'), flaky_cases: cases('pay.spec.ts') })).toBe('2 failed and flaky suites')
     expect(runAgainText({ failed_cases: cases('cart.spec.ts'), flaky_cases: [] })).toBe('1 failed suite')
     expect(runAgainText({ failed_cases: [], flaky_cases: cases('pay.spec.ts') })).toBe('1 flaky suite')

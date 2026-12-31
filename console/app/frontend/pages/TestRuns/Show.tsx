@@ -99,11 +99,9 @@ function Run({ run }: { run: TestRun }) {
           ))}
         </section>
       )}
-      {/* The wall is dark in both themes, so the text on it always takes the dark theme's colours. Its
-          lighter grey is not on the element with `dark`: there the theme's own grey wins. */}
-      <section className="dark relative overflow-hidden border bg-background p-4 text-foreground" aria-labelledby="progress">
+      <section className="relative overflow-hidden border p-4" aria-labelledby="progress">
         <Blueprint />
-        <div className="relative space-y-3 [--muted-foreground:oklch(0.78_0_0)]">
+        <div className="relative space-y-3 dark:[--muted-foreground:oklch(0.78_0_0)]">
           <h2 id="progress" className="text-sm font-semibold">Progress of the parts</h2>
           <PartTracks run={run} />
           <BlocksKey />

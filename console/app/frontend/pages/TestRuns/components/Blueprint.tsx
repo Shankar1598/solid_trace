@@ -1,11 +1,11 @@
-// The wall behind the tracks: thin white drawings of car parts on a dark wall. It is only a picture, and
+// The wall behind the tracks: thin white drawings of car parts, in the dark theme only. It is only a picture, and
 // its lines are faint, so that the text on it stays easy to read. The parent needs `relative`.
 export function Blueprint() {
   const spokes = [0, 45, 90, 135]
   return (
     <svg
       viewBox="0 0 900 640" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden data-blueprint
-      className="pointer-events-none absolute inset-0 h-full w-full stroke-white/8"
+      className="pointer-events-none absolute inset-0 hidden h-full w-full stroke-white/8 dark:block"
     >
       <defs>
         <pattern id="blueprint-grid" width="30" height="30" patternUnits="userSpaceOnUse">

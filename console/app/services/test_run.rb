@@ -8,6 +8,8 @@
 class TestRun
   SILENT_AFTER = 60.minutes
   CASE_STATUSES = %w[failed flaky].freeze
+  # A higher part number is an id or a date, so it does not say that parts are missing below it.
+  HIGHEST_PART = 999
   # The end statuses of a part whose tests did not run to their end.
   END_PROBLEMS = {
     "not_started" => "The tests did not start",
@@ -36,6 +38,8 @@ class TestRun
     @refs = newest(lines.select { |row| row["refs"].present? })&.fetch("refs").to_s
     @cases = []
     @errors = []
+    # A Log of the run with no batch is not of a part, when the parts have a batch.
+    seen.delete("") if lines_of.keys.any?(&:present?)
     batches = lines_of.keys | seen.keys
     @parts = (batches | missing(batches)).sort_by { |batch| [ batch.to_i, batch ] }.map do |batch|
       part(batch, lines_of.fetch(batch, []), seen.dig(batch, 1))
@@ -119,7 +123,7 @@ class TestRun
     state = state_of(lines, ended, seen_at)
     part = Part.new(
       batch: batch, state: state, end_status: ended&.fetch("status"),
-      planned: (started || ended)&.fetch("planned")&.to_i, done: cases.size, **counts(cases),
+      planned: whole(started&.fetch("planned")) || whole(ended&.fetch("planned")), done: cases.size, **counts(cases),
       suites: suites_of(cases, working: state == "running")
     )
     part.problems = problems(part, started: started, ended: ended, errors: errors)
@@ -163,7 +167,7 @@ class TestRun
     elsif !started
       problems << "No start line came"
     end
-    without_result = [ part.planned.to_i - part.done, ended["not_run"].to_i ].max
+    without_result = [ part.planned.to_i - part.done, whole(ended["not_run"]).to_i ].max
     if without_result.positive?
       problems << "#{without_result} #{'case'.pluralize(without_result)} with no result"
     elsif part.done.zero? && status != "no_cases" && status != "not_started"
@@ -176,9 +180,9 @@ class TestRun
   # one is a part that did not come.
   def missing(batches)
     numbers = batches.filter_map { |batch| Integer(batch, 10, exception: false) }
-    return [] if numbers.empty? || numbers.size != batches.size
+    return [] if numbers.empty? || numbers.size != batches.size || numbers.max > HIGHEST_PART
 
-    (0..numbers.max).map(&:to_s) - batches
+    ((0..numbers.max).to_a - numbers).map(&:to_s)
   end
 
   # A part that did not come yet can still come while another part works.
@@ -191,7 +195,7 @@ class TestRun
   def case_of(row, batch)
     {
       batch: batch, status: row["status"], case_id: row["case_id"].to_s, title: row["title"].to_s, spec: row["spec"].to_s,
-      duration_seconds: row["duration_seconds"], attempts: row["attempts"], error: row["error"].to_s,
+      duration_seconds: whole(row["duration_seconds"]), attempts: whole(row["attempts"]), error: row["error"].to_s,
       screenshot: web_link(row["screenshot"]), video: web_link(row["video"]),
     }
   end
@@ -203,6 +207,11 @@ class TestRun
   # The links come from Logs, so only a web address is one to open.
   def web_link(link)
     link if link.to_s.match?(%r{\Ahttps?://}i)
+  end
+
+  # A count from a Log, which can hold any type.
+  def whole(value)
+    Integer(value, exception: false)
   end
 
   def newest(rows)

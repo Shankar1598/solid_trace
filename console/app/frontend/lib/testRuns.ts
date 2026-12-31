@@ -133,13 +133,22 @@ export function partNowText(part: TestRunPart, runEnded: boolean): string {
   return runEnded ? 'All suites are done' : 'All suites are done. Waits for the other parts'
 }
 
+// The name of a case in its run.
+export const caseKey = (found: TestCase) => JSON.stringify([found.batch, found.spec, found.title])
+
+// The spec comes from a Log and goes in a command, so only a plain path is safe: no space, quote, ";" or "$",
+// and no "-" at its start.
+const PLAIN_PATH = /^[\w@.][\w@./+-]*$/
+
+const plainSpecs = (cases: TestCase[]) => cases.map(found => found.spec).filter(spec => PLAIN_PATH.test(spec))
+
 // The spec of each suite with a failed or a flaky case, each one time: what a runner needs to run them again.
 export const specsToRunAgain = (run: Pick<TestRun, 'failed_cases' | 'flaky_cases'>) =>
-  [...new Set([...run.failed_cases, ...run.flaky_cases].map(found => found.spec).filter(Boolean))]
+  [...new Set(plainSpecs([...run.failed_cases, ...run.flaky_cases]))]
 
 // What those suites are: "14 failed and flaky suites".
 export function runAgainText(run: Pick<TestRun, 'failed_cases' | 'flaky_cases'>): string {
-  const kinds = [run.failed_cases.length > 0 && 'failed', run.flaky_cases.length > 0 && 'flaky'].filter(Boolean).join(' and ')
+  const kinds = [plainSpecs(run.failed_cases).length > 0 && 'failed', plainSpecs(run.flaky_cases).length > 0 && 'flaky'].filter(Boolean).join(' and ')
   const count = specsToRunAgain(run).length
   return `${count.toLocaleString('en-US')} ${kinds} ${count === 1 ? 'suite' : 'suites'}`
 }

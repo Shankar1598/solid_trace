@@ -29,6 +29,14 @@ class McpTestRunToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/projects/web/test_runs", got.link
   end
 
+  test "a run id with a slash is listed and read, with its link" do
+    stub_test_run_queries(@web, passed_part(run_id: "feature/x-12"))
+    link = "http://console.test/acme/projects/web/test_runs/feature%2Fx-12?at=2026-04-12T01%3A00%3A00.000Z"
+
+    assert_equal link, call_tool(:list_test_runs, user: @user, project: "web").rows("runs").sole["link"]
+    assert_equal link, call_tool(:get_test_run, user: @user, project: "web", run_id: "feature/x-12").link
+  end
+
   test "get_test_run reads one run with its parts and failed cases, at most 100 of them" do
     failed = Array.new(101) { |index| result_line("failed", title: "case #{index}") }
     stub_test_run_queries(@web, [ started_line(planned: 101), *failed, ended_line("failed", planned: 101) ])
