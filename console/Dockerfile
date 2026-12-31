@@ -6,7 +6,10 @@ FROM docker.io/library/ruby:$RUBY_VERSION-slim AS base
 
 WORKDIR /rails
 
-RUN apt-get update -qq && \
+# The build cache keeps the packages of the layer below. Set today's date to get
+# Debian's newest security fixes.
+ARG PACKAGES_DATE=2026-12-31
+RUN : "$PACKAGES_DATE" && apt-get update -qq && \
     apt-get upgrade -y --no-install-recommends && \
     apt-get install --no-install-recommends -y curl libjemalloc2 libvips sqlite3 && \
     ln -s /usr/lib/$(uname -m)-linux-gnu/libjemalloc.so.2 /usr/local/lib/libjemalloc.so && \

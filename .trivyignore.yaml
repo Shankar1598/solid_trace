@@ -4,9 +4,9 @@
 vulnerabilities:
   # Ruby's image ships json as a default gem: 2.18.0 in Ruby 4.0.9, and 2.18.3
   # in 4.0.10, which trivy still flags (fixed in >= 2.19.2). Console runs
-  # through Bundler, whose lockfile loads json 2.21.2, so the default copy is
+  # through Bundler, whose lockfile loads json 3.2.0, so the default copy is
   # never required. A Ruby image with json 2.19.2 or newer clears it.
   - id: CVE-2026-33210
     paths: ["usr/local/lib/ruby/gems/*/specifications/default/json-*.gemspec"]
-    statement: json default gem in Ruby's image; the bundle loads json 2.21.2
-    expired_at: 2026-12-31
+    statement: json default gem in Ruby's image; the bundle loads json 3.2.0
+    expired_at: 2027-01-31
