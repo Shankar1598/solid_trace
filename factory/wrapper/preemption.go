@@ -81,7 +81,7 @@ func handlePreemption(c clock, reason string, noticeAt time.Time, s preemptSteps
 	if last, ok := within(c, limit(markLimit), func(context.Context) time.Time { return s.lastCheckpoint() }); !ok {
 		problem("the read of the last checkpoint did not end in %s", markLimit)
 	} else if !last.IsZero() {
-		age := noticeAt.Sub(last).Seconds()
+		age := max(0, noticeAt.Sub(last).Seconds()) // A checkpoint can end just after the notice.
 		p.CheckpointAgeSeconds = &age
 	}
 	if _, ok := within(c, limit(markLimit), func(context.Context) struct{} {

@@ -238,6 +238,30 @@ func TestThePreemptionHandlerReportsWhatWasSavedAndTheAgeOfTheLastCheckpoint(t *
 	}
 }
 
+func TestACheckpointThatEndsAfterTheNoticeHasTheAge0(t *testing.T) {
+	clock := newFakeClock()
+	notice := clock.Now()
+	steps := preemptSteps{
+		mark:           func(string) {},
+		tell:           func(context.Context, dispatcherapi.Preempting) {},
+		halt:           func(context.Context) {},
+		save:           func(context.Context, string) (savedWork, error) { return savedWork{}, nil },
+		lastUpload:     func(context.Context) (*uint64, error) { return nil, nil },
+		lastCheckpoint: func() time.Time { return notice.Add(48 * time.Microsecond) },
+		end:            func(context.Context, dispatcherapi.Preemption) {},
+	}
+
+	got := drive(t, clock, func() dispatcherapi.Preemption {
+		return handlePreemption(clock, dispatcherapi.EndPreempted, notice, steps)
+	})
+
+	if got.CheckpointAgeSeconds == nil {
+		t.Error("no checkpoint age, want 0")
+	} else if *got.CheckpointAgeSeconds != 0 {
+		t.Errorf("the checkpoint age: %v, want 0", *got.CheckpointAgeSeconds)
+	}
+}
+
 func TestAStepThatFailsIsAProblemAndTheNextStepsStillRun(t *testing.T) {
 	clock := newFakeClock()
 	var reported *dispatcherapi.Preemption
