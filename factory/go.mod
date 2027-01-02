@@ -5,11 +5,11 @@ go 1.27.4
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/hashicorp/cronexpr v1.1.3
-	github.com/hashicorp/hcl/v2 v2.25.0
+	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/hashicorp/nomad/api v0.0.0-20261029144823-d0f210429976
-	github.com/mattn/go-sqlite3 v1.14.53
+	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/solidtrace/cli v0.0.0
-	github.com/zclconf/go-cty v1.20.0
+	github.com/zclconf/go-cty v1.20.1
 	gopkg.in/yaml.v3 v3.0.1
 )
 
